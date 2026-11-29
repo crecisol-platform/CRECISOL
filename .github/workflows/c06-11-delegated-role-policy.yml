@@ -23,6 +23,9 @@ on:
       - 'database/migrations/027_c06_privacy_requests.down.sql'
       - 'database/migrations/028_c06_delegation_cycle_head.sql'
       - 'database/migrations/028_c06_delegation_cycle_head.down.sql'
+      - 'database/migrations/029_c06_privacy_review_ledger.sql'
+      - 'database/migrations/029_c06_privacy_review_ledger.down.sql'
+      - 'database/tests/c06_11_privacy_review_fixture.sh'
       - 'docs/c06/C06_11_CATALOGO_PRIVACIDAD_V1.json'
       - 'backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyRequestFixture.cs'
       - 'frontend/src/app/identity/identity-api.service.ts'
@@ -179,6 +182,7 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet build backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj -c Release -warnaserror
       - run: bash -n database/tests/c06_11_delegated_role_mysql.sh
+      - run: bash -n database/tests/c06_11_privacy_review_fixture.sh
       - run: C06_DELEGATION_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
   e3-editor:
     name: E3 | Angular 22 delegation and privacy Chromium responsive and accessibility
