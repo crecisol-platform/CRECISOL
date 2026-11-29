@@ -7,6 +7,11 @@ using MySqlConnector;
 
 // Synthetic disposable schema only. No actual bearer, customer data or MFA.
 // This tests the real internal writer, not the still-unimplemented proof loader.
+if(Environment.GetEnvironmentVariable("C06_PRIVACY_REVIEW_WRITER_TESTS")=="1")
+{
+    await PrivacyReviewWriterFixture.Run();
+    return;
+}
 var cycleMode=Environment.GetEnvironmentVariable("C06_DELEGATION_CYCLE_WRITER_TESTS")=="1";
 var dsn=Environment.GetEnvironmentVariable("C06_DELEGATION_TEST_DSN") ??
     throw new InvalidOperationException("Disposable test DSN required.");
