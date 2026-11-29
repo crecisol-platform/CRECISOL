@@ -49,7 +49,7 @@ public sealed record C06PrivacyPolicyVersion(TenantId Tenant,string Right,string
 }
 public sealed record C06PrivacyAssessmentBasis(C06PrivacyReviewScope Scope,Guid BasisId,long Revision,
     Guid PolicyId,long PolicyRevision,Guid IdentityEvidenceId,Guid PurposeEvidenceId,Guid LegalEvidenceId,
-    Guid RetentionEvidenceId,Guid HoldEvidenceId,C06PrivacyApplicability Applicability,
+    Guid RetentionEvidenceId,Guid HoldEvidenceId,Guid VerificationEvidenceId,C06PrivacyApplicability Applicability,
     C06PrivacyRetention Retention,DateTimeOffset? RetainUntilUtc,C06PrivacyHold Hold,
     DateTimeOffset EvaluatedAtUtc,bool CurrentVerified)
 {
@@ -59,7 +59,7 @@ public sealed record C06PrivacyAssessmentBasis(C06PrivacyReviewScope Scope,Guid 
 // label, ordinary case-read permission or platform access cannot substitute it.
 public sealed record C06PrivacyReviewerAuthority(C06PrivacyReviewScope Scope,TenantActorId Reviewer,
     Guid MembershipId,Guid AuthorityId,long Revision,long AccountRevision,long MembershipRevision,
-    bool Active,bool MayAssess,bool MayAttest,DateTimeOffset FromUtc,DateTimeOffset UntilUtc,
+    Guid AuthorityEvidenceId,bool Active,bool MayAssess,bool MayAttest,DateTimeOffset FromUtc,DateTimeOffset UntilUtc,
     DateTimeOffset? RevokedAtUtc)
 {
     public override string ToString()=>"C06PrivacyReviewerAuthority[redacted]";
@@ -111,7 +111,7 @@ public static class C06PrivacyAssessmentPolicy
         s.Subject is not null&&s.RequestId!=Guid.Empty&&C06PrivacyRequestPolicy.IsRequest(s.Right,s.Category);
     private static bool LiveAuthority(C06PrivacyReviewerAuthority? a,C06PrivacyReviewScope s,DateTimeOffset now)=>
         a is not null&&a.Scope==s&&a.Reviewer is not null&&a.Reviewer!=s.Subject&&
-        a.MembershipId!=Guid.Empty&&a.AuthorityId!=Guid.Empty&&a.Revision>0&&
+        a.MembershipId!=Guid.Empty&&a.AuthorityId!=Guid.Empty&&a.AuthorityEvidenceId!=Guid.Empty&&a.Revision>0&&
         a.AccountRevision>0&&a.MembershipRevision>0&&a.Active&&a.RevokedAtUtc is null&&
         Utc(a.FromUtc)&&Utc(a.UntilUtc)&&a.FromUtc<=now&&a.UntilUtc>now;
 
@@ -175,7 +175,7 @@ public static class C06PrivacyAssessmentPolicy
            p.PurposeRuleId==Guid.Empty||p.LegalBasisRuleId==Guid.Empty||p.RetentionRuleId==Guid.Empty||
            !Utc(p.FromUtc)||!Utc(p.UntilUtc)||p.FromUtc>now||p.UntilUtc<=now||
            i.PolicyId!=p.PolicyId||i.PolicyRevision!=p.Revision||
-           b.Scope!=s||!b.CurrentVerified||b.BasisId==Guid.Empty||b.Revision<=0||
+           b.Scope!=s||!b.CurrentVerified||b.BasisId==Guid.Empty||b.VerificationEvidenceId==Guid.Empty||b.Revision<=0||
            b.PolicyId!=p.PolicyId||b.PolicyRevision!=p.Revision||
            i.BasisId!=b.BasisId||i.BasisRevision!=b.Revision||
            !Utc(b.EvaluatedAtUtc)||b.EvaluatedAtUtc<q.SubmittedAtUtc||b.EvaluatedAtUtc>now||
