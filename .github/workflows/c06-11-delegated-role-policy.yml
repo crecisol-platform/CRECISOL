@@ -26,6 +26,8 @@ on:
       - 'database/migrations/029_c06_privacy_review_ledger.sql'
       - 'database/migrations/029_c06_privacy_review_ledger.down.sql'
       - 'database/tests/c06_11_privacy_review_fixture.sh'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyReviewLedger.cs'
+      - 'backend/tests/Crecisol.C06Delegation.MySqlTests/PrivacyReviewWriterFixture.cs'
       - 'docs/c06/C06_11_CATALOGO_PRIVACIDAD_V1.json'
       - 'backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyRequestFixture.cs'
       - 'frontend/src/app/identity/identity-api.service.ts'
