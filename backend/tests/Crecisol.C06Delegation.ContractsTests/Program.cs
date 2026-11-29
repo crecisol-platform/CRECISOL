@@ -358,17 +358,18 @@ var selfAttest=attestIntent with {AuthorityId=reviewerAuthority.AuthorityId};
 RejectReview(attesting with {Identity=identity,SessionId=reviewSession,Authority=reviewerAuthority,Intent=selfAttest,
     Proof=ReviewProof(selfAttest,identity,reviewSession)},"same reviewer cannot attest own assessment");
 Check(C06PrivacyAssessmentPolicy.Decide(attesting,assessmentId) is null,"privacy event ID cannot be reused");
+var attestedEvent=attested!;
 var revisedBasis=basis with {BasisId=Guid.NewGuid(),Revision=2,EvaluatedAtUtc=now};
-var reconsider=assessIntent with {BasisId=revisedBasis.BasisId,BasisRevision=2,PreviousEventId=attested!.EventId,ExpectedRevision=2};
-var reconsiderEvidence=review with {Basis=revisedBasis,Previous=attested,Intent=reconsider,Proof=ReviewProof(reconsider,identity,reviewSession)};
+var reconsider=assessIntent with {BasisId=revisedBasis.BasisId,BasisRevision=2,PreviousEventId=attestedEvent.EventId,ExpectedRevision=2};
+var reconsiderEvidence=review with {Basis=revisedBasis,Previous=attestedEvent,Intent=reconsider,Proof=ReviewProof(reconsider,identity,reviewSession)};
 Check(C06PrivacyAssessmentPolicy.Decide(reconsiderEvidence,Guid.NewGuid()) is {Revision:3,Command:C06PrivacyReviewCommand.Assess},
     "privacy newer evidence starts a new assessment without overwriting prior events");
 RejectReview(reconsiderEvidence with {Basis=basis},"old evidence cannot restart review");
-var repeated=assessIntent with {PreviousEventId=attested.EventId,ExpectedRevision=2};
-RejectReview(review with {Previous=attested,Intent=repeated,Proof=ReviewProof(repeated,identity,reviewSession)},
+var repeated=assessIntent with {PreviousEventId=attestedEvent.EventId,ExpectedRevision=2};
+RejectReview(review with {Previous=attestedEvent,Intent=repeated,Proof=ReviewProof(repeated,identity,reviewSession)},
     "same evidence cannot reopen attested assessment");
 var exhaustedReview=reconsider with {ExpectedRevision=long.MaxValue-1};
-RejectReview(reconsiderEvidence with {Previous=attested with {Revision=long.MaxValue-1},Intent=exhaustedReview,
+RejectReview(reconsiderEvidence with {Previous=attestedEvent with {Revision=long.MaxValue-1},Intent=exhaustedReview,
     Proof=ReviewProof(exhaustedReview,identity,reviewSession)},"reserve revision for independent attestation");
 Check(!priorReview.ToString().Contains(reviewScope.RequestId.ToString(),StringComparison.OrdinalIgnoreCase)&&
     !basis.ToString().Contains(basis.LegalEvidenceId.ToString(),StringComparison.OrdinalIgnoreCase),
