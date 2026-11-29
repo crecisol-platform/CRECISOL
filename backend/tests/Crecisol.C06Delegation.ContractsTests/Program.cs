@@ -234,10 +234,10 @@ var intake=new C06PrivacyReviewRequest(reviewScope,true,now.AddDays(-1));
 var approvedPolicy=new C06PrivacyPolicyVersion(tenant,"erase","profile",Guid.NewGuid(),3,
     Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),now.AddDays(-2),now.AddDays(7),true);
 var basis=new C06PrivacyAssessmentBasis(reviewScope,Guid.NewGuid(),1,approvedPolicy.PolicyId,approvedPolicy.Revision,
-    Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),C06PrivacyApplicability.Applicable,
+    Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),C06PrivacyApplicability.Applicable,
     C06PrivacyRetention.NoMandatoryRetention,null,C06PrivacyHold.Clear,now.AddMinutes(-1),true);
 var reviewerAuthority=new C06PrivacyReviewerAuthority(reviewScope,actor,actorMembership,Guid.NewGuid(),5,
-    identity.AccountRevision,identity.MembershipRevision,true,true,true,now.AddHours(-1),now.AddHours(1),null);
+    identity.AccountRevision,identity.MembershipRevision,Guid.NewGuid(),true,true,true,now.AddHours(-1),now.AddHours(1),null);
 var reviewSession=Guid.NewGuid();
 var assessIntent=new C06PrivacyReviewIntent(reviewScope,C06PrivacyReviewCommand.Assess,approvedPolicy.PolicyId,
     approvedPolicy.Revision,basis.BasisId,basis.Revision,reviewerAuthority.AuthorityId,reviewerAuthority.Revision,
@@ -271,6 +271,7 @@ RejectReview(review with {Request=intake with {Scope=reviewScope with {RequestId
 RejectReview(review with {Authority=reviewerAuthority with {Scope=reviewScope with {Tenant=otherTenant}}},"foreign tenant reviewer");
 RejectReview(review with {Authority=reviewerAuthority with {Reviewer=subject}},"reviewer cannot be subject");
 RejectReview(review with {Authority=reviewerAuthority with {Active=false}},"inactive authority");
+RejectReview(review with {Authority=reviewerAuthority with {AuthorityEvidenceId=Guid.Empty}},"missing explicit authority evidence");
 RejectReview(review with {Authority=reviewerAuthority with {MayAssess=false}},"no review authority");
 RejectReview(review with {Authority=reviewerAuthority with {RevokedAtUtc=now}},"revoked authority");
 RejectReview(review with {Authority=reviewerAuthority with {UntilUtc=now}},"expired authority");
@@ -287,6 +288,7 @@ RejectReview(review with {Policy=approvedPolicy with {Revision=4}},"stale policy
 RejectReview(review with {Policy=approvedPolicy with {UntilUtc=now}},"expired policy");
 RejectReview(review with {Basis=basis with {Scope=reviewScope with {Subject=otherSubject}}},"cross subject evidence");
 RejectReview(review with {Basis=basis with {CurrentVerified=false}},"unverified assessment evidence");
+RejectReview(review with {Basis=basis with {VerificationEvidenceId=Guid.Empty}},"missing verification reference");
 RejectReview(review with {Basis=basis with {Revision=2}},"stale evidence revision");
 RejectReview(review with {Basis=basis with {PolicyRevision=2}},"basis from prior policy");
 RejectReview(review with {Basis=basis with {EvaluatedAtUtc=now.AddSeconds(1)}},"future assessment evidence");
@@ -317,6 +319,16 @@ OutcomeReview(basis with {Retention=C06PrivacyRetention.Indefinite},C06PrivacyRe
 OutcomeReview(basis with {Retention=C06PrivacyRetention.RetainUntil,RetainUntilUtc=now.AddDays(2)},C06PrivacyReviewOutcome.Deferred,"unelapsed documented retention records deferral");
 OutcomeReview(basis with {Retention=C06PrivacyRetention.RetainUntil,RetainUntilUtc=now.AddDays(-2)},C06PrivacyReviewOutcome.FurtherReview,"elapsed documented retention allows further review only");
 OutcomeReview(basis with {Applicability=C06PrivacyApplicability.NotApplicable},C06PrivacyReviewOutcome.NotApplicable,"documented non-applicability is review outcome only");
+foreach(var right in new[]{"access","rectify","object"})
+{
+    var rightScope=reviewScope with {Right=right};
+    var rightIntent=assessIntent with {Scope=rightScope};
+    var rightBasis=basis with {Scope=rightScope,Hold=C06PrivacyHold.Active,Retention=C06PrivacyRetention.Indefinite};
+    Check(C06PrivacyAssessmentPolicy.Decide(review with {Intent=rightIntent,Request=intake with {Scope=rightScope},
+        Policy=approvedPolicy with {Right=right},Basis=rightBasis,Authority=reviewerAuthority with {Scope=rightScope},
+        Proof=ReviewProof(rightIntent,identity,reviewSession)},Guid.NewGuid()) is {Outcome:C06PrivacyReviewOutcome.FurtherReview},
+        "privacy hold does not automatically refuse non-erasure right "+right);
+}
 var secondMembership=Guid.NewGuid();var secondFactor=Guid.NewGuid();
 var secondIdentity=C06OperationalMembershipContext.VerifyLockedServerEvidence(new C06LockedIdentityEvidence
 {
