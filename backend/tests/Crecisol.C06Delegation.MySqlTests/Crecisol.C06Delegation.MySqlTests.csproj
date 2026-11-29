@@ -10,5 +10,6 @@
     <ProjectReference Include="../../src/Crecisol.Infrastructure/Crecisol.Infrastructure.csproj" />
     <!-- Exercise the exact internal production source without making it a public API. -->
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06DelegationLedger.cs" Link="MySqlC06DelegationLedger.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyReviewLedger.cs" Link="MySqlC06PrivacyReviewLedger.cs" />
   </ItemGroup>
 </Project>
