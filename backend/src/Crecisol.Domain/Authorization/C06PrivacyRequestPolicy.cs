@@ -124,7 +124,7 @@ public static class C06PrivacyAssessmentPolicy
             return null;
         if(b.Retention==C06PrivacyRetention.RetainUntil)
         {
-            if(b.RetainUntilUtc is not { } until||!Utc(until)||until<b.EvaluatedAtUtc)
+            if(b.RetainUntilUtc is not { } until||!Utc(until))
                 return null;
         }
         else if(b.RetainUntilUtc is not null)return null;
@@ -181,6 +181,7 @@ public static class C06PrivacyAssessmentPolicy
            !Utc(b.EvaluatedAtUtc)||b.EvaluatedAtUtc<q.SubmittedAtUtc||b.EvaluatedAtUtc>now||
            b.EvaluatedAtUtc<p.FromUtc||b.EvaluatedAtUtc>=p.UntilUtc||
            i.ExpectedRevision<0||i.ExpectedRevision==long.MaxValue||
+           (i.Command==C06PrivacyReviewCommand.Assess&&i.ExpectedRevision>long.MaxValue-2)||
            Outcome(b,now)!=i.Outcome)return false;
 
         var previous=e.Previous;
