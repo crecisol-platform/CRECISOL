@@ -220,6 +220,9 @@ if [[ "${C06_DELEGATION_FLOW_TESTS:-0}" == 1 ]]; then
   [[ "$error" == *"ERROR 1644 "* ]]
   [[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
   assert "SELECT COUNT(*) FROM c06_privacy_request" "4" "four self requests preserved"
+  # The candidate review ledger uses the four real synthetic MFA receipts.
+  # No reviewer endpoint, authority seed or product privilege is activated.
+  source "$ROOT/database/tests/c06_11_privacy_review_fixture.sh"
   reject "UPDATE c06_privacy_request SET disposition_state='complete'" "privacy intake cannot fabricate disposition" 1644
   reject "DELETE FROM c06_privacy_request" "privacy intake cannot erase history" 1644
   reject "UPDATE c06_privacy_request_intent SET consumed_at_utc=NULL WHERE consumed_at_utc IS NOT NULL" "privacy proof cannot revive" 1644
