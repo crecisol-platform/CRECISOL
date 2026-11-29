@@ -225,3 +225,153 @@ Check(!head.ToString().Contains(previousId.ToString(),StringComparison.OrdinalIg
       "cycle head representation redacted");
 
 Console.WriteLine($"PASS C06-11 DELEGATION DOMAIN contracts={count}; no HTTP, DB or replay runtime claim");
+
+// Separate privacy assessment decisions. Evidence and authority here are
+// synthetic; no legal policy, storage, MFA verification or fulfilment claim.
+var privacyStart=count;
+var reviewScope=new C06PrivacyReviewScope(tenant,subject,Guid.NewGuid(),"erase","profile");
+var intake=new C06PrivacyReviewRequest(reviewScope,true,now.AddDays(-1));
+var approvedPolicy=new C06PrivacyPolicyVersion(tenant,"erase","profile",Guid.NewGuid(),3,
+    Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),now.AddDays(-2),now.AddDays(7),true);
+var basis=new C06PrivacyAssessmentBasis(reviewScope,Guid.NewGuid(),1,approvedPolicy.PolicyId,approvedPolicy.Revision,
+    Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),C06PrivacyApplicability.Applicable,
+    C06PrivacyRetention.NoMandatoryRetention,null,C06PrivacyHold.Clear,now.AddMinutes(-1),true);
+var reviewerAuthority=new C06PrivacyReviewerAuthority(reviewScope,actor,actorMembership,Guid.NewGuid(),5,
+    identity.AccountRevision,identity.MembershipRevision,true,true,true,now.AddHours(-1),now.AddHours(1),null);
+var reviewSession=Guid.NewGuid();
+var assessIntent=new C06PrivacyReviewIntent(reviewScope,C06PrivacyReviewCommand.Assess,approvedPolicy.PolicyId,
+    approvedPolicy.Revision,basis.BasisId,basis.Revision,reviewerAuthority.AuthorityId,reviewerAuthority.Revision,
+    Guid.Empty,0,C06PrivacyReviewOutcome.FurtherReview);
+C06PrivacyReviewProof ReviewProof(C06PrivacyReviewIntent i,C06OperationalMembershipContext ctx,Guid sid)=>
+    new(i,ctx.TenantId,ctx.ActorId,ctx.MembershipId,sid,ctx.SessionRevision,ctx.AccountRevision,ctx.MembershipRevision,now);
+var review=new C06LockedPrivacyReviewEvidence
+{
+    Identity=identity,SessionId=reviewSession,Intent=assessIntent,Request=intake,Policy=approvedPolicy,
+    Basis=basis,Authority=reviewerAuthority,Previous=null,PreviousReviewerAuthority=null,
+    Proof=ReviewProof(assessIntent,identity,reviewSession),NowUtc=now
+};
+var assessmentId=Guid.NewGuid();
+void RejectReview(C06LockedPrivacyReviewEvidence? e,string label)=>
+    Check(C06PrivacyAssessmentPolicy.Decide(e,Guid.NewGuid()) is null,"privacy "+label);
+Check(C06PrivacyAssessmentPolicy.CanPrepare(review with {Proof=null}),"privacy preparation has no consumed proof");
+Check(!C06PrivacyAssessmentPolicy.CanPrepare(review with {Authority=reviewerAuthority with {Active=false}}),
+    "privacy preparation requires live explicit authority");
+var proposed=C06PrivacyAssessmentPolicy.Decide(review,assessmentId);
+Check(proposed is {Revision:1,Command:C06PrivacyReviewCommand.Assess,Outcome:C06PrivacyReviewOutcome.FurtherReview} &&
+    proposed.EventId==assessmentId&&proposed.PreviousEventId==Guid.Empty,"privacy valid assessment records only review eligibility");
+var priorReview=proposed!;
+RejectReview(null,"missing trusted evidence");
+RejectReview(review with {Proof=null},"missing consumed MFA");
+RejectReview(review with {SessionId=Guid.Empty},"missing session");
+RejectReview(review with {SessionId=Guid.NewGuid()},"session substitution");
+RejectReview(review with {NowUtc=now.AddSeconds(1)},"identity not verified in current transaction");
+RejectReview(review with {Request=intake with {IntakeIdentityVerified=false}},"unverified intake");
+RejectReview(review with {Request=intake with {SubmittedAtUtc=now.AddSeconds(1)}},"future request");
+RejectReview(review with {Request=intake with {Scope=reviewScope with {RequestId=Guid.NewGuid()}}},"other request");
+RejectReview(review with {Authority=reviewerAuthority with {Scope=reviewScope with {Tenant=otherTenant}}},"foreign tenant reviewer");
+RejectReview(review with {Authority=reviewerAuthority with {Reviewer=subject}},"reviewer cannot be subject");
+RejectReview(review with {Authority=reviewerAuthority with {Active=false}},"inactive authority");
+RejectReview(review with {Authority=reviewerAuthority with {MayAssess=false}},"no review authority");
+RejectReview(review with {Authority=reviewerAuthority with {RevokedAtUtc=now}},"revoked authority");
+RejectReview(review with {Authority=reviewerAuthority with {UntilUtc=now}},"expired authority");
+RejectReview(review with {Authority=reviewerAuthority with {Revision=6}},"stale reviewer authority");
+RejectReview(review with {Authority=reviewerAuthority with {AccountRevision=1}},"stale reviewer account");
+RejectReview(review with {Policy=approvedPolicy with {Tenant=otherTenant}},"foreign policy");
+RejectReview(review with {Policy=approvedPolicy with {Category="security"}},"wrong category policy");
+RejectReview(review with {Policy=approvedPolicy with {Right="access"}},"wrong right policy");
+RejectReview(review with {Policy=approvedPolicy with {CurrentApproved=false}},"unapproved policy");
+RejectReview(review with {Policy=approvedPolicy with {ApprovalEvidenceId=Guid.Empty}},"missing policy approval reference");
+RejectReview(review with {Policy=approvedPolicy with {LegalBasisRuleId=Guid.Empty}},"missing legal basis rule");
+RejectReview(review with {Policy=approvedPolicy with {RetentionRuleId=Guid.Empty}},"missing retention rule");
+RejectReview(review with {Policy=approvedPolicy with {Revision=4}},"stale policy revision");
+RejectReview(review with {Policy=approvedPolicy with {UntilUtc=now}},"expired policy");
+RejectReview(review with {Basis=basis with {Scope=reviewScope with {Subject=otherSubject}}},"cross subject evidence");
+RejectReview(review with {Basis=basis with {CurrentVerified=false}},"unverified assessment evidence");
+RejectReview(review with {Basis=basis with {Revision=2}},"stale evidence revision");
+RejectReview(review with {Basis=basis with {PolicyRevision=2}},"basis from prior policy");
+RejectReview(review with {Basis=basis with {EvaluatedAtUtc=now.AddSeconds(1)}},"future assessment evidence");
+RejectReview(review with {Basis=basis with {EvaluatedAtUtc=intake.SubmittedAtUtc.AddSeconds(-1)}},"evidence predates request");
+RejectReview(review with {Basis=basis with {Hold=C06PrivacyHold.Unknown}},"unknown hold never permits positive finding");
+RejectReview(review with {Basis=basis with {Hold=C06PrivacyHold.Active}},"active hold defers erase");
+RejectReview(review with {Basis=basis with {Retention=C06PrivacyRetention.Indefinite}},"indefinite retention defers erase");
+RejectReview(review with {Basis=basis with {Retention=C06PrivacyRetention.RetainUntil,RetainUntilUtc=now.AddDays(1)}},"unelapsed retention defers erase");
+RejectReview(review with {Basis=basis with {Retention=C06PrivacyRetention.RetainUntil}},"missing retention date");
+RejectReview(review with {Basis=basis with {RetainUntilUtc=now.AddDays(1)}},"unexpected retention date");
+RejectReview(review with {Basis=basis with {Hold=(C06PrivacyHold)99}},"unknown enum");
+RejectReview(review with {Basis=basis with {LegalEvidenceId=Guid.Empty}},"missing legal evidence cannot imply eligibility");
+RejectReview(review with {Proof=review.Proof! with {ConsumedAtUtc=now.AddSeconds(-1)}},"proof not consumed in same transaction");
+RejectReview(review with {Proof=review.Proof! with {SessionRevision=1}},"stale session proof");
+RejectReview(review with {Proof=review.Proof! with {Actor=otherSubject}},"foreign reviewer proof");
+RejectReview(review with {Proof=review.Proof! with {Intent=assessIntent with {Outcome=C06PrivacyReviewOutcome.NotApplicable}}},"proof for another outcome");
+Check(C06PrivacyAssessmentPolicy.Decide(review,Guid.Empty) is null,"privacy event identity required");
+void OutcomeReview(C06PrivacyAssessmentBasis b,C06PrivacyReviewOutcome outcome,string label)
+{
+    var i=assessIntent with {Outcome=outcome};
+    Check(C06PrivacyAssessmentPolicy.Decide(review with {Basis=b,Intent=i,Proof=ReviewProof(i,identity,reviewSession)},Guid.NewGuid())
+        is { } d&&d.Outcome==outcome,"privacy "+label);
+}
+OutcomeReview(basis with {LegalEvidenceId=Guid.Empty},C06PrivacyReviewOutcome.NeedsEvidence,"incomplete evidence remains pending");
+OutcomeReview(basis with {Hold=C06PrivacyHold.Unknown},C06PrivacyReviewOutcome.NeedsEvidence,"unknown hold remains pending");
+OutcomeReview(basis with {Hold=C06PrivacyHold.Active},C06PrivacyReviewOutcome.Deferred,"active hold records deferral");
+OutcomeReview(basis with {Retention=C06PrivacyRetention.Indefinite},C06PrivacyReviewOutcome.Deferred,"mandatory indefinite retention records deferral");
+OutcomeReview(basis with {Retention=C06PrivacyRetention.RetainUntil,RetainUntilUtc=now.AddDays(2)},C06PrivacyReviewOutcome.Deferred,"unelapsed documented retention records deferral");
+OutcomeReview(basis with {Retention=C06PrivacyRetention.RetainUntil,RetainUntilUtc=now.AddDays(-2)},C06PrivacyReviewOutcome.FurtherReview,"elapsed documented retention allows further review only");
+OutcomeReview(basis with {Applicability=C06PrivacyApplicability.NotApplicable},C06PrivacyReviewOutcome.NotApplicable,"documented non-applicability is review outcome only");
+var secondMembership=Guid.NewGuid();var secondFactor=Guid.NewGuid();
+var secondIdentity=C06OperationalMembershipContext.VerifyLockedServerEvidence(new C06LockedIdentityEvidence
+{
+    VerifiedHostTenant=tenant,SessionTenant=tenant,MembershipTenant=tenant,
+    SessionActor=otherSubject,AccountActor=otherSubject,MembershipActor=otherSubject,FactorActor=otherSubject,
+    SessionMembershipId=secondMembership,MembershipId=secondMembership,
+    SessionFactorId=secondFactor,FactorId=secondFactor,SessionRevision=2,
+    AccountRevisionInSession=5,CurrentAccountRevision=5,MembershipRevisionInSession=8,
+    CurrentMembershipRevision=8,FactorRevision=1,VerifiedHostRevision=3,TenantCatalogRevision=4,
+    VerifiedHostAddressMode=TenantAddressMode.Subdomain,TenantCatalogAddressMode=TenantAddressMode.Subdomain,
+    SessionNotRevoked=true,AccountActive=true,AccountMailboxVerified=true,MembershipActive=true,FactorActive=true,
+    SessionIssuedAtUtc=now.AddMinutes(-12),SessionLastSeenAtUtc=now.AddMinutes(-2),
+    SessionExpiresAtUtc=now.AddMinutes(28),MfaVerifiedAtUtc=now.AddMinutes(-12),
+    MembershipGrantedAtUtc=now.AddDays(-1),MembershipExpiresAtUtc=now.AddDays(5),
+    ServerNowUtc=now,ServerIdleMinutes=30
+});
+var secondAuthority=reviewerAuthority with {Reviewer=otherSubject,MembershipId=secondMembership,AuthorityId=Guid.NewGuid()};
+var secondSession=Guid.NewGuid();
+var attestIntent=assessIntent with {Command=C06PrivacyReviewCommand.Attest,PreviousEventId=assessmentId,ExpectedRevision=1,
+    AuthorityId=secondAuthority.AuthorityId};
+var attesting=review with {Identity=secondIdentity,SessionId=secondSession,Intent=attestIntent,
+    Authority=secondAuthority,Previous=priorReview,PreviousReviewerAuthority=reviewerAuthority,
+    Proof=ReviewProof(attestIntent,secondIdentity,secondSession)};
+var attested=C06PrivacyAssessmentPolicy.Decide(attesting,Guid.NewGuid());
+Check(attested is {Revision:2,Command:C06PrivacyReviewCommand.Attest}&&attested.Reviewer==otherSubject&&
+    attested.PreviousEventId==assessmentId&&attested.Outcome==priorReview.Outcome,"privacy independent attestation preserves exact assessment");
+RejectReview(attesting with {Previous=null},"attest cannot create initial decision");
+RejectReview(attesting with {PreviousReviewerAuthority=null},"missing current original reviewer authority");
+RejectReview(attesting with {PreviousReviewerAuthority=reviewerAuthority with {Active=false}},"original reviewer no longer active");
+RejectReview(attesting with {PreviousReviewerAuthority=reviewerAuthority with {Revision=6}},"original review authority revised");
+RejectReview(attesting with {PreviousReviewerAuthority=reviewerAuthority with {AccountRevision=1}},"original reviewer account changed");
+RejectReview(attesting with {Authority=secondAuthority with {MayAttest=false}},"independent reviewer lacks attestation permission");
+RejectReview(attesting with {Previous=priorReview with {Outcome=C06PrivacyReviewOutcome.Deferred}},"cannot attest changed outcome");
+RejectReview(attesting with {Previous=priorReview with {Revision=2}},"stale head revision");
+RejectReview(attesting with {Previous=priorReview with {BasisRevision=2}},"stale basis attestation");
+RejectReview(attesting with {Previous=priorReview with {PolicyRevision=2}},"stale policy attestation");
+RejectReview(attesting with {Previous=priorReview with {Command=C06PrivacyReviewCommand.Attest}},"cannot attest an attestation");
+var selfAttest=attestIntent with {AuthorityId=reviewerAuthority.AuthorityId};
+RejectReview(attesting with {Identity=identity,SessionId=reviewSession,Authority=reviewerAuthority,Intent=selfAttest,
+    Proof=ReviewProof(selfAttest,identity,reviewSession)},"same reviewer cannot attest own assessment");
+Check(C06PrivacyAssessmentPolicy.Decide(attesting,assessmentId) is null,"privacy event ID cannot be reused");
+var revisedBasis=basis with {BasisId=Guid.NewGuid(),Revision=2,EvaluatedAtUtc=now};
+var reconsider=assessIntent with {BasisId=revisedBasis.BasisId,BasisRevision=2,PreviousEventId=attested!.EventId,ExpectedRevision=2};
+var reconsiderEvidence=review with {Basis=revisedBasis,Previous=attested,Intent=reconsider,Proof=ReviewProof(reconsider,identity,reviewSession)};
+Check(C06PrivacyAssessmentPolicy.Decide(reconsiderEvidence,Guid.NewGuid()) is {Revision:3,Command:C06PrivacyReviewCommand.Assess},
+    "privacy newer evidence starts a new assessment without overwriting prior events");
+RejectReview(reconsiderEvidence with {Basis=basis},"old evidence cannot restart review");
+var repeated=assessIntent with {PreviousEventId=attested.EventId,ExpectedRevision=2};
+RejectReview(review with {Previous=attested,Intent=repeated,Proof=ReviewProof(repeated,identity,reviewSession)},
+    "same evidence cannot reopen attested assessment");
+var exhaustedReview=reconsider with {ExpectedRevision=long.MaxValue-1};
+RejectReview(reconsiderEvidence with {Previous=attested with {Revision=long.MaxValue-1},Intent=exhaustedReview,
+    Proof=ReviewProof(exhaustedReview,identity,reviewSession)},"reserve revision for independent attestation");
+Check(!priorReview.ToString().Contains(reviewScope.RequestId.ToString(),StringComparison.OrdinalIgnoreCase)&&
+    !basis.ToString().Contains(basis.LegalEvidenceId.ToString(),StringComparison.OrdinalIgnoreCase),
+    "privacy evidence representation redacts request and legal references");
+Console.WriteLine($"PASS C06-11 PRIVACY ASSESSMENT DOMAIN contracts={count-privacyStart}; no fulfilment, legal finding or runtime MFA claim");
+
