@@ -66,6 +66,25 @@ sql "$(basis_sql "$T" "$Q" "$BAS1" 1 "$POL" 1 "$REF3" 1 1 NULL 2)"
 reject "$(authority_sql "$T" "$Q" "$AUTH1" 1 "$A" "$MA")" "self review authority" 1644
 reject "$(authority_sql "$T" "$Q" "$AUTH1" 1 "$C" "$MC")" "foreign reviewer membership" 1644
 sql "$(authority_sql "$T" "$Q" "$AUTH1" 1 "$B" "$MB"); $(authority_sql "$T" "$Q" "$AUTH2" 1 "$D" "$MD");"
+# Storage adapter uses a separate disposable principal, not the intake
+# principal or a product role. Column-level SELECT excludes private payloads.
+review_password="$(openssl rand -hex 24)"
+sql "CREATE USER 'c06_privacy_review_writer_test'@'%' IDENTIFIED BY '$review_password';
+     GRANT SELECT (tenant_id,request_id,account_id,right_code,category_code,identity_state,submitted_at_utc)
+       ON crecisol_c05.c06_privacy_request TO 'c06_privacy_review_writer_test'@'%';
+     GRANT SELECT (tenant_id,membership_id,account_id,membership_state,approval_revision,granted_at_utc,expires_at_utc)
+       ON crecisol_c05.c05_identity_membership TO 'c06_privacy_review_writer_test'@'%';
+     GRANT SELECT (account_id,account_state,security_revision,mailbox_verified_at_utc)
+       ON crecisol_c05.c05_identity_account TO 'c06_privacy_review_writer_test'@'%';
+     GRANT SELECT ON crecisol_c05.c06_privacy_review_policy TO 'c06_privacy_review_writer_test'@'%';
+     GRANT SELECT ON crecisol_c05.c06_privacy_review_basis TO 'c06_privacy_review_writer_test'@'%';
+     GRANT SELECT ON crecisol_c05.c06_privacy_review_authority TO 'c06_privacy_review_writer_test'@'%';
+     GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_review_event TO 'c06_privacy_review_writer_test'@'%';"
+C06_PRIVACY_REVIEW_WRITER_TESTS=1 \
+C06_PRIVACY_REVIEW_WRITER_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_privacy_review_writer_test;Password=$review_password;SslMode=None;Pooling=False" \
+  dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
+sql "DROP USER 'c06_privacy_review_writer_test'@'%'"
+assert "SELECT COUNT(*) FROM c06_privacy_review_event" "0" "actual writer rollback leaves SQL fixture empty"
 reject "$(event_sql "$T" "$Q" "$EV1" 1 NULL NULL 1 4 "$BAS1" 1 "$POL" 1 "$AUTH1" 1 "$B" "$MB" "$H1")" "active legal hold blocks positive erase assessment" 1644
 reject "$(event_sql "$T" "$Q" "$EV1" 1 NULL NULL 1 2 "$BAS1" 1 "$POL" 1 "$AUTH1" 1 "$D" "$MD" "$H1")" "reviewer cannot borrow another authority" 1644
 reject "$(event_sql "$T" "$Q" "$EV1" 1 NULL NULL 1 2 "$BAS1" 1 "$POL" 1 "$AUTH1" 1 "$A" "$MA" "$H1")" "subject cannot assess own request" 1644
