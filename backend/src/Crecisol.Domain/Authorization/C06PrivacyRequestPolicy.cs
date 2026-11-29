@@ -148,8 +148,8 @@ public static class C06PrivacyAssessmentPolicy
 
     public static C06PrivacyReviewEvent? Decide(C06LockedPrivacyReviewEvidence? e,Guid newEventId)
     {
-        if(e is null||newEventId==Guid.Empty||newEventId==e.Intent?.PreviousEventId||!Valid(e,true))return null;
-        var i=e.Intent;var a=e.Authority;
+        if(e is null||e.Intent is not { } i||e.Authority is not { } a||
+           newEventId==Guid.Empty||newEventId==i.PreviousEventId||!Valid(e,true))return null;
         // Writer must prove this ID unused, compare latest revision, insert
         // this exact event, consume MFA and append audit in one transaction.
         return new(i.Scope,newEventId,checked(i.ExpectedRevision+1),i.PreviousEventId,i.Command,i.Outcome,
