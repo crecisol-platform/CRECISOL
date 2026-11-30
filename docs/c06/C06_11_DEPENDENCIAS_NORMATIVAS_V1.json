@@ -1,0 +1,668 @@
+{
+  "schema_version": 1,
+  "authority": "DOCUMENTATION_ONLY_NOT_RUNTIME_AUTHORIZATION",
+  "source_sha": "fc9bf30b19311ce3754e344ac1cedafd17ed0e98",
+  "source_blobs": {
+    "docs/c06/C06_01_CATALOGO_ACCIONES.json": "5b72dd4a35db1cdd53187a62637a5c3217afda50",
+    "docs/c06/C06_02_MATRIZ_ROLES_CAPACIDADES.json": "d8ce333573e177d0a484b99bae3ae67c6bd8d4ed",
+    "docs/c06/C06_06_CATALOGO_ACTIVACION.json": "76cfe8c3e374912c25cc27ab3c3348613459c94a",
+    "docs/c06/C06_11_CATALOGO_DELEGACION_V3.json": "0767b7bcf31cc179f13a2bf3b6d42084771f7970",
+    "docs/c06/C06_11_CATALOGO_PRIVACIDAD_V1.json": "9611dc1434d4f587f0bc8c0ffd140c366bafc153",
+    "docs/c06/C06_11_CATALOGO_REVISION_PRIVACIDAD_V1.json": "483d85bc244abd7ecbf661cc91e24d312be08342",
+    "docs/PLAN_37_CAPITULOS.md": "abc6a30bba1bfd24f9eb1f7bae61c51fc1c86565"
+  },
+  "classification_status": "technical_proposal_not_chapter_activation_or_scope_waiver",
+  "activated_local_exception_actions": [
+    "platform.breakglass.open",
+    "platform.breakglass.read",
+    "platform.breakglass.close"
+  ],
+  "remaining_normative_actions": 25,
+  "c06_obligations_still_open": 7,
+  "actions": [
+    {
+      "action_id": "approval.decide",
+      "module": "universal_case",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_68",
+      "minimum_boundary": "tenant_case_action",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "role_action",
+        "branch_scope",
+        "resource_ownership_and_state",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C12",
+      "dependency_plan_refs": [
+        "C12-03",
+        "C12-04",
+        "C12-05"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_exact_version_and_subject_decision",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "authorization.role.assign",
+      "module": "delegated_authorization",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_22",
+      "minimum_boundary": "delegation_under_owners_ceiling",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "grant_ceiling",
+        "no_platform_escalation",
+        "audit"
+      ],
+      "proposed_owner_chapter": "C06",
+      "dependency_plan_refs": [
+        "C30-01",
+        "C30-04"
+      ],
+      "c06_obligation": true,
+      "reason_not_activated": "bounded_delegation_overlay_only_general_role_management_pending",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "authorization.role.delegate",
+      "module": "delegated_authorization",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_22",
+      "minimum_boundary": "delegation_under_owners_ceiling",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "grant_ceiling",
+        "no_platform_escalation",
+        "audit"
+      ],
+      "proposed_owner_chapter": "C06",
+      "dependency_plan_refs": [
+        "C08-03",
+        "C30-04"
+      ],
+      "c06_obligation": true,
+      "reason_not_activated": "explicit_ceiling_administration_pending",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "authorization.role.revoke",
+      "module": "delegated_authorization",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_22",
+      "minimum_boundary": "delegation_under_owners_ceiling",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "grant_ceiling",
+        "no_platform_escalation",
+        "audit"
+      ],
+      "proposed_owner_chapter": "C06",
+      "dependency_plan_refs": [
+        "C30-04",
+        "C30-08"
+      ],
+      "c06_obligation": true,
+      "reason_not_activated": "bounded_grant_revocation_only_general_role_management_pending",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "case.close",
+      "module": "universal_case",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_68",
+      "minimum_boundary": "tenant_case_action",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "role_action",
+        "branch_scope",
+        "resource_ownership_and_state",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C12",
+      "dependency_plan_refs": [
+        "C12-05",
+        "C12-11"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_versioned_case_and_completion_evidence",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "cases.read",
+      "module": "universal_case",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_68",
+      "minimum_boundary": "tenant_case_action",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "role_action",
+        "branch_scope",
+        "resource_ownership_and_state",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C12",
+      "dependency_plan_refs": [
+        "C12-05",
+        "C16-04",
+        "C30-04"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_real_case_module_and_exact_abac_not_identity_private_read_alias",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "delivery.confirm",
+      "module": "universal_case",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_68",
+      "minimum_boundary": "tenant_case_action",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "role_action",
+        "branch_scope",
+        "resource_ownership_and_state",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C12",
+      "dependency_plan_refs": [
+        "C12-11"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_evidence_of_delivery",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "diagnosis.publish",
+      "module": "universal_case",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_68",
+      "minimum_boundary": "tenant_case_action",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "role_action",
+        "branch_scope",
+        "resource_ownership_and_state",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C16",
+      "dependency_plan_refs": [
+        "C16-04",
+        "C12-05"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_service_case_and_versioned_diagnosis",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "dispute.manage",
+      "module": "universal_case",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_68",
+      "minimum_boundary": "tenant_case_action",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "role_action",
+        "branch_scope",
+        "resource_ownership_and_state",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C12",
+      "dependency_plan_refs": [
+        "C12-09",
+        "C12-11",
+        "C16-04"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_case_dispute_and_compensation_state_machine",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "finance.cash.manage",
+      "module": "financial_segregation",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_13",
+      "minimum_boundary": "tenant_financial_sensitive",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "explicit_financial_permission",
+        "branch_scope",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C12",
+      "dependency_plan_refs": [
+        "C12-07"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_cash_shift_and_branch_authorization",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "finance.margin.read",
+      "module": "financial_segregation",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_13",
+      "minimum_boundary": "tenant_financial_sensitive",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "explicit_financial_permission",
+        "branch_scope",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C22",
+      "dependency_plan_refs": [
+        "C22-01",
+        "C22-04",
+        "C22-09"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_financial_projection_and_explicit_permission",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "finance.refund.issue",
+      "module": "financial_segregation",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_13",
+      "minimum_boundary": "tenant_financial_sensitive",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "explicit_financial_permission",
+        "branch_scope",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C12",
+      "dependency_plan_refs": [
+        "C12-09",
+        "C31"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_versioned_compensation_and_idempotency_no_live_payment",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "finance.report.export",
+      "module": "financial_segregation",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_13",
+      "minimum_boundary": "tenant_financial_sensitive",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "explicit_financial_permission",
+        "branch_scope",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C22",
+      "dependency_plan_refs": [
+        "C22-05",
+        "C22-09"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_minimized_scoped_export",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "finance.revenue.read",
+      "module": "financial_segregation",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_13",
+      "minimum_boundary": "tenant_financial_sensitive",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "explicit_financial_permission",
+        "branch_scope",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C22",
+      "dependency_plan_refs": [
+        "C22-02",
+        "C22-04",
+        "C22-09"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_reconciled_financial_scope",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "media.private.export",
+      "module": "private_media",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_03",
+      "minimum_boundary": "tenant_media_authorized",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "role_action",
+        "branch_scope",
+        "resource_ownership_and_state",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C21",
+      "dependency_plan_refs": [
+        "C21-01",
+        "C21-06",
+        "C32-07"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_storage_authority_safe_delivery_and_export_policy",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "media.private.read",
+      "module": "private_media",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_03",
+      "minimum_boundary": "tenant_media_authorized",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "role_action",
+        "branch_scope",
+        "resource_ownership_and_state",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C21",
+      "dependency_plan_refs": [
+        "C21-05",
+        "C21-06",
+        "C32-07"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_scanned_authorized_object_not_private_raster_fixture",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "note.create",
+      "module": "universal_case",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_68",
+      "minimum_boundary": "tenant_case_action",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "role_action",
+        "branch_scope",
+        "resource_ownership_and_state",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C12",
+      "dependency_plan_refs": [
+        "C12-05",
+        "C16-04"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_case_timeline_and_exact_authority",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "platform.support.metadata.read",
+      "module": "platform_support",
+      "realm": "platform",
+      "master_source_locator": "C06_WORD_PARAGRAPH_19",
+      "minimum_boundary": "platform_metadata_only",
+      "required_attributes": [
+        "verified_platform_operator",
+        "platform_mfa",
+        "no_private_tenant_content"
+      ],
+      "proposed_owner_chapter": "C08",
+      "dependency_plan_refs": [
+        "C08-01",
+        "C08-09",
+        "C07-06"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_minimized_support_projection_no_private_tenant_content",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "privacy.subject.access",
+      "module": "privacy_rights",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_28",
+      "minimum_boundary": "verified_data_subject",
+      "required_attributes": [
+        "verified_subject",
+        "purpose_and_legal_basis",
+        "retention_constraints",
+        "tenant_scope",
+        "audited_response"
+      ],
+      "proposed_owner_chapter": "C06",
+      "dependency_plan_refs": [
+        "C23-01",
+        "C23-03",
+        "C23-07"
+      ],
+      "c06_obligation": true,
+      "reason_not_activated": "intake_and_review_only_verified_subject_response_pending",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "privacy.subject.erase",
+      "module": "privacy_rights",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_28",
+      "minimum_boundary": "verified_data_subject",
+      "required_attributes": [
+        "verified_subject",
+        "purpose_and_legal_basis",
+        "retention_constraints",
+        "tenant_scope",
+        "audited_response"
+      ],
+      "proposed_owner_chapter": "C06",
+      "dependency_plan_refs": [
+        "C23-01",
+        "C23-06",
+        "C32-08"
+      ],
+      "c06_obligation": true,
+      "reason_not_activated": "intake_and_review_only_category_disposition_pending_no_automatic_erasure",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "privacy.subject.object",
+      "module": "privacy_rights",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_28",
+      "minimum_boundary": "verified_data_subject",
+      "required_attributes": [
+        "verified_subject",
+        "purpose_and_legal_basis",
+        "retention_constraints",
+        "tenant_scope",
+        "audited_response"
+      ],
+      "proposed_owner_chapter": "C06",
+      "dependency_plan_refs": [
+        "C23-04",
+        "C23-05"
+      ],
+      "c06_obligation": true,
+      "reason_not_activated": "intake_and_review_only_verified_treatment_response_pending",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "privacy.subject.rectify",
+      "module": "privacy_rights",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_28",
+      "minimum_boundary": "verified_data_subject",
+      "required_attributes": [
+        "verified_subject",
+        "purpose_and_legal_basis",
+        "retention_constraints",
+        "tenant_scope",
+        "audited_response"
+      ],
+      "proposed_owner_chapter": "C06",
+      "dependency_plan_refs": [
+        "C23-01",
+        "C23-03",
+        "C23-07"
+      ],
+      "c06_obligation": true,
+      "reason_not_activated": "intake_and_review_only_verified_correction_response_pending",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "quote.request",
+      "module": "universal_case",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_68",
+      "minimum_boundary": "tenant_case_action",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "role_action",
+        "branch_scope",
+        "resource_ownership_and_state",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C12",
+      "dependency_plan_refs": [
+        "C12-01",
+        "C12-03"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_quote_module_and_current_subject_scope",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "realtime.channel.publish",
+      "module": "realtime_channels",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_03",
+      "minimum_boundary": "tenant_realtime_authorized",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "role_action",
+        "branch_scope",
+        "resource_ownership_and_state",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C26",
+      "dependency_plan_refs": [
+        "C26-04",
+        "C26-05",
+        "C30-04"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_scoped_event_transport_and_channel_authorization",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    },
+    {
+      "action_id": "realtime.channel.subscribe",
+      "module": "realtime_channels",
+      "realm": "tenant",
+      "master_source_locator": "C06_WORD_PARAGRAPH_03",
+      "minimum_boundary": "tenant_realtime_authorized",
+      "required_attributes": [
+        "trusted_actor",
+        "verified_tenant",
+        "active_membership",
+        "role_action",
+        "branch_scope",
+        "resource_ownership_and_state",
+        "commercial_condition"
+      ],
+      "proposed_owner_chapter": "C26",
+      "dependency_plan_refs": [
+        "C26-04",
+        "C26-09",
+        "C30-04"
+      ],
+      "c06_obligation": false,
+      "reason_not_activated": "requires_scoped_channel_subscription_and_revocation",
+      "normative_route_registered": false,
+      "general_grantable": false,
+      "status": "closed_not_activated"
+    }
+  ],
+  "notes": [
+    "The three activated exception actions remain local C06-06 only; no new role grants.",
+    "C06 retains seven normative role/privacy obligations; C23 legal sources and C30 later general capability engine do not waive C06 technical acceptance.",
+    "All other chapter assignments are proposed traceability from the current plan, not permission to start those chapters or claim implementation.",
+    "Existing bounded laboratory overlays use distinct operation identifiers and do not activate the 25 normative actions."
+  ]
+}
