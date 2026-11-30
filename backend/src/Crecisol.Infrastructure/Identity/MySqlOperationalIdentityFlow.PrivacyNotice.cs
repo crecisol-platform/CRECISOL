@@ -1,0 +1,386 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Crecisol.Application.Identity;
+using Crecisol.Domain.Authorization;
+
+namespace Crecisol.Infrastructure.Identity;
+
+// Internal, opt-in isolated notice operation. The source store contains
+// synthetic approvals in this laboratory. No HTTP mapping, actual legal
+// approval, arbitrary message, category effect or external delivery.
+public sealed partial class MySqlOperationalIdentityFlow
+{
+    private sealed record NoticeSelection(Guid RequestId,long ExpectedRevision,long PlanRevision,
+        long RecipientRevision,long AuthorityRevision,long AttestationRevision,string? Challenge,string? Code)
+    {
+        public override string ToString()=>"NoticeSelection[redacted]";
+    }
+
+    private static NoticeSelection? ParseNotice(OperationalIdentityRequest r)
+    {
+        bool confirming=r.Operation=="privacy/resolution/notice/confirm";
+        string[] names=["requestId","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision"];
+        if(r.Fields.Count!=names.Length+(confirming?2:0)||
+           names.Any(n=>!r.Fields.TryGetValue(n,out var value)||value is null||value.Length is <1 or >36)||
+           !Guid.TryParseExact(r.Fields["requestId"],"D",out var id)||id==Guid.Empty||
+           (confirming&&(!r.Fields.TryGetValue("challenge",out var h)||h is not {Length:64}||!h.All(Uri.IsHexDigit)||
+            !r.Fields.TryGetValue("code",out var code)||code is not {Length:6}||!code.All(char.IsAsciiDigit))))
+            return null;
+        static long Revision(string value)=>long.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out var n)&&
+            n>=0&&value==n.ToString(CultureInfo.InvariantCulture)?n:-1;
+        var expected=Revision(r.Fields["expectedRevision"]);var plan=Revision(r.Fields["planRevision"]);
+        var recipient=Revision(r.Fields["recipientRevision"]);var authority=Revision(r.Fields["authorityRevision"]);
+        var attestation=Revision(r.Fields["attestationRevision"]);
+        if(expected<0||expected==long.MaxValue||plan<=0||recipient<=0||authority<=0||attestation<=1)return null;
+        return new(id,expected,plan,recipient,authority,attestation,confirming?r.Fields["challenge"].ToUpperInvariant():null,
+            confirming?r.Fields["code"]:null);
+    }
+    private static C06PrivacyVersionRef NoticeVersion(Dictionary<string,object> row,string id,string revision)=>
+        new(ReviewRef(row,id),Number(row,revision));
+
+    private async Task<C06PrivacyResolutionEvent?> LoadPreviousNotice(Unit u,C06PrivacyReviewScope scope)
+    {
+        var row=await u.One("""
+            SELECT n.event_id,n.revision,n.previous_event_id,n.publication_id,n.status_code,n.recorded_at_utc,
+              c.expected_revision,c.plan_id,c.plan_revision,c.recipient_id,c.recipient_revision,c.authority_id,c.authority_revision,
+              c.attestation_id,c.attestation_revision,c.resolver_account_id,c.resolver_membership_id,
+              p.policy_id,p.policy_revision,p.basis_id,p.basis_revision,p.response_template_id,p.response_template_revision,
+              t.previous_event_id AS assessment_id,t.previous_revision AS assessment_revision
+            FROM c06_privacy_notice_event n
+            JOIN c06_privacy_notice_confirmation c ON c.tenant_id=n.tenant_id AND c.challenge_hmac=n.challenge_hmac
+              AND c.request_id=n.request_id
+            JOIN c06_privacy_resolution_plan p ON p.tenant_id=c.tenant_id AND p.request_id=c.request_id
+              AND p.plan_id=c.plan_id AND p.revision=c.plan_revision
+            JOIN c06_privacy_review_event t ON t.tenant_id=c.tenant_id AND t.request_id=c.request_id
+              AND t.event_id=c.attestation_id AND t.revision=c.attestation_revision
+            WHERE n.tenant_id=@t AND n.request_id=@q ORDER BY n.revision DESC LIMIT 1 FOR SHARE
+            """,("t",scope.Tenant.Value.ToByteArray(true)),("q",scope.RequestId.ToByteArray(true)));
+        if(row is null)return null;
+        var i=new C06PrivacyResolutionIntent(scope,NoticeVersion(row,"assessment_id","assessment_revision"),
+            NoticeVersion(row,"attestation_id","attestation_revision"),NoticeVersion(row,"policy_id","policy_revision"),
+            NoticeVersion(row,"basis_id","basis_revision"),NoticeVersion(row,"authority_id","authority_revision"),
+            NoticeVersion(row,"plan_id","plan_revision"),NoticeVersion(row,"recipient_id","recipient_revision"),
+            NoticeVersion(row,"response_template_id","response_template_revision"),null,null,C06PrivacyResolutionEffect.Notice,
+            ReviewRef(row,"previous_event_id"),Number(row,"expected_revision"));
+        return new(i,ReviewRef(row,"event_id"),Number(row,"revision"),(C06PrivacyResolutionStatus)Number(row,"status_code"),
+            ReviewRef(row,"publication_id"),null,DbActor(Bytes(row,"resolver_account_id")),
+            ReviewRef(row,"resolver_membership_id"),Utc(row,"recorded_at_utc"));
+    }
+
+    private async Task<C06LockedPrivacyResolutionEvidence?> LoadNoticeEvidence(Unit u,byte[] tenant,byte[] actor,
+        Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
+        Dictionary<string,object> factor,int idle,NoticeSelection selection,CancellationToken ct)
+    {
+        var request=selection.RequestId.ToByteArray(true);
+        var receipt=await u.One("""
+            SELECT q.account_id,q.right_code,q.category_code,q.submitted_at_utc,q.identity_state
+            FROM c06_privacy_request q WHERE q.tenant_id=@t AND q.request_id=@q AND q.account_id<>@a
+              AND EXISTS(SELECT 1 FROM c06_privacy_resolution_authority au WHERE au.tenant_id=q.tenant_id
+                AND au.request_id=q.request_id AND au.resolver_account_id=@a AND au.resolver_membership_id=@m
+                AND au.effect_code=1 AND au.revoked_at_utc IS NULL
+                AND au.valid_from_utc<=UTC_TIMESTAMP(6) AND au.valid_until_utc>UTC_TIMESTAMP(6))
+            LIMIT 1 FOR SHARE
+            """,("t",tenant),("q",request),("a",actor),("m",Bytes(member,"membership_id")));
+        if(receipt is null||u.VerifiedHost is null)return null;
+        var scope=new C06PrivacyReviewScope(DbTenant(tenant),DbActor(Bytes(receipt,"account_id")),selection.RequestId,
+            Text(receipt,"right_code"),Text(receipt,"category_code"));
+        var policyRow=await u.One("""
+            SELECT policy_id,revision,approval_ref,purpose_rule_ref,legal_basis_rule_ref,retention_rule_ref,
+              valid_from_utc,valid_until_utc,withdrawn_at_utc
+            FROM c06_privacy_review_policy WHERE tenant_id=@t AND right_code=@right AND category_code=@category
+            ORDER BY revision DESC LIMIT 1 FOR SHARE
+            """,("t",tenant),("right",scope.Right),("category",scope.Category));
+        var basisRow=await u.One("""
+            SELECT basis_id,revision,policy_id,policy_revision,identity_ref,purpose_ref,legal_ref,retention_ref,
+              hold_ref,verification_ref,applicability,retention_state,retain_until_utc,hold_state,evaluated_at_utc
+            FROM c06_privacy_review_basis WHERE tenant_id=@t AND request_id=@q ORDER BY revision DESC LIMIT 1 FOR SHARE
+            """,("t",tenant),("q",request));
+        if(policyRow is null||basisRow is null)return null;
+        var policy=new C06PrivacyPolicyVersion(scope.Tenant,scope.Right,scope.Category,
+            ReviewRef(policyRow,"policy_id"),Number(policyRow,"revision"),ReviewRef(policyRow,"approval_ref"),
+            ReviewRef(policyRow,"purpose_rule_ref"),ReviewRef(policyRow,"legal_basis_rule_ref"),ReviewRef(policyRow,"retention_rule_ref"),
+            Utc(policyRow,"valid_from_utc"),Utc(policyRow,"valid_until_utc"),policyRow["withdrawn_at_utc"] is DBNull);
+        var basis=new C06PrivacyAssessmentBasis(scope,ReviewRef(basisRow,"basis_id"),Number(basisRow,"revision"),
+            ReviewRef(basisRow,"policy_id"),Number(basisRow,"policy_revision"),ReviewRef(basisRow,"identity_ref"),
+            ReviewRef(basisRow,"purpose_ref"),ReviewRef(basisRow,"legal_ref"),ReviewRef(basisRow,"retention_ref"),
+            ReviewRef(basisRow,"hold_ref"),ReviewRef(basisRow,"verification_ref"),
+            (C06PrivacyApplicability)Number(basisRow,"applicability"),(C06PrivacyRetention)Number(basisRow,"retention_state"),
+            DbNullableUtc(basisRow,"retain_until_utc"),(C06PrivacyHold)Number(basisRow,"hold_state"),
+            Utc(basisRow,"evaluated_at_utc"),true);
+        var ledger=u.PrivacyReviewLedger();
+        var t=await ledger.ReadLatestAsync(scope,ct);
+        if(t is null||t.Revision!=selection.AttestationRevision||t.Command!=C06PrivacyReviewCommand.Attest||
+           t.Outcome is not (C06PrivacyReviewOutcome.NeedsEvidence or C06PrivacyReviewOutcome.Deferred or C06PrivacyReviewOutcome.NotApplicable))
+            return null;
+        var a=await ledger.ReadExactAsync(scope,t.Revision-1,t.PreviousEventId,ct);
+        if(a is null)return null;
+        // Both event rows must have exact, consumed confirmation provenance.
+        // No structural or unconfirmed event can authorize a notice.
+        foreach(var e in new[]{a,t})
+        {
+            var proven=await u.One("""
+                SELECT p.event_id FROM c06_privacy_review_provenance p
+                JOIN c06_privacy_review_confirmation c ON c.tenant_id=p.tenant_id AND c.challenge_hmac=p.challenge_hmac
+                  AND c.request_id=p.request_id
+                JOIN c06_privacy_review_event ev ON ev.tenant_id=p.tenant_id AND ev.request_id=p.request_id
+                  AND ev.revision=p.event_revision AND ev.event_id=p.event_id
+                WHERE p.tenant_id=@t AND p.request_id=@q AND p.event_revision=@rev AND p.event_id=@id
+                  AND c.intent_hmac=ev.intent_hmac AND c.consumed_at_utc=ev.recorded_at_utc AND c.accepted_step IS NOT NULL
+                  AND c.reviewer_account_id=ev.reviewer_account_id AND c.reviewer_membership_id=ev.reviewer_membership_id
+                  AND c.account_revision=ev.account_revision AND c.membership_revision=ev.membership_revision
+                LIMIT 1 FOR SHARE
+                """,("t",tenant),("q",request),("rev",e.Revision),("id",e.EventId.ToByteArray(true)));
+            if(proven is null)return null;
+        }
+        var assessor=await LoadReviewAuthority(u,scope,a.Reviewer.Value.ToByteArray(true));
+        var attester=await LoadReviewAuthority(u,scope,t.Reviewer.Value.ToByteArray(true));
+        if(assessor is null||attester is null)return null;
+        var planRow=await u.One("""
+            SELECT plan_id,revision,attestation_id,attestation_revision,policy_id,policy_revision,basis_id,basis_revision,
+              response_template_id,response_template_revision,handler_id,handler_revision,target_id,target_revision,
+              effect_code,approval_ref,protected_records_excluded,valid_from_utc,valid_until_utc,withdrawn_at_utc
+            FROM c06_privacy_resolution_plan WHERE tenant_id=@t AND request_id=@q ORDER BY revision DESC LIMIT 1 FOR SHARE
+            """,("t",tenant),("q",request));
+        var recipientRow=await u.One("""
+            SELECT recipient_id,revision,subject_account_id,verification_ref,valid_from_utc,valid_until_utc,withdrawn_at_utc
+            FROM c06_privacy_resolution_recipient WHERE tenant_id=@t AND request_id=@q ORDER BY revision DESC LIMIT 1 FOR SHARE
+            """,("t",tenant),("q",request));
+        var authorityRow=await u.One("""
+            SELECT authority_id,revision,resolver_membership_id,account_revision,membership_revision,
+              approval_ref,effect_code,valid_from_utc,valid_until_utc,revoked_at_utc
+            FROM c06_privacy_resolution_authority WHERE tenant_id=@t AND request_id=@q AND resolver_account_id=@a
+            ORDER BY revision DESC LIMIT 1 FOR SHARE
+            """,("t",tenant),("q",request),("a",actor));
+        if(planRow is null||recipientRow is null||authorityRow is null||
+           Number(planRow,"revision")!=selection.PlanRevision||Number(recipientRow,"revision")!=selection.RecipientRevision||
+           Number(authorityRow,"revision")!=selection.AuthorityRevision||Number(planRow,"effect_code")!=1||
+           planRow["handler_id"] is not DBNull||planRow["handler_revision"] is not DBNull||
+           planRow["target_id"] is not DBNull||planRow["target_revision"] is not DBNull||
+           !Bytes(recipientRow,"subject_account_id").SequenceEqual(Bytes(receipt,"account_id")))return null;
+        var plan=new C06PrivacyResolutionPlan(scope,NoticeVersion(planRow,"plan_id","revision"),
+            NoticeVersion(planRow,"attestation_id","attestation_revision"),NoticeVersion(planRow,"policy_id","policy_revision"),
+            NoticeVersion(planRow,"basis_id","basis_revision"),NoticeVersion(planRow,"response_template_id","response_template_revision"),
+            null,null,C06PrivacyResolutionEffect.Notice,ReviewRef(planRow,"approval_ref"),Utc(planRow,"valid_from_utc"),
+            Utc(planRow,"valid_until_utc"),planRow["withdrawn_at_utc"] is DBNull,Number(planRow,"protected_records_excluded")==1);
+        var recipient=new C06PrivacyResolutionRecipient(scope,NoticeVersion(recipientRow,"recipient_id","revision"),
+            ReviewRef(recipientRow,"verification_ref"),Utc(recipientRow,"valid_from_utc"),Utc(recipientRow,"valid_until_utc"),
+            recipientRow["withdrawn_at_utc"] is DBNull);
+        var authority=new C06PrivacyResolutionAuthority(scope,NoticeVersion(authorityRow,"authority_id","revision"),DbActor(actor),
+            ReviewRef(authorityRow,"resolver_membership_id"),Number(authorityRow,"account_revision"),
+            Number(authorityRow,"membership_revision"),ReviewRef(authorityRow,"approval_ref"),
+            (C06PrivacyResolutionEffect)Number(authorityRow,"effect_code"),Utc(authorityRow,"valid_from_utc"),
+            Utc(authorityRow,"valid_until_utc"),DbNullableUtc(authorityRow,"revoked_at_utc"),authorityRow["revoked_at_utc"] is DBNull);
+        var previous=await LoadPreviousNotice(u,scope);
+        if((previous?.Revision??0)!=selection.ExpectedRevision)return null;
+        var clock=await u.One("SELECT UTC_TIMESTAMP(6) AS trusted_now_utc");
+        if(clock is null)return null;
+        var now=Utc(clock,"trusted_now_utc");
+        var identity=ResolveC06TenantContextFromLockedRows(u.VerifiedHost,tenant,account,member,session,factor,idle,now);
+        var intent=new C06PrivacyResolutionIntent(scope,new(a.EventId,a.Revision),new(t.EventId,t.Revision),
+            new(policy.PolicyId,policy.Revision),new(basis.BasisId,basis.Revision),authority.Version,plan.Version,
+            recipient.Version,plan.ResponseTemplate,null,null,C06PrivacyResolutionEffect.Notice,
+            previous?.EventId??Guid.Empty,selection.ExpectedRevision);
+        var evidence=new C06LockedPrivacyResolutionEvidence
+        {
+            Identity=identity,SessionId=DbId(Bytes(session,"session_id")),Intent=intent,
+            Request=new(scope,Text(receipt,"identity_state")=="mfa-verified",Utc(receipt,"submitted_at_utc")),
+            Policy=policy,Basis=basis,Assessment=a,LatestAttestation=t,AssessorAuthority=assessor,AttesterAuthority=attester,
+            Authority=authority,Plan=plan,Recipient=recipient,Target=null,PreviousResolution=previous,
+            Proof=null,Execution=null,NowUtc=now
+        };
+        if(!C06PrivacyResolutionPolicy.CanPrepare(evidence)||
+           !await u.PrivacyResolutionSources().MatchesCurrentAsync(scope,plan,authority,recipient,null,now,ct))return null;
+        return evidence;
+    }
+
+    private byte[] NoticeIntentDigest(C06LockedPrivacyResolutionEvidence e)
+    {
+        var i=e.Intent;var identity=e.Identity;
+        using var stream=new MemoryStream();using var writer=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
+        void IdValue(Guid id)=>writer.Write(id.ToByteArray(true));
+        void Version(C06PrivacyVersionRef version){IdValue(version.Id);writer.Write(version.Revision);}
+        writer.Write("CRECISOL/C06/privacy-notice/intent/v1");
+        IdValue(i.Scope.Tenant.Value);IdValue(i.Scope.Subject.Value);IdValue(i.Scope.RequestId);
+        writer.Write(i.Scope.Right);writer.Write(i.Scope.Category);
+        IdValue(identity.ActorId.Value);IdValue(identity.MembershipId);IdValue(e.SessionId);
+        writer.Write(identity.SessionRevision);writer.Write(identity.AccountRevision);writer.Write(identity.MembershipRevision);
+        writer.Write(identity.HostRevision);writer.Write(identity.TenantCatalogRevision);
+        Version(i.Assessment);Version(i.Attestation);Version(i.Policy);Version(i.Basis);Version(i.Authority);
+        Version(i.Plan);Version(i.Recipient);Version(i.ResponseTemplate);
+        writer.Write((int)i.Effect);writer.Write((int)e.LatestAttestation.Outcome);
+        IdValue(i.PreviousResolutionId);writer.Write(i.ExpectedResolutionRevision);
+        foreach(var reviewer in new[]{e.AssessorAuthority,e.AttesterAuthority})
+        {
+            IdValue(reviewer.Reviewer.Value);IdValue(reviewer.MembershipId);IdValue(reviewer.AuthorityId);
+            writer.Write(reviewer.Revision);writer.Write(reviewer.AccountRevision);writer.Write(reviewer.MembershipRevision);
+        }
+        IdValue(e.Plan.ApprovalEvidenceId);IdValue(e.Authority.ApprovalEvidenceId);IdValue(e.Recipient.VerificationEvidenceId);
+        writer.Flush();var data=stream.ToArray();
+        try{return HMACSHA256.HashData(tokenKey,data);}
+        finally{CryptographicOperations.ZeroMemory(data);if(stream.TryGetBuffer(out var buffer))CryptographicOperations.ZeroMemory(buffer.AsSpan());}
+    }
+
+    private byte[] NoticeBinding(byte[] digest,Dictionary<string,object> factor,Dictionary<string,object> stepFactor)
+    {
+        using var stream=new MemoryStream();using var writer=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
+        writer.Write("CRECISOL/C06/privacy-notice/confirmation/v1");writer.Write(digest);
+        writer.Write(Bytes(factor,"factor_id"));writer.Write(Number(factor,"factor_revision"));
+        writer.Write(Bytes(stepFactor,"factor_id"));writer.Write(Number(stepFactor,"factor_revision"));
+        writer.Flush();var data=stream.ToArray();
+        try{return HMACSHA256.HashData(tokenKey,data);}
+        finally{CryptographicOperations.ZeroMemory(data);if(stream.TryGetBuffer(out var buffer))CryptographicOperations.ZeroMemory(buffer.AsSpan());}
+    }
+
+    private async Task<OperationalIdentityResult> C06ReadOwnNotice(Unit u,byte[] tenant,byte[] actor,OperationalIdentityRequest r)
+    {
+        if(r.Fields.Count!=2||!r.Fields.TryGetValue("requestId",out var q)||
+           !Guid.TryParseExact(q,"D",out var request)||request==Guid.Empty||
+           !r.Fields.TryGetValue("publicationId",out var p)||!Guid.TryParseExact(p,"D",out var publication)||publication==Guid.Empty)
+            return new(false);
+        var row=await u.One("""
+            SELECT n.revision,n.status_code,n.recorded_at_utc
+            FROM c06_privacy_notice_event n
+            JOIN c06_privacy_request q ON q.tenant_id=n.tenant_id AND q.request_id=n.request_id
+              AND q.account_id=n.subject_account_id
+            JOIN c06_privacy_notice_confirmation c ON c.tenant_id=n.tenant_id AND c.challenge_hmac=n.challenge_hmac
+              AND c.request_id=n.request_id
+            JOIN c06_privacy_resolution_recipient rp ON rp.tenant_id=c.tenant_id AND rp.request_id=c.request_id
+              AND rp.recipient_id=c.recipient_id AND rp.revision=c.recipient_revision AND rp.subject_account_id=q.account_id
+            WHERE n.tenant_id=@t AND n.request_id=@q AND n.publication_id=@p AND n.subject_account_id=@a
+              AND q.identity_state='mfa-verified' AND rp.withdrawn_at_utc IS NULL
+              AND rp.valid_from_utc<=UTC_TIMESTAMP(6) AND rp.valid_until_utc>UTC_TIMESTAMP(6)
+              AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_recipient newer WHERE newer.tenant_id=rp.tenant_id
+                AND newer.request_id=rp.request_id AND newer.revision>rp.revision)
+            LIMIT 1 FOR SHARE
+            """,("t",tenant),("q",request.ToByteArray(true)),("p",publication.ToByteArray(true)),("a",actor));
+        if(row is null)return new(false);
+        var status=(C06PrivacyResolutionStatus)Number(row,"status_code");
+        if(status is not (C06PrivacyResolutionStatus.EvidenceRequested or C06PrivacyResolutionStatus.Deferred or
+            C06PrivacyResolutionStatus.NonApplicabilityResponseRecorded))return new(false);
+        u.Subject=actor;
+        return new(true,new C06PrivacyNoticeReceipt(request,publication,Number(row,"revision"),status,Utc(row,"recorded_at_utc")));
+    }
+
+    private async Task<OperationalIdentityResult> C06NoticeTransition(Unit u,byte[] tenant,byte[] actor,
+        Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
+        Dictionary<string,object> factor,int idle,OperationalIdentityRequest r,CancellationToken ct)
+    {
+        if(Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED")!="true"||
+           !r.Host.EndsWith(".example.test",StringComparison.Ordinal)||!u.VerifiedActor||u.VerifiedHost is null)
+            return new(false);
+        if(r.Operation=="privacy/resolution/notice/read")return await C06ReadOwnNotice(u,tenant,actor,r);
+        if(r.Operation is not ("privacy/resolution/notice/prepare" or "privacy/resolution/notice/confirm"))return new(false);
+        var selection=ParseNotice(r);if(selection is null)return new(false);
+        var stepFactor=await u.One("""
+            SELECT * FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_kind=1
+              AND factor_state=1 AND revoked_at_utc IS NULL FOR UPDATE
+            """,("a",actor));
+        if(stepFactor is null)return new(false);
+        var evidence=await LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct);
+        if(evidence is null)return new(false);
+        var i=evidence.Intent;var now=evidence.NowUtc;var identity=evidence.Identity;
+        var request=i.Scope.RequestId.ToByteArray(true);var sessionId=Bytes(session,"session_id");
+        var membership=Bytes(member,"membership_id");var factorId=Bytes(stepFactor,"factor_id");
+        var digest=NoticeIntentDigest(evidence);var binding=NoticeBinding(digest,factor,stepFactor);
+        try
+        {
+            if(r.Operation=="privacy/resolution/notice/prepare")
+            {
+                var pending=await u.One("""
+                    SELECT COUNT(*) AS pending FROM c06_privacy_notice_confirmation
+                    WHERE tenant_id=@t AND session_id=@s AND consumed_at_utc IS NULL AND expires_at_utc>UTC_TIMESTAMP(6)
+                    """,("t",tenant),("s",sessionId));
+                if(pending is null||Number(pending,"pending")>=3)return new(false);
+                var until=new[]{now.AddMinutes(5),evidence.Plan.UntilUtc,evidence.Policy.UntilUtc,evidence.Authority.UntilUtc,
+                    evidence.Recipient.UntilUtc,evidence.AssessorAuthority.UntilUtc,evidence.AttesterAuthority.UntilUtc,
+                    Utc(member,"expires_at_utc"),Utc(session,"expires_at_utc")}.Min();
+                if(until<=now)return new(false);
+                var challenge=Token();var hash=Digest("c06-privacy-notice-challenge",challenge);
+                try
+                {
+                    if(await u.Run("""
+                        INSERT INTO c06_privacy_notice_confirmation
+                        (tenant_id,challenge_hmac,request_id,resolver_account_id,resolver_membership_id,session_id,
+                         session_revision,account_revision,membership_revision,factor_id,factor_revision,
+                         plan_id,plan_revision,recipient_id,recipient_revision,authority_id,authority_revision,
+                         attestation_id,attestation_revision,expected_revision,previous_event_id,outcome_code,
+                         intent_hmac,binding_hmac,issued_at_utc,expires_at_utc)
+                        VALUES(@t,@h,@q,@a,@m,@s,@sr,@ar,@mr,@f,@fr,@plan,@pr,@recipient,@rr,@authority,@aur,
+                         @attestation,@atr,@expected,@previous,@outcome,@intent,@binding,@now,@until)
+                        """,("t",tenant),("h",hash),("q",request),("a",actor),("m",membership),("s",sessionId),
+                        ("sr",identity.SessionRevision),("ar",identity.AccountRevision),("mr",identity.MembershipRevision),
+                        ("f",factorId),("fr",Number(stepFactor,"factor_revision")),("plan",i.Plan.Id.ToByteArray(true)),
+                        ("pr",i.Plan.Revision),("recipient",i.Recipient.Id.ToByteArray(true)),("rr",i.Recipient.Revision),
+                        ("authority",i.Authority.Id.ToByteArray(true)),("aur",i.Authority.Revision),
+                        ("attestation",i.Attestation.Id.ToByteArray(true)),("atr",i.Attestation.Revision),
+                        ("expected",i.ExpectedResolutionRevision),("previous",i.PreviousResolutionId==Guid.Empty?
+                            DBNull.Value:i.PreviousResolutionId.ToByteArray(true)),("outcome",(int)evidence.LatestAttestation.Outcome),
+                        ("intent",digest),("binding",binding),("now",now.UtcDateTime),("until",until.UtcDateTime))!=1)
+                        throw new InvalidOperationException("Notice preparation not appended.");
+                    return new(true,new C06PrivacyPreparation(challenge,until));
+                }
+                finally{CryptographicOperations.ZeroMemory(hash);}
+            }
+            var h=Digest("c06-privacy-notice-challenge",selection.Challenge!);
+            try
+            {
+                var confirmed=await u.One("""
+                    SELECT intent_hmac,binding_hmac FROM c06_privacy_notice_confirmation
+                    WHERE tenant_id=@t AND request_id=@q AND resolver_account_id=@a AND resolver_membership_id=@m
+                      AND session_id=@s AND challenge_hmac=@h AND consumed_at_utc IS NULL AND expires_at_utc>UTC_TIMESTAMP(6)
+                    FOR UPDATE
+                    """,("t",tenant),("q",request),("a",actor),("m",membership),("s",sessionId),("h",h));
+                if(confirmed is null||!CryptographicOperations.FixedTimeEquals(Bytes(confirmed,"intent_hmac"),digest)||
+                   !CryptographicOperations.FixedTimeEquals(Bytes(confirmed,"binding_hmac"),binding))return new(false);
+                if(!await Reserve(tenant,"stepup:"+Hex(actor),8,ct)||
+                   !await AcceptTotp(u,actor,stepFactor,selection.Code!,activate:false))return new(false);
+                var accepted=await u.One("""
+                    SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f
+                      AND factor_revision=@revision FOR UPDATE
+                    """,("a",actor),("f",factorId),("revision",Number(stepFactor,"factor_revision")));
+                if(accepted is null||accepted["last_accepted_step"] is DBNull)
+                    throw new InvalidOperationException("Notice factor step unavailable.");
+                if(await u.Run("""
+                    UPDATE c06_privacy_notice_confirmation SET consumed_at_utc=@now,accepted_step=@step
+                    WHERE tenant_id=@t AND challenge_hmac=@h AND request_id=@q AND resolver_account_id=@a
+                      AND resolver_membership_id=@m AND session_id=@s AND consumed_at_utc IS NULL AND expires_at_utc>UTC_TIMESTAMP(6)
+                    """,("t",tenant),("h",h),("q",request),("a",actor),("m",membership),("s",sessionId),
+                    ("now",now.UtcDateTime),("step",Number(accepted,"last_accepted_step")))!=1)
+                    throw new InvalidOperationException("Notice confirmation changed.");
+                var proved=evidence with {Proof=new(i,identity.TenantId,identity.ActorId,identity.MembershipId,
+                    DbId(sessionId),identity.SessionRevision,identity.AccountRevision,identity.MembershipRevision,now)};
+                if(!C06PrivacyResolutionPolicy.CanExecute(proved))throw new InvalidOperationException("Notice proof denied.");
+                var eventId=Guid.NewGuid();var publicationId=Guid.NewGuid();
+                var revision=checked(i.ExpectedResolutionRevision+1);var subject=i.Scope.Subject.Value.ToByteArray(true);
+                var status=(C06PrivacyResolutionStatus)(int)evidence.LatestAttestation.Outcome;
+                // This row is the actual subject-specific structured publication.
+                // No category handler, private record write or free-text notice.
+                if(await u.Run("""
+                    INSERT INTO c06_privacy_notice_event
+                    (tenant_id,request_id,revision,event_id,previous_revision,previous_event_id,publication_id,
+                     subject_account_id,attestation_revision,status_code,challenge_hmac,recorded_at_utc)
+                    VALUES(@t,@q,@revision,@event,@previousRev,@previous,@publication,@subject,@attestation,@status,@h,@now)
+                    """,("t",tenant),("q",request),("revision",revision),("event",eventId.ToByteArray(true)),
+                    ("previousRev",revision==1?DBNull.Value:(object)i.ExpectedResolutionRevision),
+                    ("previous",i.PreviousResolutionId==Guid.Empty?DBNull.Value:i.PreviousResolutionId.ToByteArray(true)),
+                    ("publication",publicationId.ToByteArray(true)),("subject",subject),("attestation",i.Attestation.Revision),
+                    ("status",(int)status),("h",h),("now",now.UtcDateTime))!=1)
+                    throw new InvalidOperationException("Notice publication not appended.");
+                var stored=await LoadPreviousNotice(u,i.Scope);
+                var decision=C06PrivacyResolutionPolicy.Decide(proved with
+                {
+                    Execution=new(i,publicationId,null,now,true,false,true)
+                },eventId);
+                if(decision is null||stored!=decision)
+                    throw new InvalidOperationException("Exact notice publication receipt not preserved.");
+                // ExecuteCoreAsync commits audit, TOTP, confirmation and notice
+                // together. Any late error throws and rolls the transaction back.
+                u.Subject=subject;
+                return new(true,new C06PrivacyNoticeReceipt(i.Scope.RequestId,publicationId,revision,status,now));
+            }
+            finally{CryptographicOperations.ZeroMemory(h);}
+        }
+        finally{CryptographicOperations.ZeroMemory(digest);CryptographicOperations.ZeroMemory(binding);}
+    }
+}
