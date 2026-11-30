@@ -75,26 +75,26 @@
             <strong>{{ commandLabel(row.command) }}</strong>
             <p>{{ rightLabel(row.right) }} · {{ categoryLabel(row.category) }}</p>
             <p class="review-result">{{ outcomeLabel(row.outcome) }}</p>
-            @if (step()===1) {<p>{{ explanation(row.outcome) }}</p>}
+            @if (step()===1) {<p>No autoriza entregar, rectificar ni eliminar datos.</p>}
           </div>
           @if (step()===1) {
             <dl class="review-facts">
               <div><dt>Solicitud</dt><dd class="review-id">{{ row.requestId }}</dd></div>
-              <div><dt>Recibida</dt><dd>{{ date(row.submittedAtUtc) }}</dd></div>
               <div><dt>Revisión actual</dt><dd>{{ row.expectedRevision }}</dd></div>
             </dl>
+            <form class="review-form" (submit)="prepare($event)">
+              <button type="submit" class="review-primary" [disabled]="busy()">Preparar verificación</button>
+            </form>
             <details class="review-versions">
-              <summary>Versiones verificadas por el servidor</summary>
+              <summary>Fecha y versiones verificadas</summary>
+              <p class="review-help">{{ explanation(row.outcome) }}</p>
               <dl class="review-facts">
+                <div><dt>Recibida</dt><dd>{{ date(row.submittedAtUtc) }}</dd></div>
                 <div><dt>Política</dt><dd>{{ row.policyRevision }}</dd></div>
                 <div><dt>Evidencia</dt><dd>{{ row.basisRevision }}</dd></div>
                 <div><dt>Autoridad</dt><dd>{{ row.authorityRevision }}</dd></div>
               </dl>
             </details>
-            <p class="review-help">Esta acción no autoriza entregar, rectificar ni eliminar datos.</p>
-            <form class="review-form" (submit)="prepare($event)">
-              <button type="submit" class="review-primary" [disabled]="busy()">Preparar verificación</button>
-            </form>
           } @else if (challenge(); as proof) {
             <form class="review-form" (submit)="confirm($event)">
               <p class="review-help">Verificación válida hasta {{ date(proof.expiresAtUtc) }}.</p>
