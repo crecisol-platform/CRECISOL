@@ -10,6 +10,11 @@ using Crecisol.CredentialSecurity;
 using Crecisol.Infrastructure.Identity;
 using MySqlConnector;
 
+if(Environment.GetEnvironmentVariable("C06_PRIVACY_NOTICE_TESTS")=="1")
+{
+    await PrivacyNoticeFixture.Run();
+    return;
+}
 if(Environment.GetEnvironmentVariable("C06_PRIVACY_REVIEW_MFA_TESTS")=="1")
 {
     await PrivacyReviewMfaFixture.Run();
