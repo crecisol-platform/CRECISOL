@@ -34,6 +34,21 @@ async function capture(page:Page,info:TestInfo,name:string){
   const axe=await new AxeBuilder({page}).analyze();expect(axe.violations.filter(x=>x.impact==='critical'||x.impact==='serious')).toEqual([]);
   await page.screenshot({path:info.outputPath(name+'.png'),fullPage:true,animations:'disabled'});
 }
+// "Visible" alone does not exclude clipping by the modal's scrolling region.
+// Measure the actual action and control before Playwright scrolls to them.
+async function expectMfaInsideContent(page:Page,dialogName:string,actionName:string){
+  const modal=page.getByRole('dialog',{name:dialogName});
+  const region=modal.getByRole('region',{name:'Contenido de la operación'});
+  const code=modal.getByLabel('Código de seis dígitos');
+  const submit=modal.getByRole('button',{name:actionName,exact:true});
+  await expect.poll(async()=>{
+    const frame=await region.boundingBox(),field=await code.boundingBox(),button=await submit.boundingBox();
+    if(!frame||!field||!button)return false;
+    const inside=(box:typeof field)=>box.x>=frame.x-1&&box.y>=frame.y-1&&
+      box.x+box.width<=frame.x+frame.width+1&&box.y+box.height<=frame.y+frame.height+1;
+    return inside(field)&&inside(button)&&button.height>=43;
+  }).toBe(true);
+}
 for(const viewport of sizes)test('C06 privacy portal receipt and secure review '+viewport.width,async({page},info)=>{
   await page.setViewportSize(viewport);const writes=await setup(page);
   const section=page.getByRole('region',{name:'Derechos de privacidad'});
@@ -54,11 +69,15 @@ for(const viewport of sizes)test('C06 privacy portal receipt and secure review '
   await capture(page,info,'privacy-home-'+viewport.width);
   await section.getByRole('button',{name:/Eliminación/}).click();
   const dialog=page.getByRole('dialog',{name:'Nueva solicitud de privacidad'});
-  await expect(dialog).toBeVisible();await capture(page,info,'privacy-review-'+viewport.width);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Detalle de la solicitud')).toHaveAccessibleDescription(/No incluyas contraseñas/);
+  await capture(page,info,'privacy-review-'+viewport.width);
   await dialog.getByLabel('Categoría de datos').selectOption('profile');
   await dialog.getByLabel('Detalle de la solicitud').fill('Evaluación sintética de mis datos');
   await dialog.getByRole('button',{name:'Preparar verificación'}).click();
-  await expect(dialog.getByLabel('Código de seis dígitos')).toBeVisible();await capture(page,info,'privacy-mfa-'+viewport.width);
+  await expect(dialog.getByLabel('Código de seis dígitos')).toBeVisible();
+  await expectMfaInsideContent(page,'Nueva solicitud de privacidad','Confirmar solicitud');
+  await capture(page,info,'privacy-mfa-'+viewport.width);
   await dialog.getByLabel('Código de seis dígitos').fill('123456');
   await dialog.getByRole('button',{name:'Confirmar solicitud'}).click();
   await expect(dialog).not.toBeVisible();
