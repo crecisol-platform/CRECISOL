@@ -76,8 +76,8 @@
               </select>
               <label for="privacy-reason">Detalle de la solicitud</label>
               <textarea class="cs-ui-control" id="privacy-reason" name="reason" rows="3" minlength="8" maxlength="240" required
-                autocomplete="off" spellcheck="false" (input)="error.set('')" placeholder="Indica qué deseas que se evalúe."></textarea>
-              <p class="privacy-help">No incluyas contraseñas, códigos de autenticación, documentos ni datos de otras personas.</p>
+                aria-describedby="privacy-detail-guidance" autocomplete="off" spellcheck="false" (input)="error.set('')" placeholder="Indica qué deseas que se evalúe."></textarea>
+              <p class="privacy-help" id="privacy-detail-guidance">No incluyas contraseñas, códigos de autenticación, documentos ni datos de terceros.</p>
               <button class="privacy-primary" type="submit" [disabled]="busy() || status() !== 'ready'">Preparar verificación</button>
             </form>
           } @else if(challenge(); as proof) {
