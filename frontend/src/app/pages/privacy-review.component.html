@@ -1,0 +1,118 @@
+@if (available()) {
+  <section class="review-shell" aria-labelledby="review-heading">
+    <header class="review-heading">
+      <div class="review-heading__copy">
+        <p class="review-kicker">PRIVACIDAD · EMPRESA ACTUAL</p>
+        <h3 id="review-heading">Revisión de privacidad</h3>
+        <p>Consulta y evalúa exclusivamente las solicitudes que el servidor te ha asignado.</p>
+      </div>
+      <button type="button" class="review-primary" [attr.aria-expanded]="opened()" aria-controls="review-content"
+        [disabled]="busy()" (click)="toggle()">{{ opened() ? 'Cerrar bandeja' : 'Abrir bandeja de revisión' }}</button>
+    </header>
+    <div id="review-content" [hidden]="!opened()">
+      <aside class="review-notice" role="note">
+        <strong>Evaluar no significa resolver una solicitud.</strong>
+        <p>La evaluación y su ratificación quedan registradas. La respuesta definitiva y la disposición de datos siguen pendientes.</p>
+      </aside>
+      @if (receipt(); as result) {
+        <div class="review-success" role="status">
+          <strong>Evaluación registrada</strong>
+          <p>{{ outcomeLabel(result.outcome) }} · Revisión {{ result.revision }}</p>
+          <p>La disposición de datos sigue pendiente.</p>
+          <details><summary>Consultar recibo</summary>
+            <dl class="review-facts">
+              <div><dt>Solicitud</dt><dd class="review-id">{{ result.requestId }}</dd></div>
+              <div><dt>Evento</dt><dd class="review-id">{{ result.eventId }}</dd></div>
+            </dl>
+          </details>
+        </div>
+      }
+      <div class="review-toolbar">
+        <div><h4>Solicitudes asignadas</h4><p>Resultados disponibles de esta página; no es un directorio de datos.</p></div>
+        <button type="button" class="review-secondary" [disabled]="busy() || status()==='loading'"
+          (click)="load()">Actualizar bandeja</button>
+      </div>
+      @switch (status()) {
+        @case ('loading') {<cs-ui-state kind="loading" heading="Consultando asignaciones" message="Validamos tu autorización actual."/>}
+        @case ('error') {<cs-ui-state kind="error" heading="Consulta no disponible" message="No se conservaron los datos anteriores. Actualiza la bandeja antes de continuar."/>}
+        @case ('ready') {
+          @if (items().length === 0) {
+            <cs-ui-state kind="empty" heading="No hay evaluaciones elegibles en esta página"
+              [message]="cursor() ? 'Puedes consultar la página siguiente.' : 'No hay acciones disponibles en esta consulta.'"/>
+          } @else {
+            <ol class="review-list" aria-label="Solicitudes de revisión asignadas">
+              @for (row of items(); track row.requestId) {
+                <li class="review-row">
+                  <div class="review-row__copy">
+                    <span class="review-tag">{{ commandLabel(row.command) }}</span>
+                    <h5>{{ rightLabel(row.right) }} · {{ categoryLabel(row.category) }}</h5>
+                    <p><time [attr.datetime]="row.submittedAtUtc">{{ date(row.submittedAtUtc) }}</time> · {{ reference(row.requestId) }}</p>
+                    <p class="review-outcome"><strong>{{ outcomeLabel(row.outcome) }}</strong></p>
+                  </div>
+                  <button type="button" class="review-secondary" [disabled]="busy()"
+                    [attr.aria-label]="'Revisar '+rightLabel(row.right)+' · '+categoryLabel(row.category)+' · '+reference(row.requestId)"
+                    (click)="choose(row)">Revisar evaluación</button>
+                </li>
+              }
+            </ol>
+          }
+          @if (cursor(); as next) {
+            <button type="button" class="review-secondary review-next" [disabled]="busy()" (click)="load(next)">Siguiente página</button>
+          }
+        }
+      }
+    </div>
+    <cs-institutional-modal #review kind="wizard" title="Evaluación de privacidad" description="Revisión protegida de una solicitud asignada."
+      [steps]="steps" [step]="step()" [busy]="busy()" [error]="error()" (dismissed)="dismiss()">
+      @if (selected(); as row) {
+        <div class="review-wizard">
+          <div class="review-summary" [class.review-summary--compact]="step()===2">
+            <strong>{{ commandLabel(row.command) }}</strong>
+            <p>{{ rightLabel(row.right) }} · {{ categoryLabel(row.category) }}</p>
+            <p class="review-result">{{ outcomeLabel(row.outcome) }}</p>
+            @if (step()===1) {<p>{{ explanation(row.outcome) }}</p>}
+          </div>
+          @if (step()===1) {
+            <dl class="review-facts">
+              <div><dt>Solicitud</dt><dd class="review-id">{{ row.requestId }}</dd></div>
+              <div><dt>Recibida</dt><dd>{{ date(row.submittedAtUtc) }}</dd></div>
+              <div><dt>Revisión actual</dt><dd>{{ row.expectedRevision }}</dd></div>
+            </dl>
+            <details class="review-versions">
+              <summary>Versiones verificadas por el servidor</summary>
+              <dl class="review-facts">
+                <div><dt>Política</dt><dd>{{ row.policyRevision }}</dd></div>
+                <div><dt>Evidencia</dt><dd>{{ row.basisRevision }}</dd></div>
+                <div><dt>Autoridad</dt><dd>{{ row.authorityRevision }}</dd></div>
+              </dl>
+            </details>
+            <p class="review-help">Esta acción no autoriza entregar, rectificar ni eliminar datos.</p>
+            <form class="review-form" (submit)="prepare($event)">
+              <button type="submit" class="review-primary" [disabled]="busy()">Preparar verificación</button>
+            </form>
+          } @else if (challenge(); as proof) {
+            <form class="review-form" (submit)="confirm($event)">
+              <p class="review-help">Verificación válida hasta {{ date(proof.expiresAtUtc) }}.</p>
+              <label for="privacy-review-code">Código de seis dígitos</label>
+              <input class="cs-ui-control" id="privacy-review-code" name="code" type="password"
+                inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required>
+              <button type="submit" class="review-primary" [disabled]="busy()">Confirmar evaluación</button>
+            </form>
+            <details class="review-versions">
+              <summary>Consultar alcance revisado</summary>
+              <dl class="review-facts">
+                <div><dt>Solicitud</dt><dd class="review-id">{{ row.requestId }}</dd></div>
+                <div><dt>Revisión actual</dt><dd>{{ row.expectedRevision }}</dd></div>
+                <div><dt>Política</dt><dd>{{ row.policyRevision }}</dd></div>
+                <div><dt>Evidencia</dt><dd>{{ row.basisRevision }}</dd></div>
+                <div><dt>Autoridad</dt><dd>{{ row.authorityRevision }}</dd></div>
+              </dl>
+            </details>
+          } @else {
+            <p class="review-help" role="status">Registrando la evaluación protegida…</p>
+          }
+        </div>
+      }
+    </cs-institutional-modal>
+  </section>
+}
