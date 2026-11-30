@@ -64,6 +64,21 @@ async function capture(page:Page,info:TestInfo,name:string){
   expect(axe.violations.filter(v=>v.impact==='critical'||v.impact==='serious')).toEqual([]);
   await page.screenshot({path:info.outputPath(name+'.png'),fullPage:true,animations:'disabled'});
 }
+// "Visible" alone does not exclude clipping by the modal's scrolling region.
+// Measure the actual action and control before Playwright scrolls to them.
+async function expectMfaInsideContent(page:Page,dialogName:string,actionName:string){
+  const modal=page.getByRole('dialog',{name:dialogName});
+  const region=modal.getByRole('region',{name:'Contenido de la operación'});
+  const code=modal.getByLabel('Código de seis dígitos');
+  const submit=modal.getByRole('button',{name:actionName,exact:true});
+  await expect.poll(async()=>{
+    const frame=await region.boundingBox(),field=await code.boundingBox(),button=await submit.boundingBox();
+    if(!frame||!field||!button)return false;
+    const inside=(box:typeof field)=>box.x>=frame.x-1&&box.y>=frame.y-1&&
+      box.x+box.width<=frame.x+frame.width+1&&box.y+box.height<=frame.y+frame.height+1;
+    return inside(field)&&inside(button)&&button.height>=43;
+  }).toBe(true);
+}
 for(const viewport of sizes)test('C06 editor visual and secure interaction '+viewport.width,async({page},info)=>{
   await page.setViewportSize(viewport);const writes=await setup(page);
   const section=page.getByRole('region',{name:'Administración de permisos'});
@@ -87,7 +102,17 @@ for(const viewport of sizes)test('C06 editor visual and secure interaction '+vie
   await dialog.getByLabel('Motivo de la operación').fill('Finalidad sintética autorizada');
   await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
   await expect(dialog.getByLabel('Código de seis dígitos')).toBeVisible();
+  await expectMfaInsideContent(page,'Revisión de permiso','Confirmar concesión');
+  const scope=dialog.locator('.delegation-confirm-scope');
+  await expect(scope).not.toHaveAttribute('open','');
+  await expect(scope.getByText(selector.membershipId,{exact:true})).toBeHidden();
   await capture(page,info,'mfa-'+viewport.width);
+  await scope.locator('summary').click();
+  await expect(scope.getByText(selector.branchId,{exact:true})).toBeVisible();
+  await expect(scope.getByText(selector.resourceId,{exact:true})).toBeVisible();
+  await expect(scope.getByText(selector.membershipId,{exact:true})).toBeVisible();
+  await scope.locator('summary').click();
+  await expect(scope.getByText(selector.membershipId,{exact:true})).toBeHidden();
   await dialog.getByLabel('Código de seis dígitos').fill('123456');
   await dialog.getByRole('button',{name:'Confirmar concesión'}).click();
   await expect(dialog).not.toBeVisible();
