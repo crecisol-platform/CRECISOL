@@ -207,6 +207,62 @@ def verify_privacy_requests_overlay(source):
     need("if(!result.Allowed)return true" in contract and "legalHold=\"pending\"" in contract and
          "JsonSerializer.Serialize" not in contract,"privacy response not closed")
 
+def verify_privacy_review_overlay(source):
+    path=ROOT/"docs/c06/C06_11_CATALOGO_REVISION_PRIVACIDAD_V1.json"
+    contract_path=ROOT/"backend/src/Crecisol.Api/Contracts/C06PrivacyReviewHttpContract.cs"
+    marker="foreach (var operation in C06PrivacyReviewHttpContract.Operations)"
+    if marker not in source:
+        need(not path.exists() and not contract_path.exists(),"unregistered review overlay")
+        return
+    need(source.count(marker)==1 and path.is_file() and contract_path.is_file(),"review overlay missing")
+    data=json.loads(path.read_text(encoding="utf-8"))
+    contract=contract_path.read_text(encoding="utf-8")
+    prefix="privacy/review/"
+    selection=["requestId","command","expectedRevision","policyRevision","basisRevision","authorityRevision","outcome"]
+    expected={prefix+"catalog":["cursor"],prefix+"inspect":["requestId"],
+              prefix+"prepare":selection,prefix+"confirm":selection+["challenge","code"]}
+    responses={prefix+"catalog":["items","nextCursor"],
+               prefix+"inspect":["requestId","right","category","submittedAtUtc","command","expectedRevision",
+                                  "policyRevision","basisRevision","authorityRevision","outcome"],
+               prefix+"prepare":["challenge","expiresAtUtc"],
+               prefix+"confirm":["requestId","eventId","revision","outcome","status","disposition"]}
+    boundaries={prefix+"catalog":"live_assigned_review_candidates_only",
+                prefix+"inspect":"exact_assigned_request_current_eligible_operation",
+                prefix+"prepare":"exact_assigned_review_intent_no_evaluation",
+                prefix+"confirm":"fresh_mfa_exact_review_event_not_disposition"}
+    pairs=re.findall(r'\["([^"]+)"\]\s*=\s*\[([^\]]*)\]',contract)
+    need(len(pairs)==4 and {name:re.findall(r'"([^"]+)"',fields) for name,fields in pairs}==expected,
+         "review request fields drift")
+    need(data["schema_version"]==1 and data["authority"]=="DOCUMENTATION_ONLY_NOT_RUNTIME_AUTHORIZATION" and
+         data["scope"]=="laboratory_assigned_privacy_review_only" and data["activated_normative"]==[] and
+         data["page_size"]==3 and data["commands"]==["assess","attest"] and
+         data["outcomes"]==["needs-evidence","deferred","not-applicable","further-review"] and
+         data["feature_gate"]=="CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED=true_and_C05_LOCAL_IDENTITY_ENABLED=true_and_local_isolation",
+         "review gate or premature normative activation")
+    seen=set()
+    for row in data["actions"]:
+        op=row["operation_code"]
+        need(op in expected and op not in seen and row["required_fields"]==expected[op] and
+             row["response_fields"]==responses[op] and row["boundary"]==boundaries[op] and
+             row["http_route"]=="/api/v1/identity/"+op and row["http_method"]=="POST" and row["source_file"]==SOURCE and
+             row["action_id"]=="identity."+op.replace("/",".") and row["realm"]=="tenant" and
+             row["authorization_from"]=="backend_only" and row["denied_payload"]=="empty" and
+             row["cache_control"]=="no-store, private","review contract drift")
+        seen.add(op)
+    need(seen==set(expected),"review operations missing")
+    for token in ("if (C06PrivacyReviewHttpContract.Enabled)",marker,
+                  "if (review && !C06PrivacyReviewHttpContract.Enabled) return Results.NotFound();",
+                  "C06PrivacyReviewHttpContract.TryApply(operation, result, out var reviewSafe)",
+                  "browserTransport.Receipt(context, operation, reviewSafe, browserSession)",
+                  'if (review && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))'):
+        need(token in source,"review transport gate missing "+token)
+    for token in ("if(!result.Allowed)return true","page.Items.Count>3","Revision(r.ExpectedRevision)",
+                  'status="evaluation-recorded",disposition="pending"',"ValidCursor(page.NextCursor)"):
+        need(token in contract,"review closed projection missing "+token)
+    need("JsonSerializer.Serialize" not in contract and "AuthorityEvidenceId" not in contract and
+         "ReviewerMembershipId" not in contract,"review response discloses internal evidence")
+
+
 def verify_catalog(data, source, program):
     need(data.get("schema_version") == 1 and data.get("authority") == "DOCUMENTATION_ONLY_NOT_RUNTIME_AUTHORIZATION",
          "inventory masquerades as a runtime authorization service")
@@ -221,6 +277,7 @@ def verify_catalog(data, source, program):
     verify_exception_overlay(source)
     verify_delegation_overlay(source)
     verify_privacy_requests_overlay(source)
+    verify_privacy_review_overlay(source)
     rows = data.get("api_actions")
     need(isinstance(rows, list), "missing catalog")
     ids, routes, codes, extras = set(), set(), set(), []
