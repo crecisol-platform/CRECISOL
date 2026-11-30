@@ -31,6 +31,12 @@ summary { cursor: pointer; min-height: var(--cs-hit-target); display: list-item;
 .delegation-review { display: grid; gap: var(--cs-space-4); min-width: 0; }
 .delegation-review__summary { background: var(--cs-color-surface-soft); border: 1px solid var(--cs-color-border); padding: var(--cs-space-4); border-radius: var(--cs-radius-md); min-width: 0; }
 .delegation-review__summary p { margin: .35rem 0 1rem; color: var(--cs-color-muted); }
+.delegation-review__summary--compact { padding: .8rem 1rem; }
+.delegation-review__summary--compact p { margin: .25rem 0 0; font-size: var(--cs-text-sm); line-height: 1.4; }
+.delegation-review__summary--compact .delegation-history-note { color: var(--cs-color-info); }
+.delegation-confirm-scope { margin: 0; border: 1px solid var(--cs-color-border); border-radius: var(--cs-radius-sm); padding: 0 .8rem; background: var(--cs-color-surface-soft); }
+.delegation-confirm-scope[open] { padding-bottom: .8rem; }
+.delegation-confirm-scope summary { font-weight: 650; box-sizing: border-box; }
 .delegation-form { display: grid; gap: .7rem; min-width: 0; }
 .delegation-form label { font-weight: 650; }
 .delegation-form input,.delegation-form textarea,.delegation-form select { box-sizing: border-box; width: 100%; min-width: 0; }
@@ -39,3 +45,11 @@ summary { cursor: pointer; min-height: var(--cs-hit-target); display: list-item;
 .delegation-warning { color: var(--cs-color-warning); background: var(--cs-color-warning-bg); border-color: var(--cs-color-warning-border); }
 @media(max-width: 680px) { .delegation-heading,.delegation-toolbar,.delegation-row { flex-direction: column; align-items: stretch; } .delegation-heading__main,.delegation-toolbar > div,.delegation-row__main { flex: 0 1 auto; } dl { grid-template-columns: minmax(0,1fr); } .delegation-primary,.delegation-secondary { width: 100%; } }
 @media(prefers-reduced-motion:reduce) { button { transition: none; } }
+
+/* C06-only: reserve the visible area for MFA and avoid duplicate expanded scope. */
+@media(max-width: 480px), (max-height: 760px) {
+  .delegation-review { gap: .65rem; }
+  .delegation-review__summary--compact { padding: .65rem .8rem; }
+  .delegation-form { gap: .55rem; }
+  .delegation-form .delegation-help { margin-top: 0; }
+}
