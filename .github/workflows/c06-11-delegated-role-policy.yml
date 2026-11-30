@@ -43,6 +43,8 @@ on:
       - 'database/migrations/031_c06_privacy_review_queue_index.sql'
       - 'database/migrations/031_c06_privacy_review_queue_index.down.sql'
       - 'docs/c06/C06_11_CATALOGO_REVISION_PRIVACIDAD_V1.json'
+      - 'docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json'
+      - 'database/tests/c06_04_abac_mysql.sh'
       - 'docs/c06/C06_11_CATALOGO_PRIVACIDAD_V1.json'
       - 'backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyRequestFixture.cs'
       - 'frontend/src/app/identity/identity-api.service.ts'
