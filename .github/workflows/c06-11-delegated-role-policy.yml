@@ -22,6 +22,8 @@ on:
       - 'frontend/tests/c06-privacy-review.spec.ts'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyRequests.cs'
       - 'backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs'
+      - 'backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs'
+      - 'backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs'
       - 'backend/src/Crecisol.Application/Identity/C06PrivacyRequestContracts.cs'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyRequestHttpContract.cs'
       - 'database/migrations/027_c06_privacy_requests.sql'
