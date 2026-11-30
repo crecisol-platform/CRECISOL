@@ -6,7 +6,7 @@ namespace Crecisol.Infrastructure.Identity;
 
 public sealed partial class MySqlOperationalIdentityFlow
 {
-    private const int ReviewPageSize=8;
+    private const int ReviewPageSize=3;
 
     // Cursor contains only a random request identifier and expiry, encrypted
     // with authenticated purpose bound to current tenant/session/revisions.
@@ -60,7 +60,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         var purpose="c06-review-catalog/v1:"+PrivacyContext(u,tenant,actor,account,member,session,factor);
         if(!TryReviewCursor(cursor,purpose,now,out var last))return new(false);
         // Leading index: tenant/reviewer/membership/request/revision.
-        // Limit candidate examination to eight per page; a noneligible
+        // Limit candidate examination to three per page; a noneligible
         // candidate is skipped, not disclosed; cursor records last scanned.
         var rows=await u.All("""
             SELECT r.request_id
@@ -72,7 +72,7 @@ public sealed partial class MySqlOperationalIdentityFlow
               AND NOT EXISTS(SELECT 1 FROM c06_privacy_review_authority newer
                 WHERE newer.tenant_id=r.tenant_id AND newer.request_id=r.request_id
                   AND newer.reviewer_account_id=r.reviewer_account_id AND newer.revision>r.revision)
-            ORDER BY r.request_id LIMIT 9 FOR SHARE
+            ORDER BY r.request_id LIMIT 4 FOR SHARE
             """,("t",tenant),("a",actor),("m",Bytes(member,"membership_id")),
             ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")),("last",last));
         var items=new List<C06PrivacyReviewInspection>(ReviewPageSize);
