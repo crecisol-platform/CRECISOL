@@ -222,6 +222,13 @@ BEGIN
      AND t.revision=p.attestation_revision AND t.event_id=p.attestation_id
    JOIN c06_privacy_review_event a ON a.tenant_id=t.tenant_id AND a.request_id=t.request_id
      AND a.revision=t.previous_revision AND a.event_id=t.previous_event_id
+   JOIN c06_privacy_review_basis b ON b.tenant_id=q.tenant_id AND b.request_id=q.request_id
+     AND b.basis_id=p.basis_id AND b.revision=p.basis_revision
+   JOIN c06_privacy_review_policy pol ON pol.tenant_id=b.tenant_id AND pol.policy_id=b.policy_id
+     AND pol.revision=b.policy_revision AND pol.policy_id=p.policy_id AND pol.revision=p.policy_revision
+     AND pol.right_code=q.right_code AND pol.category_code=q.category_code
+   JOIN c06_privacy_resolution_recipient rcp ON rcp.tenant_id=q.tenant_id AND rcp.request_id=q.request_id
+     AND rcp.subject_account_id=q.account_id AND rcp.withdrawn_at_utc IS NULL
    WHERE q.tenant_id=NEW.tenant_id AND q.request_id=NEW.request_id AND q.account_id<>NEW.resolver_account_id
      AND NEW.resolver_account_id NOT IN(a.reviewer_account_id,t.reviewer_account_id)
      AND NEW.resolver_membership_id NOT IN(a.reviewer_membership_id,t.reviewer_membership_id)
@@ -229,6 +236,45 @@ BEGIN
      AND m.expires_at_utc>=NEW.valid_until_utc AND ac.account_state=1
      AND ac.security_revision=NEW.account_revision AND ac.mailbox_verified_at_utc IS NOT NULL
      AND p.valid_from_utc<=NEW.valid_from_utc AND p.valid_until_utc>=NEW.valid_until_utc
+     AND pol.withdrawn_at_utc IS NULL AND pol.valid_from_utc<=NEW.valid_from_utc
+     AND pol.valid_until_utc>=NEW.valid_until_utc
+     AND rcp.valid_from_utc<=NEW.valid_from_utc AND rcp.valid_until_utc>=NEW.valid_until_utc
+     AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_recipient nc WHERE nc.tenant_id=rcp.tenant_id
+       AND nc.request_id=rcp.request_id AND nc.revision>rcp.revision)
+     AND NOT EXISTS(SELECT 1 FROM c06_privacy_review_basis nb WHERE nb.tenant_id=b.tenant_id
+       AND nb.request_id=b.request_id AND nb.revision>b.revision)
+     AND NOT EXISTS(SELECT 1 FROM c06_privacy_review_policy npo WHERE npo.tenant_id=pol.tenant_id
+       AND npo.right_code=pol.right_code AND npo.category_code=pol.category_code AND npo.revision>pol.revision)
+     AND (p.effect_code=1 OR EXISTS(SELECT 1 FROM c06_privacy_resolution_target x
+       WHERE x.tenant_id=p.tenant_id AND x.request_id=p.request_id AND x.target_id=p.target_id
+         AND x.revision=p.target_revision AND x.subject_account_id=q.account_id
+         AND x.handler_id=p.handler_id AND x.handler_revision=p.handler_revision
+         AND x.withdrawn_at_utc IS NULL AND x.protected_records_excluded=1
+         AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_target nx WHERE nx.tenant_id=x.tenant_id
+           AND nx.request_id=x.request_id AND nx.revision>x.revision)))
+     AND t.outcome_code=CASE
+       WHEN b.identity_ref IS NULL OR b.purpose_ref IS NULL OR b.legal_ref IS NULL OR b.retention_ref IS NULL OR
+         b.hold_ref IS NULL OR b.applicability=0 OR b.retention_state=0 OR b.hold_state=0 THEN 1
+       WHEN q.right_code='erase' AND (b.hold_state=2 OR b.retention_state=3 OR
+         (b.retention_state=2 AND b.retain_until_utc>UTC_TIMESTAMP(6))) THEN 2
+       WHEN b.applicability=2 THEN 3 ELSE 4 END
+     AND NOT EXISTS(SELECT 1 FROM c06_privacy_review_event e
+       WHERE e.tenant_id=q.tenant_id AND e.request_id=q.request_id AND e.revision IN(a.revision,t.revision)
+         AND NOT EXISTS(SELECT 1 FROM c06_privacy_review_authority r
+           JOIN c05_identity_membership rm ON rm.tenant_id=r.tenant_id AND rm.membership_id=r.reviewer_membership_id
+             AND rm.account_id=r.reviewer_account_id
+           JOIN c05_identity_account ra ON ra.account_id=r.reviewer_account_id
+           WHERE r.tenant_id=e.tenant_id AND r.request_id=e.request_id AND r.authority_id=e.authority_id
+             AND r.revision=e.authority_revision AND r.reviewer_account_id=e.reviewer_account_id
+             AND r.reviewer_membership_id=e.reviewer_membership_id AND r.account_revision=e.account_revision
+             AND r.membership_revision=e.membership_revision AND r.revoked_at_utc IS NULL
+             AND r.valid_from_utc<=e.recorded_at_utc AND r.valid_until_utc>UTC_TIMESTAMP(6)
+             AND ((e.command_code=1 AND r.may_assess=1) OR (e.command_code=2 AND r.may_attest=1))
+             AND rm.membership_state=1 AND rm.approval_revision=r.membership_revision
+             AND rm.granted_at_utc<=UTC_TIMESTAMP(6) AND rm.expires_at_utc>UTC_TIMESTAMP(6)
+             AND ra.account_state=1 AND ra.security_revision=r.account_revision AND ra.mailbox_verified_at_utc IS NOT NULL
+             AND NOT EXISTS(SELECT 1 FROM c06_privacy_review_authority nr WHERE nr.tenant_id=r.tenant_id
+               AND nr.request_id=r.request_id AND nr.reviewer_account_id=r.reviewer_account_id AND nr.revision>r.revision)))
      AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_plan np WHERE np.tenant_id=p.tenant_id
        AND np.request_id=p.request_id AND np.revision>p.revision)
      AND NOT EXISTS(SELECT 1 FROM c06_privacy_review_event ne WHERE ne.tenant_id=t.tenant_id
@@ -247,6 +293,7 @@ BEGIN
  OR NOT(NEW.valid_from_utc<=>OLD.valid_from_utc)
  OR NOT(NEW.valid_until_utc<=>OLD.valid_until_utc)
  OR OLD.withdrawn_at_utc IS NOT NULL OR NEW.withdrawn_at_utc IS NULL OR NEW.withdrawn_at_utc>UTC_TIMESTAMP(6)
+ OR NEW.withdrawn_at_utc<OLD.valid_from_utc
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 resolution recipient immutable except one-way withdrawal'; END IF;
 END$$
 CREATE TRIGGER trg_c06_prr_no_delete BEFORE DELETE ON c06_privacy_resolution_recipient FOR EACH ROW
@@ -265,6 +312,7 @@ BEGIN
  OR NOT(NEW.protected_records_excluded<=>OLD.protected_records_excluded)
  OR NOT(NEW.verified_at_utc<=>OLD.verified_at_utc)
  OR OLD.withdrawn_at_utc IS NOT NULL OR NEW.withdrawn_at_utc IS NULL OR NEW.withdrawn_at_utc>UTC_TIMESTAMP(6)
+ OR NEW.withdrawn_at_utc<OLD.verified_at_utc
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 resolution target immutable except one-way withdrawal'; END IF;
 END$$
 CREATE TRIGGER trg_c06_prt_no_delete BEFORE DELETE ON c06_privacy_resolution_target FOR EACH ROW
@@ -294,6 +342,7 @@ BEGIN
  OR NOT(NEW.valid_from_utc<=>OLD.valid_from_utc)
  OR NOT(NEW.valid_until_utc<=>OLD.valid_until_utc)
  OR OLD.withdrawn_at_utc IS NOT NULL OR NEW.withdrawn_at_utc IS NULL OR NEW.withdrawn_at_utc>UTC_TIMESTAMP(6)
+ OR NEW.withdrawn_at_utc<OLD.valid_from_utc
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 resolution plan immutable except one-way withdrawal'; END IF;
 END$$
 CREATE TRIGGER trg_c06_prl_no_delete BEFORE DELETE ON c06_privacy_resolution_plan FOR EACH ROW
@@ -314,6 +363,7 @@ BEGIN
  OR NOT(NEW.valid_from_utc<=>OLD.valid_from_utc)
  OR NOT(NEW.valid_until_utc<=>OLD.valid_until_utc)
  OR OLD.revoked_at_utc IS NOT NULL OR NEW.revoked_at_utc IS NULL OR NEW.revoked_at_utc>UTC_TIMESTAMP(6)
+ OR NEW.revoked_at_utc<OLD.valid_from_utc
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 resolution authority immutable except one-way withdrawal'; END IF;
 END$$
 CREATE TRIGGER trg_c06_pru_no_delete BEFORE DELETE ON c06_privacy_resolution_authority FOR EACH ROW
