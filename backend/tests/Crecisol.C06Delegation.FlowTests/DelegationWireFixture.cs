@@ -7,6 +7,7 @@ using Crecisol.Api.Modules.Identity;
 using Crecisol.Application.Identity;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -25,6 +26,140 @@ internal sealed class DelegationWireFixture : IAsyncDisposable
         "CRECISOL_C05_FACTOR_ENCRYPTION_KEY","CRECISOL_C05_LOGIN_LOOKUP_HMAC_KEY","CRECISOL_C05_MAILBOX_HMAC_KEY"];
     private DelegationWireFixture(WebApplication app,HttpClient client,byte[] key)
     {this.app=app;this.client=client;tokenKey=key.ToArray();}
+    // Independent fixed inventory derived from the approved historical catalog
+    // plus separately reviewed local overlays. Do not derive from mapped routes.
+    private static readonly string[] BaselineRoutes =
+    [
+        "/api/v1/identity/assisted/complete",
+        "/api/v1/identity/assisted/handoff-complete",
+        "/api/v1/identity/assisted/request",
+        "/api/v1/identity/browser/restore",
+        "/api/v1/identity/factor/recover-passkey",
+        "/api/v1/identity/factor/replace",
+        "/api/v1/identity/incidents/report",
+        "/api/v1/identity/invitations/accept",
+        "/api/v1/identity/invitations/issue",
+        "/api/v1/identity/login",
+        "/api/v1/identity/logout",
+        "/api/v1/identity/mailbox/complete",
+        "/api/v1/identity/mailbox/request",
+        "/api/v1/identity/memberships/decide",
+        "/api/v1/identity/memberships/pending",
+        "/api/v1/identity/memberships/request",
+        "/api/v1/identity/mfa/enroll",
+        "/api/v1/identity/mfa/verify",
+        "/api/v1/identity/pairings/approve",
+        "/api/v1/identity/pairings/complete",
+        "/api/v1/identity/pairings/start",
+        "/api/v1/identity/passkeys",
+        "/api/v1/identity/passkeys/login",
+        "/api/v1/identity/passkeys/options",
+        "/api/v1/identity/passkeys/register",
+        "/api/v1/identity/passkeys/register-options",
+        "/api/v1/identity/passkeys/revoke",
+        "/api/v1/identity/password/change",
+        "/api/v1/identity/private/read",
+        "/api/v1/identity/profile/photo",
+        "/api/v1/identity/profile/photo-remove",
+        "/api/v1/identity/profile/photo-upload",
+        "/api/v1/identity/profile/read",
+        "/api/v1/identity/profile/save",
+        "/api/v1/identity/recovery/complete",
+        "/api/v1/identity/recovery/request",
+        "/api/v1/identity/security/events",
+        "/api/v1/identity/sessions",
+        "/api/v1/identity/sessions/keepalive",
+        "/api/v1/identity/sessions/revoke",
+        "/api/v1/identity/sessions/revoke-all",
+        "/api/v1/identity/sessions/rotate",
+        "/api/v1/identity/terms",
+        "/api/v1/identity/terms/accept",
+        "/api/v1/platform-identity/abuse-summary",
+        "/api/v1/platform-identity/case",
+        "/api/v1/platform-identity/cases/find",
+        "/api/v1/platform-identity/factor/confirm",
+        "/api/v1/platform-identity/factor/replace",
+        "/api/v1/platform-identity/incidents/report",
+        "/api/v1/platform-identity/login",
+        "/api/v1/platform-identity/logout",
+        "/api/v1/platform-identity/mailbox/complete",
+        "/api/v1/platform-identity/mailbox/request",
+        "/api/v1/platform-identity/mfa",
+        "/api/v1/platform-identity/operator-recovery/complete",
+        "/api/v1/platform-identity/operator-recovery/enroll",
+        "/api/v1/platform-identity/operator-recovery/request",
+        "/api/v1/platform-identity/password/change",
+        "/api/v1/platform-identity/profile/photo",
+        "/api/v1/platform-identity/profile/photo-remove",
+        "/api/v1/platform-identity/profile/photo-upload",
+        "/api/v1/platform-identity/profile/read",
+        "/api/v1/platform-identity/profile/save",
+        "/api/v1/platform-identity/release-share",
+        "/api/v1/platform-identity/restore",
+        "/api/v1/platform-identity/review",
+        "/api/v1/platform-identity/session",
+        "/api/v1/platform-identity/session-policy",
+        "/api/v1/platform-identity/session-policy/update",
+        "/api/v1/platform-identity/sessions",
+        "/api/v1/platform-identity/sessions/keepalive",
+        "/api/v1/platform-identity/sessions/revoke",
+        "/api/v1/platform-identity/sessions/revoke-all",
+        "/api/v1/platform-identity/sessions/rotate"
+    ];
+    private static readonly string[] ExceptionRoutes =
+    [
+        "/api/v1/platform-identity/breakglass/approve",
+        "/api/v1/platform-identity/breakglass/close",
+        "/api/v1/platform-identity/breakglass/open",
+        "/api/v1/platform-identity/breakglass/read"
+    ];
+    private static readonly string[] DelegationRoutes =
+    [
+        "/api/v1/identity/delegation/catalog",
+        "/api/v1/identity/delegation/confirm",
+        "/api/v1/identity/delegation/inspect",
+        "/api/v1/identity/delegation/prepare",
+        "/api/v1/identity/delegation/read"
+    ];
+    private static readonly string[] IntakeRoutes =
+    [
+        "/api/v1/identity/privacy/requests/confirm",
+        "/api/v1/identity/privacy/requests/list",
+        "/api/v1/identity/privacy/requests/prepare"
+    ];
+    private static readonly string[] ReviewRoutes =
+    [
+        "/api/v1/identity/privacy/review/catalog",
+        "/api/v1/identity/privacy/review/confirm",
+        "/api/v1/identity/privacy/review/inspect",
+        "/api/v1/identity/privacy/review/prepare"
+    ];
+    private static void VerifyRouteInventory(WebApplication app)
+    {
+        var expected = new HashSet<string>(BaselineRoutes,StringComparer.Ordinal);
+        void Include(string flag,string[] routes)
+        {
+            if(Environment.GetEnvironmentVariable(flag)=="true")
+                foreach(var route in routes)
+                    if(!expected.Add(route))throw new InvalidOperationException("Expected route collision.");
+        }
+        Include("CRECISOL_C06_BREAKGLASS_ENABLED",ExceptionRoutes);
+        Include("CRECISOL_C06_DELEGATION_LAB_ENABLED",DelegationRoutes);
+        Include("CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED",IntakeRoutes);
+        Include("CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED",ReviewRoutes);
+        var actual=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var endpoint in ((IEndpointRouteBuilder)app).DataSources.SelectMany(source=>source.Endpoints))
+        {
+            if(endpoint is not RouteEndpoint route || route.RoutePattern.RawText is not { } path ||
+                route.Metadata.GetMetadata<HttpMethodMetadata>() is not { } methods ||
+                !methods.HttpMethods.SequenceEqual(new[]{"POST"},StringComparer.Ordinal) ||
+                !actual.Add(path))
+                throw new InvalidOperationException("Unexpected local identity route shape or duplicate.");
+        }
+        if(!actual.SetEquals(expected))
+            throw new InvalidOperationException("Mapped local identity inventory differs from reviewed catalogs.");
+        Console.WriteLine($"PASS C06-11 exact local Kestrel POST inventory routes={actual.Count}; no unknown or general normative routes.");
+    }
     internal static async Task<DelegationWireFixture> Start(string dsn,IOperationalIdentityFlow flow,
         byte[] tokenKey,byte[] enc,byte[] login,byte[] mailbox)
     {
@@ -43,6 +178,7 @@ internal sealed class DelegationWireFixture : IAsyncDisposable
             app=builder.Build();
             app.MapLocalOperationalIdentity();
             await app.StartAsync();
+            VerifyRouteInventory(app);
             var address=new Uri(app.Urls.Single());
             if(address.Host!="127.0.0.1" || address.Port==0)
                 throw new InvalidOperationException("Wire fixture not isolated.");
