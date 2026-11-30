@@ -68,7 +68,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         if (r.Operation is "privacy/review/catalog" or "privacy/review/inspect" or "privacy/review/prepare" or "privacy/review/confirm")
             return await C06ReviewTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         // Internal laboratory notice transition: deliberately no public HTTP mapping.
-        if (r.Operation is "privacy/resolution/notice/prepare" or "privacy/resolution/notice/confirm" or "privacy/resolution/notice/read")
+        if (r.Operation is "privacy/notice/prepare" or "privacy/notice/confirm" or "privacy/notice/read")
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         // Explicit C06-11 laboratory overlay; historical HTTP operations remain unchanged.
         if (r.Operation == "delegation/catalog")
