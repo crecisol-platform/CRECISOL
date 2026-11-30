@@ -6,10 +6,11 @@ import {reviewRightLabel,reviewCommandLabel,reviewOutcomeLabel,reviewIntent,type
 import type {DelegationChallenge} from '../identity/delegation-client.model';
 import {InstitutionalModalComponent} from '../ui/institutional-modal/institutional-modal.component';
 import {InstitutionalStateComponent} from '../ui/institutional-system';
+import {OperationFeedbackComponent} from '../ui/feedback/operation-feedback.component';
 
 @Component({
   selector:'cs-privacy-review',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,
-  imports:[InstitutionalModalComponent,InstitutionalStateComponent],
+  imports:[InstitutionalModalComponent,InstitutionalStateComponent,OperationFeedbackComponent],
   host:{'[class.review-host-visible]':'available()'},
   templateUrl:'./privacy-review.component.html',styleUrl:'./privacy-review.component.css'
 })
