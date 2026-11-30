@@ -102,3 +102,4 @@ assert "SELECT COUNT(*) FROM c05_identity_private_resource" "3" "review does not
 sql "DROP USER 'c06_privacy_mfa_test'@'%','c06_privacy_mfa_rollback_test'@'%';"
 [[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
 echo "PASS C06-11 PRIVACY REVIEW PROOF SQL: actual internal MFA, immutable provenance, no disposition"
+source "$ROOT/database/tests/c06_11_privacy_resolution_sources_fixture.sh"
