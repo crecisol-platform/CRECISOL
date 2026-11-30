@@ -70,7 +70,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         await db.OpenAsync(ct);
         // Only the isolated review operations need serializable latest-version
         // range locks; preserve the existing transaction level elsewhere.
-        var isolation=request.Operation is "privacy/review/prepare" or "privacy/review/confirm"
+        var isolation=request.Operation is "privacy/review/catalog" or "privacy/review/inspect" or "privacy/review/prepare" or "privacy/review/confirm"
             ?IsolationLevel.Serializable:IsolationLevel.ReadCommitted;
         await using var tx = await db.BeginTransactionAsync(isolation, ct);
         var unit = new Unit(db, tx, ct) { DeviceLabel = request.DeviceLabel is "Chromium" or "Firefox" or "Safari" ? request.DeviceLabel : "API",
