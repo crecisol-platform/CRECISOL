@@ -128,7 +128,7 @@ internal static class PrivacyReviewMfaFixture
             async Task<long> SuccessAudit()=>Convert.ToInt64(await Scalar("""
                 SELECT COUNT(*) FROM c05_identity_audit WHERE tenant_id=@t AND action_code='privacy/review/confirm'
                   AND outcome_code=1 AND actor_account_id IN(@a,@b)
-                """,("t",t),("a",a),("b",b));
+                """,("t",t),("a",a),("b",b)));
             Check(!(await Call("privacy/review/prepare",fields)).Allowed,"feature disabled by default");
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED","true");
             Check(!(await Call("privacy/review/prepare",fields,0,"delegation-b.example.test")).Allowed,"foreign host tenant denied");
