@@ -62,17 +62,21 @@
       [steps]="steps" [step]="step()" [busy]="busy()" [error]="modalError()" (dismissed)="dismiss()">
       @if (selection(); as selected) {
         <div class="delegation-review">
-          <div class="delegation-review__summary">
+          <div class="delegation-review__summary" [class.delegation-review__summary--compact]="step() === 2">
             <strong>{{ selected.inspection.canAssign ? 'Conceder consulta privada' : 'Revocar consulta privada' }}</strong>
             <p>{{ roleLabel(selected.inspection.roleCode) }}</p>
-            @if (selected.inspection.canAssign && selected.inspection.grantRevision !== '0') {
-              <p class="delegation-warning" role="note">Se registrará un permiso nuevo. La concesión revocada y su historial no se reactivan ni se eliminan.</p>
+            @if (step() === 1) {
+              @if (selected.inspection.canAssign && selected.inspection.grantRevision !== '0') {
+                <p class="delegation-warning" role="note">Se registrará un permiso nuevo. La concesión revocada y su historial no se reactivan ni se eliminan.</p>
+              }
+              <dl class="delegation-exact">
+                <div><dt>Sucursal</dt><dd>{{ selected.branchId }}</dd></div>
+                <div><dt>Expediente</dt><dd>{{ selected.resourceId }}</dd></div>
+                <div><dt>Membresía</dt><dd>{{ selected.membershipId }}</dd></div>
+              </dl>
+            } @else if (selected.inspection.canAssign && selected.inspection.grantRevision !== '0') {
+              <p class="delegation-history-note">Nuevo otorgamiento · Historial conservado</p>
             }
-            <dl class="delegation-exact">
-              <div><dt>Sucursal</dt><dd>{{ selected.branchId }}</dd></div>
-              <div><dt>Expediente</dt><dd>{{ selected.resourceId }}</dd></div>
-              <div><dt>Membresía</dt><dd>{{ selected.membershipId }}</dd></div>
-            </dl>
           </div>
           @if (step() === 1) {
             <form (submit)="prepare($event)" class="delegation-form">
@@ -94,6 +98,14 @@
               <input class="cs-ui-control" id="delegation-code" name="code" type="password" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required>
               <button class="delegation-primary" type="submit" [disabled]="busy()">{{ selected.inspection.canAssign ? 'Confirmar concesión' : 'Confirmar revocación' }}</button>
             </form>
+            <details class="delegation-confirm-scope">
+              <summary>Consultar alcance revisado</summary>
+              <dl class="delegation-exact">
+                <div><dt>Sucursal</dt><dd>{{ selected.branchId }}</dd></div>
+                <div><dt>Expediente</dt><dd>{{ selected.resourceId }}</dd></div>
+                <div><dt>Membresía</dt><dd>{{ selected.membershipId }}</dd></div>
+              </dl>
+            </details>
           } @else {
             <p class="delegation-help" role="status">{{ busy() ? 'Comprobando el resultado de la operación…' : 'Cierra esta ventana y consulta el catálogo antes de continuar.' }}</p>
           }
