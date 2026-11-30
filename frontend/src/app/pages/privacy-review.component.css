@@ -1,4 +1,5 @@
-:host{display:block;grid-column:1 / -1;width:100%;min-width:0;max-width:100%;box-sizing:border-box;}
+:host{display:none;}
+:host(.review-host-visible){display:block;grid-column:1 / -1;width:100%;min-width:0;max-width:100%;box-sizing:border-box;}
 .review-shell{margin-block:var(--cs-space-6);padding:clamp(1rem,2.2vw,1.5rem);background:var(--cs-color-surface);color:var(--cs-color-text);border:1px solid var(--cs-color-border);border-radius:var(--cs-radius-lg);box-shadow:var(--cs-shadow-card);min-width:0;}
 .review-heading,.review-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:var(--cs-space-4);min-width:0;}
 .review-heading__copy,.review-toolbar>div{flex:1 1 min(100%,20rem);min-width:0;}
