@@ -1,0 +1,255 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Crecisol.Application.Identity;
+using Crecisol.CredentialSecurity;
+using Crecisol.Domain.Authorization;
+using Crecisol.Infrastructure.Identity;
+using MySqlConnector;
+
+namespace Crecisol.C06Delegation.FlowTests;
+
+internal static class PrivacyNoticeFixture
+{
+    internal static async Task Run()
+    {
+        static MySqlConnectionStringBuilder Isolated(string variable,string principal)
+        {
+            var cfg=new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable(variable)
+                ??throw new InvalidOperationException("Disposable notice fixture DSN required."));
+            if(cfg.Server!="127.0.0.1"||cfg.Database!="crecisol_c05"||cfg.UserID!=principal||cfg.Port is 0 or 3306)
+                throw new InvalidOperationException("Only isolated notice fixture allowed.");
+            return cfg;
+        }
+        var fixture=Isolated("C06_DELEGATION_FIXTURE_DSN","c06_delegation_fixture_test");
+        var runtime=Isolated("C06_PRIVACY_NOTICE_DSN","c06_privacy_notice_test");
+        var rollback=Isolated("C06_PRIVACY_NOTICE_ROLLBACK_DSN","c06_privacy_notice_rollback_test");
+        if(fixture.Port!=runtime.Port||fixture.Port!=rollback.Port)throw new InvalidOperationException("Notice fixture port mismatch.");
+        await using var db=new MySqlConnection(fixture.ConnectionString);await db.OpenAsync();
+        static Guid Id(string hex)=>new(Convert.FromHexString(string.Concat(Enumerable.Repeat(hex,16))),true);
+        static byte[] Key(Guid id)=>id.ToByteArray(true);
+        static string Hex(byte[] bytes)=>Convert.ToHexString(bytes);
+        var t=Key(Id("11"));var subject=Key(Id("31"));var qPolicy=Key(Id("94"));var qBasis=Key(Id("b7"));
+        var accounts=new[]{Key(Id("38")),Key(Id("39")),Key(Id("37")),subject};
+        var members=new[]{Key(Id("48")),Key(Id("49")),Key(Id("47")),Key(Id("41"))};
+        var factorIds=new[]{Key(Guid.NewGuid()),Key(Guid.NewGuid()),Key(Guid.NewGuid())};
+        var seeds=new[]{TotpSha1Verifier.GenerateSeed(),TotpSha1Verifier.GenerateSeed(),TotpSha1Verifier.GenerateSeed()};
+        var tokens=Enumerable.Range(0,5).Select(_=>Hex(RandomNumberGenerator.GetBytes(32))).ToArray();
+        var tokenKey=RandomNumberGenerator.GetBytes(32);var encryption=RandomNumberGenerator.GetBytes(32);
+        var login=RandomNumberGenerator.GetBytes(32);var mailbox=RandomNumberGenerator.GetBytes(32);
+        var ct=CancellationToken.None;int checks=0;
+        void Check(bool ok,string label)
+        {
+            if(!ok)throw new InvalidOperationException("C06-11 NOTICE FAIL "+label);
+            checks++;Console.WriteLine("PASS C06-11 NOTICE "+label);
+        }
+        async Task<int> Exec(string sql,params (string,object)[] ps)
+        {
+            await using var cmd=new MySqlCommand(sql,db);
+            foreach(var (name,value) in ps)cmd.Parameters.AddWithValue("@"+name,value);
+            return await cmd.ExecuteNonQueryAsync(ct);
+        }
+        async Task<object?> Scalar(string sql,params (string,object)[] ps)
+        {
+            await using var cmd=new MySqlCommand(sql,db);
+            foreach(var (name,value) in ps)cmd.Parameters.AddWithValue("@"+name,value);
+            return await cmd.ExecuteScalarAsync(ct);
+        }
+        async Task Session(int who,byte[] factor,string token)
+        {
+            var session=Key(Guid.NewGuid());var hash=HMACSHA256.HashData(tokenKey,Encoding.UTF8.GetBytes("C05/session:"+token));
+            try
+            {
+                Check(await Exec("""
+                    INSERT INTO c05_identity_session
+                    (tenant_id,session_id,account_id,membership_id,token_hmac,session_family,mfa_factor_id,
+                     account_revision,membership_revision,mfa_verified_at_utc,issued_at_utc,expires_at_utc,last_seen_at_utc,auth_method)
+                    SELECT @t,@s,a.account_id,m.membership_id,@h,@s,@f,a.security_revision,m.approval_revision,
+                      UTC_TIMESTAMP(6)-INTERVAL 2 MINUTE,UTC_TIMESTAMP(6)-INTERVAL 2 MINUTE,
+                      UTC_TIMESTAMP(6)+INTERVAL 25 MINUTE,UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,'TOTP'
+                    FROM c05_identity_account a JOIN c05_identity_membership m ON m.account_id=a.account_id
+                    WHERE a.account_id=@a AND m.tenant_id=@t AND m.membership_id=@m
+                    """,("t",t),("s",session),("a",accounts[who]),("m",members[who]),("h",hash),("f",factor))==1,
+                    "isolated current session "+who);
+            }
+            finally{CryptographicOperations.ZeroMemory(hash);}
+        }
+        try
+        {
+            for(int i=0;i<3;i++)
+            {
+                var nonce=RandomNumberGenerator.GetBytes(12);var cipher=new byte[seeds[i].Length];var tag=new byte[16];
+                try
+                {
+                    using(var aes=new AesGcm(encryption,16))
+                        aes.Encrypt(nonce,seeds[i],cipher,tag,Encoding.UTF8.GetBytes(
+                            "C05/operational/v1/factor:"+Hex(accounts[i])+Hex(factorIds[i])));
+                    Check(await Exec("""
+                        INSERT INTO c05_identity_mfa_factor
+                        (account_id,factor_id,factor_kind,protected_secret,secret_nonce,secret_tag,key_version,factor_state,enrolled_at_utc)
+                        VALUES(@a,@f,1,@cipher,@nonce,@tag,1,1,UTC_TIMESTAMP(6)-INTERVAL 2 MINUTE)
+                        """,("a",accounts[i]),("f",factorIds[i]),("cipher",cipher),("nonce",nonce),("tag",tag))==1,
+                        "independent encrypted factor "+i);
+                }
+                finally{CryptographicOperations.ZeroMemory(cipher);}
+                await Session(i,factorIds[i],tokens[i]);
+            }
+            await Session(2,factorIds[2],tokens[4]);
+            // Earlier real intake has already enrolled the synthetic subject.
+            // This read-only session needs no seed decryption or new factor.
+            var ownFactor=(byte[])(await Scalar("""
+                SELECT factor_id FROM c05_identity_mfa_factor WHERE account_id=@a
+                AND factor_kind=1 AND factor_state=1 AND revoked_at_utc IS NULL
+                """,("a",subject))??throw new InvalidOperationException("Existing subject factor required."));
+            await Session(3,ownFactor,tokens[3]);
+
+            var q=(byte[])(await Scalar("""
+                SELECT request_id FROM c06_privacy_request WHERE tenant_id=@t AND account_id=@a
+                    AND right_code='access' AND category_code='identity'
+                """,("t",t),("a",subject))??throw new InvalidOperationException("Actual prior intake required."));
+            var requestId=new Guid(q,true);
+            var crypto=new OperationalIdentityCrypto(new Argon2idPasswordHasher(PasswordHashingPolicy.Default,
+                new KnownCompromisedPasswordScreen()));
+            using var flow=new MySqlOperationalIdentityFlow(runtime.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox);
+            using var rollbackFlow=new MySqlOperationalIdentityFlow(rollback.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox);
+            Task<OperationalIdentityResult> Call(string op,Dictionary<string,string> f,int who=2,string host="delegation-a.example.test",
+                MySqlOperationalIdentityFlow? target=null)=>
+                (target??flow).ExecuteAsync(new(host,"::ffff:127.0.0.5",op,f,tokens[who]),ct);
+            static Dictionary<string,string> Change(Dictionary<string,string> f,string key,string value)=>
+                new(f,StringComparer.Ordinal){[key]=value};
+            static Dictionary<string,string> Confirm(Dictionary<string,string> f,C06PrivacyPreparation proof,string code)=>
+                new(f,StringComparer.Ordinal){["challenge"]=proof.Challenge,["code"]=code};
+            string Code(int who)=>TotpSha1Verifier.ComputeCode(seeds[who],TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow));
+            async Task<C06PrivacyPreparation> Prepare(string op,Dictionary<string,string> f,int who)
+            {
+                var result=await Call(op,f,who);
+                Check(result.Allowed&&result.Value is C06PrivacyPreparation,"actual preparation "+op);
+                return (C06PrivacyPreparation)result.Value!;
+            }
+            async Task Deny(string op,Dictionary<string,string> f,string label,int who=2,string host="delegation-a.example.test")
+            {
+                var result=await Call(op,f,who,host);
+                Check(!result.Allowed&&result.Value is null,label);
+            }
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED","true");
+            var assessment=new Dictionary<string,string>(StringComparer.Ordinal)
+            {
+                ["requestId"]=requestId.ToString("D"),["command"]="assess",["expectedRevision"]="0",
+                ["policyRevision"]="1",["basisRevision"]="2",["authorityRevision"]="1",["outcome"]="needs-evidence"
+            };
+            var first=await Prepare("privacy/review/prepare",assessment,0);
+            var result1=await Call("privacy/review/confirm",Confirm(assessment,first,Code(0)),0);
+            Check(result1.Allowed&&result1.Value is C06PrivacyReviewReceipt {Revision:1,Outcome:C06PrivacyReviewOutcome.NeedsEvidence},
+                "actual first review MFA on missing-evidence request");
+            var attest=Change(Change(assessment,"command","attest"),"expectedRevision","1");
+            var second=await Prepare("privacy/review/prepare",attest,1);
+            var result2=await Call("privacy/review/confirm",Confirm(attest,second,Code(1)),1);
+            Check(result2.Allowed&&result2.Value is C06PrivacyReviewReceipt {Revision:2,Outcome:C06PrivacyReviewOutcome.NeedsEvidence},
+                "actual independent attestation MFA");
+            var attestation=(C06PrivacyReviewReceipt)result2.Value!;
+            Check(Convert.ToInt64(await Scalar("""
+                SELECT COUNT(*) FROM c06_privacy_review_provenance WHERE tenant_id=@t AND request_id=@q
+                """,("t",t),("q",q)))==2,"two independently consumed review proofs for notice");
+            // Only the separately privileged fixture may provision synthetic
+            // sources; it has no privilege to manufacture proof/publication.
+            var recipient=Key(Guid.NewGuid());var plan=Key(Guid.NewGuid());var authority=Key(Guid.NewGuid());
+            Check(await Exec("""
+                INSERT INTO c06_privacy_resolution_recipient
+                (tenant_id,request_id,recipient_id,revision,subject_account_id,verification_ref,valid_from_utc,valid_until_utc)
+                VALUES(@t,@q,@id,1,@subject,@ref,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 20 MINUTE)
+                """,("t",t),("q",q),("id",recipient),("subject",subject),("ref",Key(Guid.NewGuid())))==1,
+                "synthetic recipient reference provisioned");
+            Check(await Exec("""
+                INSERT INTO c06_privacy_resolution_plan
+                (tenant_id,request_id,plan_id,revision,attestation_id,attestation_revision,policy_id,policy_revision,
+                 basis_id,basis_revision,response_template_id,response_template_revision,effect_code,approval_ref,
+                 protected_records_excluded,valid_from_utc,valid_until_utc)
+                VALUES(@t,@q,@id,1,@att,2,@policy,1,@basis,2,@template,1,1,@ref,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE)
+                """,("t",t),("q",q),("id",plan),("att",Key(attestation.EventId)),("policy",qPolicy),("basis",qBasis),
+                ("template",Key(Guid.NewGuid())),("ref",Key(Guid.NewGuid())))==1,"notice-only plan provisioned after actual review");
+            Check(await Exec("""
+                INSERT INTO c06_privacy_resolution_authority
+                (tenant_id,request_id,authority_id,revision,resolver_account_id,resolver_membership_id,account_revision,
+                 membership_revision,approval_ref,effect_code,valid_from_utc,valid_until_utc)
+                SELECT @t,@q,@id,1,a.account_id,m.membership_id,a.security_revision,m.approval_revision,
+                    @ref,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE
+                FROM c05_identity_account a JOIN c05_identity_membership m ON m.account_id=a.account_id
+                WHERE a.account_id=@a AND m.tenant_id=@t AND m.membership_id=@m
+                """,("t",t),("q",q),("id",authority),("ref",Key(Guid.NewGuid())),("a",accounts[2]),("m",members[2]))==1,
+                "independent notice authority provisioned");
+            const string prepare="privacy/resolution/notice/prepare",confirm="privacy/resolution/notice/confirm",read="privacy/resolution/notice/read";
+            var fields=new Dictionary<string,string>(StringComparer.Ordinal)
+            {
+                ["requestId"]=requestId.ToString("D"),["expectedRevision"]="0",["planRevision"]="1",
+                ["recipientRevision"]="1",["authorityRevision"]="1",["attestationRevision"]="2"
+            };
+            async Task<long> Notices()=>Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_event"));
+            async Task<long> Consumed()=>Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL"));
+            async Task<object?> Counter()=>await Scalar("SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f",
+                ("a",accounts[2]),("f",factorIds[2]));
+            async Task<long> SuccessAudit()=>Convert.ToInt64(await Scalar("""
+                SELECT COUNT(*) FROM c05_identity_audit WHERE tenant_id=@t AND actor_account_id=@a
+                    AND action_code='privacy/resolution/notice/confirm' AND outcome_code=1
+                """,("t",t),("a",accounts[2])));
+            await Deny(prepare,fields,"notice disabled by default");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","true");
+            await Deny(prepare,fields,"foreign host denied",2,"delegation-b.example.test");
+            await Deny(prepare,fields,"assessor cannot resolve",0);
+            await Deny(prepare,fields,"attester cannot resolve",1);
+            await Deny(prepare,fields,"subject cannot self-resolve",3);
+            await Deny(prepare,Change(fields,"effect","erase"),"browser cannot select category effect");
+            await Deny(prepare,Change(fields,"planRevision","2"),"stale or invented plan revision denied");
+            await Deny(prepare,Change(fields,"attestationRevision","1"),"non-attestation denied");
+            await Deny(prepare,Change(fields,"recipientRevision","01"),"noncanonical revision denied");
+            var proof=await Prepare(prepare,fields,2);var before=await Counter();
+            Check(await Notices()==0&&await Consumed()==0,"preparation alone does not publish or consume");
+            await Deny(confirm,Confirm(fields,proof,Code(2)),"same actor another session cannot consume",4);
+            await Deny(confirm,Confirm(Change(fields,"recipientRevision","2"),proof,Code(2)),"proof cannot replace recipient");
+            var wrong=Enumerable.Range(0,1000000).Select(n=>n.ToString("D6",CultureInfo.InvariantCulture))
+                .First(code=>Enumerable.Range(-2,5).All(delta=>code!=TotpSha1Verifier.ComputeCode(seeds[2],TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow)+delta)));
+            await Deny(confirm,Confirm(fields,proof,wrong),"incorrect real TOTP rejected");
+            Check(Equals(before,await Counter())&&await Consumed()==0,"denials preserve factor and pending proof");
+            try
+            {
+                var failed=await Call(confirm,Confirm(fields,proof,Code(2)),target:rollbackFlow);
+                Check(!failed.Allowed,"late publication privilege failure denied");
+            }
+            catch(MySqlException ex) when(ex.Number==1142){Check(true,"late publication privilege failure denied");}
+            Check(await Notices()==0&&await Consumed()==0&&Equals(before,await Counter())&&await SuccessAudit()==0,
+                "late publication failure rolls back MFA, proof, publication and audit");
+            var success=await Call(confirm,Confirm(fields,proof,Code(2)));
+            Check(success.Allowed&&success.Value is C06PrivacyNoticeReceipt {Revision:1,Status:C06PrivacyResolutionStatus.EvidenceRequested},
+                "actual notice MFA commits protected structured publication");
+            var receipt=(C06PrivacyNoticeReceipt)success.Value!;
+            Check(receipt.RequestId==requestId&&receipt.PublicationId!=Guid.Empty&&
+                await Notices()==1&&await Consumed()==1&&await SuccessAudit()==1&&!Equals(before,await Counter()),
+                "exact one notice, proof, factor counter and audit committed");
+            await Deny(confirm,Confirm(fields,proof,Code(2)),"notice proof replay denied");
+            await Deny(prepare,Change(fields,"expectedRevision","1"),"same attestation cannot publish again");
+            var selector=new Dictionary<string,string>(StringComparer.Ordinal)
+            {["requestId"]=requestId.ToString("D"),["publicationId"]=receipt.PublicationId.ToString("D")};
+            var own=await Call(read,selector,3);
+            Check(own.Allowed&&own.Value is C06PrivacyNoticeReceipt ownReceipt&&ownReceipt==receipt,
+                "only verified subject obtains exact publication receipt");
+            await Deny(read,selector,"resolver cannot read subject inbox");
+            await Deny(read,selector,"same-tenant reviewer cannot read subject inbox",0);
+            await Deny(read,selector,"subject cross-tenant host denied",3,"delegation-b.example.test");
+            await Deny(read,Change(selector,"publicationId",Guid.NewGuid().ToString("D")),"invented publication denied",3);
+            await Deny(read,Change(selector,"subjectId",Id("31").ToString("D")),"untrusted subject selector denied",3);
+            Check(await Exec("""
+                UPDATE c06_privacy_resolution_recipient SET withdrawn_at_utc=UTC_TIMESTAMP(6)
+                WHERE tenant_id=@t AND request_id=@q AND recipient_id=@id AND revision=1
+                """,("t",t),("q",q),("id",recipient))==1,"current recipient withdrawn");
+            await Deny(read,selector,"withdrawn recipient fails closed",3);
+            Check(await Notices()==1&&await Consumed()==1&&await SuccessAudit()==1,
+                "denials preserve immutable publication and exact proof");
+            Console.WriteLine($"PASS C06-11 PRIVACY NOTICE MFA MYSQL checks={checks}; structured internal publication only, no legal fulfilment");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED",null);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",null);
+            foreach(var value in seeds.Concat(new[]{tokenKey,encryption,login,mailbox}))CryptographicOperations.ZeroMemory(value);
+        }
+    }
+}
