@@ -1,8 +1,8 @@
-import {afterNextRender,ChangeDetectionStrategy,Component,effect,inject,Injector,OnDestroy,signal,untracked,viewChild} from '@angular/core';
+import {afterNextRender,ChangeDetectionStrategy,Component,effect,ElementRef,inject,Injector,OnDestroy,signal,untracked,viewChild} from '@angular/core';
 import {IdentityApiService} from '../identity/identity-api.service';
 import {identityDateLabel,identityReferenceLabel} from '../identity/identity-presentation';
-import {privacyRightLabel,privacyCategoryLabel} from '../identity/privacy-request-client.model';
-import {reviewCommandLabel,reviewOutcomeLabel,reviewIntent,type ReviewCandidate,type ReviewIntent,type ReviewReceipt,type ReviewOutcome} from '../identity/privacy-review-client.model';
+import {privacyCategoryLabel} from '../identity/privacy-request-client.model';
+import {reviewRightLabel,reviewCommandLabel,reviewOutcomeLabel,reviewIntent,type ReviewCandidate,type ReviewIntent,type ReviewReceipt,type ReviewOutcome} from '../identity/privacy-review-client.model';
 import type {DelegationChallenge} from '../identity/delegation-client.model';
 import {InstitutionalModalComponent} from '../ui/institutional-modal/institutional-modal.component';
 import {InstitutionalStateComponent} from '../ui/institutional-system';
@@ -16,6 +16,7 @@ export class PrivacyReviewComponent implements OnDestroy{
   private readonly identity=inject(IdentityApiService);
   private readonly injector=inject(Injector);
   private readonly dialog=viewChild<InstitutionalModalComponent>('review');
+  private readonly heading=viewChild<ElementRef<HTMLElement>>('queueHeading');
   readonly available=signal(false);
   readonly opened=signal(false);
   readonly status=signal<'idle'|'loading'|'ready'|'error'>('idle');
@@ -27,7 +28,7 @@ export class PrivacyReviewComponent implements OnDestroy{
   readonly busy=signal(false);
   readonly error=signal('');
   readonly step=signal(1);
-  readonly rightLabel=privacyRightLabel;
+  readonly rightLabel=reviewRightLabel;
   readonly categoryLabel=privacyCategoryLabel;
   readonly commandLabel=reviewCommandLabel;
   readonly outcomeLabel=reviewOutcomeLabel;
@@ -118,7 +119,7 @@ export class PrivacyReviewComponent implements OnDestroy{
       afterNextRender(()=>{
         if(this.current(g)&&this.selected()===current&&!this.busy())this.dialog()?.open();
       },{injector:this.injector});
-    }catch{if(this.current(g))this.fail('');}
+    }catch{if(this.current(g)){this.fail('');this.focusHeading();}}
     finally{if(this.current(g))this.busy.set(false);}
   }
   dismiss():void{
@@ -126,6 +127,14 @@ export class PrivacyReviewComponent implements OnDestroy{
     this.refreshOnClose=false;
     this.clearReview();
     if(reload&&this.current(this.generation))void this.load();
+    if(reload||this.status()==='error')this.focusHeading();
+  }
+  private focusHeading():void{
+    const context=this.context;
+    afterNextRender(()=>{
+      if(!this.destroyed&&this.opened()&&context===this.identity.delegationContext()&&this.identity.state()==='authenticated')
+        this.heading()?.nativeElement.focus({preventScroll:false});
+    },{injector:this.injector});
   }
   private fail(message:string):void{
     this.clearProof();this.selected.set(null);this.items.set([]);this.cursor.set(null);
