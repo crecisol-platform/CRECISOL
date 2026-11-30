@@ -3,6 +3,8 @@ import { decodeDelegationPage, decodeInspection, decodeDelegationChallenge, deco
   exactSelection, type DelegationSelection, type DelegationIntent, type DelegationPage,
   type DelegationInspection, type DelegationChallenge } from './delegation-client.model';
 import { decodePrivacyPage, decodePrivacyReceipt, type PrivacyIntent, type PrivacyPage, type PrivacyReceipt } from './privacy-request-client.model';
+import { decodeReviewPage, decodeReviewCandidate, decodeReviewReceipt, type ReviewIntent, type ReviewCandidate,
+  type ReviewPage, type ReviewReceipt } from './privacy-review-client.model';
 import { createTotpQr } from './totp-setup-qr';
 import { BrowserSessionWindow } from './browser-session-window';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
@@ -506,6 +508,27 @@ export class IdentityApiService {
   }
   async privacyConfirm(intent:PrivacyIntent,challenge:string,code:string):Promise<PrivacyReceipt>{
     return decodePrivacyReceipt(await this.privacyPost('confirm',{...intent,challenge,code}));
+  }
+
+  private async privacyReviewPost(operation:'catalog'|'inspect'|'prepare'|'confirm',body:object):Promise<unknown>{
+    const revision=this.sessionRevision,context=this.delegationContext();
+    if(this.state()!=='authenticated')throw new Error('identity_unavailable');
+    const response=await this.post<unknown>('privacy/review/'+operation,body);
+    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+      throw new Error('identity_unavailable');
+    return response;
+  }
+  async privacyReviewCatalog(cursor:string):Promise<ReviewPage>{
+    return decodeReviewPage(await this.privacyReviewPost('catalog',{cursor}));
+  }
+  async privacyReviewInspect(requestId:string):Promise<ReviewCandidate>{
+    return decodeReviewCandidate(await this.privacyReviewPost('inspect',{requestId}));
+  }
+  async privacyReviewPrepare(intent:ReviewIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyReviewPost('prepare',intent));
+  }
+  async privacyReviewConfirm(intent:ReviewIntent,challenge:string,code:string):Promise<ReviewReceipt>{
+    return decodeReviewReceipt(await this.privacyReviewPost('confirm',{...intent,challenge,code}),intent);
   }
 
   async readPrivate(branchId: string, resourceId: string): Promise<void> {
