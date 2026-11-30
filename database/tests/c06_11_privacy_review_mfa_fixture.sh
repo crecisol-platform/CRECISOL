@@ -8,6 +8,13 @@ apply "$proof_review_down"
 assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='crecisol_c05' AND table_name IN('c06_privacy_review_confirmation','c06_privacy_review_provenance')" "0" "empty review proof reversal"
 apply "$proof_review_up"
 assert "SELECT COUNT(*) FROM c06_privacy_review_provenance" "0" "no proof manufactured for structural history"
+queue_index="$ROOT/database/migrations/031_c06_privacy_review_queue_index.sql"
+queue_index_down="$ROOT/database/migrations/031_c06_privacy_review_queue_index.down.sql"
+apply "$queue_index"
+assert "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema='crecisol_c05' AND table_name='c06_privacy_review_authority' AND index_name='ix_c06_pra_reviewer_queue'" "tenant_id,reviewer_account_id,reviewer_membership_id,request_id,revision" "review queue index exact order"
+apply "$queue_index_down"
+assert "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='crecisol_c05' AND table_name='c06_privacy_review_authority' AND index_name='ix_c06_pra_reviewer_queue'" "0" "review queue index reversible"
+apply "$queue_index"
 reject "INSERT INTO c06_privacy_review_provenance VALUES($T,$Q,1,$EV1,$H1)" "unconsumed structural event cannot gain provenance" 1644
 
 # New reviewer identities and opaque policy/evidence references are entirely
@@ -31,6 +38,29 @@ sql "INSERT INTO c05_identity_account(account_id,login_lookup_hmac,mailbox_ciphe
  $(basis_sql "$T" "$Q2" "$review_basis" 1 "$review_policy" 1 "$REF3" 1 3 NULL 2);
  $(authority_sql "$T" "$Q2" "$review_authority_a" 1 "$E" "$ME");
  $(authority_sql "$T" "$Q2" "$review_authority_b" 1 "$F" "$MF");"
+# Reuse the other actual synthetic MFA intake receipts; no new fake receipt.
+# Reviewer E has four assignments, but the erase case has withdrawn policy
+# and unproven structural history. Discovery must omit it even across pages.
+access_hex="$(sql "SELECT HEX(request_id) FROM c06_privacy_request WHERE tenant_id=$T AND account_id=$A AND right_code='access' AND category_code='identity'")"
+object_hex="$(sql "SELECT HEX(request_id) FROM c06_privacy_request WHERE tenant_id=$T AND account_id=$A AND right_code='object' AND category_code='security'")"
+[[ "$access_hex" =~ ^[0-9A-F]{32}$ && "$object_hex" =~ ^[0-9A-F]{32}$ && "$access_hex" != "$object_hex" ]]
+Q_access="UNHEX('$access_hex')"
+Q_object="UNHEX('$object_hex')"
+queue_policy_access="UNHEX(REPEAT('94',16))"
+queue_policy_object="UNHEX(REPEAT('95',16))"
+queue_basis_access="UNHEX(REPEAT('b5',16))"
+queue_basis_object="UNHEX(REPEAT('b6',16))"
+queue_authority_access="UNHEX(REPEAT('c6',16))"
+queue_authority_object="UNHEX(REPEAT('c7',16))"
+queue_authority_erase="UNHEX(REPEAT('c8',16))"
+sql "INSERT INTO c06_privacy_review_policy VALUES
+ ($T,$queue_policy_access,1,'access','identity',$REF1,$REF2,$REF3,$REF4,$PAST,$END,NULL),
+ ($T,$queue_policy_object,1,'object','security',$REF1,$REF2,$REF3,$REF4,$PAST,$END,NULL);
+ $(basis_sql "$T" "$Q_access" "$queue_basis_access" 1 "$queue_policy_access" 1 "$REF3" 1 1 NULL 1);
+ $(basis_sql "$T" "$Q_object" "$queue_basis_object" 1 "$queue_policy_object" 1 NULL 1 0 NULL 0);
+ $(authority_sql "$T" "$Q_access" "$queue_authority_access" 1 "$E" "$ME");
+ $(authority_sql "$T" "$Q_object" "$queue_authority_object" 1 "$E" "$ME");
+ $(authority_sql "$T" "$Q" "$queue_authority_erase" 1 "$E" "$ME");"
 mfa_password="$(openssl rand -hex 24)"
 mfa_rollback_password="$(openssl rand -hex 24)"
 sql "CREATE USER 'c06_privacy_mfa_test'@'%' IDENTIFIED BY '$mfa_password';
