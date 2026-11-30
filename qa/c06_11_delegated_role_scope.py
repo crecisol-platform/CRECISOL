@@ -793,6 +793,14 @@ def main():
                       "canceled MFA cleared","9007199254740993","toBeFocused()",
                       "delayed catalog cannot restore a discarded page"):
         need(invariant in review_spec,"review browser oracle missing "+invariant)
+    need('OperationFeedbackComponent' in review_ui and '@if (error(); as message)' in review_template and
+         '<cs-operation-feedback kind="error" [text]="message"' in review_template and
+         '[error]="error()"' not in review_template,
+         "review expiry and denials must use single operation-local feedback")
+    need("unclippedPrepare(page)" in review_spec and "await expect(expired).toHaveCount(1)" in review_spec and
+         "Fecha y versiones verificadas" in review_template and
+         review_template.index("Preparar verificación")<review_template.index("Fecha y versiones verificadas"),
+         "review initial action and expiry must be tested without hiding exact scope")
     need("tests/c06-privacy-review.spec.ts" in workflow,"review Chromium gate missing")
     abac_sql=(ROOT/"database/tests/c06_04_abac_mysql.sh").read_text(encoding="utf-8")
     abac_denials=re.findall(r'^reject ".*" ".*" (\d+) "([^"]+)"$',abac_sql,re.M)
