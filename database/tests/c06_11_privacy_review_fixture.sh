@@ -150,5 +150,6 @@ assert "SELECT COUNT(*) FROM c06_privacy_request WHERE disposition_state='pendin
 assert "SELECT COUNT(*) FROM c05_identity_private_resource" "3" "no disposition or private record deletion"
 [[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
 echo "PASS C06-11 PRIVACY REVIEW SQL: immutable assessment, independent attestation, holds, no fulfilment or runtime MFA claim"
+source "$ROOT/database/tests/c06_11_privacy_review_mfa_fixture.sh"
 rm -rf "$logs"
 trap cleanup EXIT
