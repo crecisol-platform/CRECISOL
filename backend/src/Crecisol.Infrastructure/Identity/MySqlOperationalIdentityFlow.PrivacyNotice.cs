@@ -43,7 +43,8 @@ public sealed partial class MySqlOperationalIdentityFlow
     {
         var row=await u.One("""
             SELECT n.event_id,n.revision,n.previous_event_id,n.publication_id,n.status_code,n.recorded_at_utc,
-              c.expected_revision,c.plan_id,c.plan_revision,c.recipient_id,c.recipient_revision,c.authority_id,c.authority_revision,
+              c.expected_revision,c.consumed_at_utc,c.accepted_step,c.outcome_code,
+              c.plan_id,c.plan_revision,c.recipient_id,c.recipient_revision,c.authority_id,c.authority_revision,
               c.attestation_id,c.attestation_revision,c.resolver_account_id,c.resolver_membership_id,
               p.policy_id,p.policy_revision,p.basis_id,p.basis_revision,p.response_template_id,p.response_template_revision,
               t.previous_event_id AS assessment_id,t.previous_revision AS assessment_revision
@@ -57,6 +58,10 @@ public sealed partial class MySqlOperationalIdentityFlow
             WHERE n.tenant_id=@t AND n.request_id=@q ORDER BY n.revision DESC LIMIT 1 FOR SHARE
             """,("t",scope.Tenant.Value.ToByteArray(true)),("q",scope.RequestId.ToByteArray(true)));
         if(row is null)return null;
+        if(row["consumed_at_utc"] is DBNull||row["accepted_step"] is DBNull||
+           Utc(row,"consumed_at_utc")!=Utc(row,"recorded_at_utc")||Number(row,"outcome_code")!=Number(row,"status_code")||
+           Number(row,"expected_revision")!=Number(row,"revision")-1)
+            throw new InvalidOperationException("Notice history provenance inconsistent.");
         var i=new C06PrivacyResolutionIntent(scope,NoticeVersion(row,"assessment_id","assessment_revision"),
             NoticeVersion(row,"attestation_id","attestation_revision"),NoticeVersion(row,"policy_id","policy_revision"),
             NoticeVersion(row,"basis_id","basis_revision"),NoticeVersion(row,"authority_id","authority_revision"),
@@ -249,6 +254,8 @@ public sealed partial class MySqlOperationalIdentityFlow
               AND rp.recipient_id=c.recipient_id AND rp.revision=c.recipient_revision AND rp.subject_account_id=q.account_id
             WHERE n.tenant_id=@t AND n.request_id=@q AND n.publication_id=@p AND n.subject_account_id=@a
               AND q.identity_state='mfa-verified' AND rp.withdrawn_at_utc IS NULL
+              AND c.consumed_at_utc=n.recorded_at_utc AND c.accepted_step IS NOT NULL
+              AND c.outcome_code=n.status_code AND c.expected_revision=n.revision-1
               AND rp.valid_from_utc<=UTC_TIMESTAMP(6) AND rp.valid_until_utc>UTC_TIMESTAMP(6)
               AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_recipient newer WHERE newer.tenant_id=rp.tenant_id
                 AND newer.request_id=rp.request_id AND newer.revision>rp.revision)
