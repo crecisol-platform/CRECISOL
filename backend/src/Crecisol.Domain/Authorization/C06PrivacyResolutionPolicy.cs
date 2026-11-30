@@ -127,7 +127,7 @@ public static class C06PrivacyResolutionPolicy
         Utc(from)&&Utc(until)&&from<=now&&now<until;
     private static bool Version(C06PrivacyVersionRef? v)=>v is not null&&v.Id!=Guid.Empty&&v.Revision>0;
     private static bool Exact(C06PrivacyVersionRef? v,Guid id,long revision)=>
-        Version(v)&&v!.Id==id&&v.Revision==revision;
+        v is not null&&Version(v)&&v.Id==id&&v.Revision==revision;
     private static bool Scope(C06PrivacyReviewScope? s)=>s is not null&&s.Tenant is not null&&s.Subject is not null&&
         s.RequestId!=Guid.Empty&&C06PrivacyRequestPolicy.IsRequest(s.Right,s.Category);
     private static bool Reviewer(C06PrivacyReviewerAuthority a,C06PrivacyReviewScope s,
@@ -135,6 +135,7 @@ public static class C06PrivacyResolutionPolicy
         C06PrivacyAssessmentPolicy.LiveAuthority(a,s,now)&&a.Reviewer==e.Reviewer&&
         a.MembershipId==e.ReviewerMembershipId&&a.AuthorityId==e.AuthorityId&&a.Revision==e.AuthorityRevision&&
         a.AccountRevision==e.AccountRevision&&a.MembershipRevision==e.MembershipRevision&&
+        a.FromUtc<=e.RecordedAtUtc&&e.RecordedAtUtc<a.UntilUtc&&
         (e.Command==C06PrivacyReviewCommand.Assess?a.MayAssess:a.MayAttest);
 
     private static C06PrivacyResolutionEffect? RequiredEffect(C06PrivacyReviewOutcome outcome,string right)=>
@@ -154,7 +155,7 @@ public static class C06PrivacyResolutionPolicy
         };
 
     // No grant or reusable token. Adapter must repeat under transaction locks.
-    public static bool CanPrepare(C06LockedPrivacyResolutionEvidence? e)=>Valid(e,false);
+    public static bool CanPrepare(C06LockedPrivacyResolutionEvidence? e)=>Valid(e,false)&&e!.Execution is null;
     public static bool CanExecute(C06LockedPrivacyResolutionEvidence? e)=>Valid(e,true)&&e!.Execution is null;
 
     // Writer must enforce unused IDs, exact CAS, verified category effects,
@@ -201,6 +202,7 @@ public static class C06PrivacyResolutionPolicy
            a.EventId==t.EventId||a.Revision==long.MaxValue||t.Revision!=a.Revision+1||t.PreviousEventId!=a.EventId||
            !Utc(a.RecordedAtUtc)||!Utc(t.RecordedAtUtc)||a.RecordedAtUtc<e.Request.SubmittedAtUtc||
            t.RecordedAtUtc<a.RecordedAtUtc||t.RecordedAtUtc>now||a.Reviewer==t.Reviewer||
+           a.ReviewerMembershipId==t.ReviewerMembershipId||a.AuthorityId==t.AuthorityId||
            !Reviewer(e.AssessorAuthority,s,a,now)||!Reviewer(e.AttesterAuthority,s,t,now)||
            a.Outcome!=t.Outcome||RequiredEffect(t.Outcome,s.Right)!=i.Effect||
            p.Tenant!=s.Tenant||p.Right!=s.Right||p.Category!=s.Category||!p.CurrentApproved||
@@ -218,7 +220,8 @@ public static class C06PrivacyResolutionPolicy
         if(auth.Scope!=s||!Version(i.Authority)||auth.Version!=i.Authority||!auth.CurrentApproved||
            auth.ApprovalEvidenceId==Guid.Empty||auth.Actor!=e.Identity.ActorId||
            auth.Actor==s.Subject||auth.Actor==a.Reviewer||auth.Actor==t.Reviewer||
-           auth.MembershipId!=e.Identity.MembershipId||auth.AccountRevision!=e.Identity.AccountRevision||
+           auth.MembershipId!=e.Identity.MembershipId||auth.MembershipId==a.ReviewerMembershipId||
+           auth.MembershipId==t.ReviewerMembershipId||auth.AccountRevision!=e.Identity.AccountRevision||
            auth.MembershipRevision!=e.Identity.MembershipRevision||auth.RevokedAtUtc is not null||
            auth.Effect!=i.Effect||!Window(auth.FromUtc,auth.UntilUtc,now)||
            plan.Scope!=s||!Version(i.Plan)||plan.Version!=i.Plan||!plan.CurrentApproved||
@@ -255,10 +258,13 @@ public static class C06PrivacyResolutionPolicy
         {
             if(i.ExpectedResolutionRevision!=0||i.PreviousResolutionId!=Guid.Empty)return false;
         }
-        else if(previous.Intent.Scope!=s||previous.EventId==Guid.Empty||previous.EventId!=i.PreviousResolutionId||
+        else if(previous.Intent is null||previous.Intent.Scope!=s||previous.EventId==Guid.Empty||previous.EventId!=i.PreviousResolutionId||
                 previous.Revision<=0||previous.Revision!=i.ExpectedResolutionRevision||
+                previous.Intent.ExpectedResolutionRevision!=previous.Revision-1||
+                !Enum.IsDefined(previous.Status)||previous.ResponsePublicationId==Guid.Empty||
                 !Version(previous.Intent.Attestation)||previous.Intent.Attestation.Revision>=t.Revision||
-                !Utc(previous.RecordedAtUtc)||previous.RecordedAtUtc>now||previous.RecordedAtUtc> a.RecordedAtUtc)
+                !Utc(previous.RecordedAtUtc)||previous.RecordedAtUtc<e.Request.SubmittedAtUtc||
+                previous.RecordedAtUtc>now||previous.RecordedAtUtc>a.RecordedAtUtc)
             return false;
 
         var proof=e.Proof;
