@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 BASE="076118ab5370e1fcbc7bfe0f1caefe07a664365b"
-PATHS=frozenset(["backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md",".github/workflows/c06-11-delegated-role-policy.yml","qa/c06_11_delegated_role_scope.py","qa/c06_02_role_model_audit.py","database/migrations/024_c06_delegated_role_ledger.sql","database/migrations/024_c06_delegated_role_ledger.down.sql","database/tests/c06_11_delegated_role_mysql.sh","qa/c06_07_privacy_scope.py","qa/c06_08_query_scope.py","qa/c06_09_delivery_scope.py","qa/c06_10_offensive_scope.py","qa/c06_07_privacy_audits.py","qa/c06_09_delivery_audits.py","qa/c06_10_offensive_audits.py","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06DelegationLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj","backend/tests/Crecisol.C06Delegation.MySqlTests/Program.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Delegation.cs","backend/src/Crecisol.Application/Identity/C06DelegationPreparation.cs","database/migrations/025_c06_delegation_confirmation.sql","database/migrations/025_c06_delegation_confirmation.down.sql","backend/tests/Crecisol.C06Delegation.FlowTests/Program.cs","backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj","qa/c06_03_context_audits.py","qa/c06_04_abac_audits.py","qa/c06_05_stepup_audits.py","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs","database/migrations/026_c06_delegation_authority.sql","database/migrations/026_c06_delegation_authority.down.sql","qa/c05_sha1_exclusive_audits.py","backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs","backend/src/Crecisol.Api/Contracts/C06DelegationHttpContract.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V1.json","qa/c06_01_permissions_catalog_audit.py","backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs","qa/c06_06_exceptional_scope.py","backend/src/Crecisol.Application/Identity/C06DelegationInspection.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V2.json","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegationCatalog.cs","backend/src/Crecisol.Application/Identity/C06DelegationCatalog.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V3.json","frontend/src/app/identity/identity-api.service.ts","frontend/src/app/identity/delegation-client.model.ts","frontend/src/app/pages/delegation-editor.component.ts","frontend/src/app/pages/delegation-editor.component.html","frontend/src/app/pages/delegation-editor.component.css","frontend/src/app/pages/identity-flow-views.component.ts","frontend/src/app/pages/identity-workspace.component.html","frontend/tests/c06-delegation-editor.spec.ts","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyRequests.cs","backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs","backend/src/Crecisol.Application/Identity/C06PrivacyRequestContracts.cs","backend/src/Crecisol.Api/Contracts/C06PrivacyRequestHttpContract.cs","database/migrations/027_c06_privacy_requests.sql","database/migrations/027_c06_privacy_requests.down.sql","docs/c06/C06_11_CATALOGO_PRIVACIDAD_V1.json","backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyRequestFixture.cs","frontend/src/app/identity/privacy-request-client.model.ts","frontend/src/app/pages/privacy-requests.component.ts","frontend/src/app/pages/privacy-requests.component.html","frontend/src/app/pages/privacy-requests.component.css","frontend/tests/c06-privacy-requests.spec.ts","database/migrations/028_c06_delegation_cycle_head.sql","database/migrations/028_c06_delegation_cycle_head.down.sql","qa/c06_08_query_audits.py","qa/c06_06_exceptional_audits.py","database/migrations/029_c06_privacy_review_ledger.sql","database/migrations/029_c06_privacy_review_ledger.down.sql","database/tests/c06_11_privacy_review_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyReviewLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/PrivacyReviewWriterFixture.cs","database/migrations/030_c06_privacy_review_confirmation.sql","database/migrations/030_c06_privacy_review_confirmation.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReview.cs","backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyReviewMfaFixture.cs","database/tests/c06_11_privacy_review_mfa_fixture.sh","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReviewCatalog.cs","backend/src/Crecisol.Api/Contracts/C06PrivacyReviewHttpContract.cs","database/migrations/031_c06_privacy_review_queue_index.sql","database/migrations/031_c06_privacy_review_queue_index.down.sql","docs/c06/C06_11_CATALOGO_REVISION_PRIVACIDAD_V1.json","frontend/src/app/identity/privacy-review-client.model.ts","frontend/src/app/pages/privacy-review.component.ts","frontend/src/app/pages/privacy-review.component.html","frontend/src/app/pages/privacy-review.component.css","frontend/tests/c06-privacy-review.spec.ts","database/tests/c06_04_abac_mysql.sh"])
+PATHS=frozenset(["backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md",".github/workflows/c06-11-delegated-role-policy.yml","qa/c06_11_delegated_role_scope.py","qa/c06_02_role_model_audit.py","database/migrations/024_c06_delegated_role_ledger.sql","database/migrations/024_c06_delegated_role_ledger.down.sql","database/tests/c06_11_delegated_role_mysql.sh","qa/c06_07_privacy_scope.py","qa/c06_08_query_scope.py","qa/c06_09_delivery_scope.py","qa/c06_10_offensive_scope.py","qa/c06_07_privacy_audits.py","qa/c06_09_delivery_audits.py","qa/c06_10_offensive_audits.py","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06DelegationLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj","backend/tests/Crecisol.C06Delegation.MySqlTests/Program.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Delegation.cs","backend/src/Crecisol.Application/Identity/C06DelegationPreparation.cs","database/migrations/025_c06_delegation_confirmation.sql","database/migrations/025_c06_delegation_confirmation.down.sql","backend/tests/Crecisol.C06Delegation.FlowTests/Program.cs","backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj","qa/c06_03_context_audits.py","qa/c06_04_abac_audits.py","qa/c06_05_stepup_audits.py","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs","database/migrations/026_c06_delegation_authority.sql","database/migrations/026_c06_delegation_authority.down.sql","qa/c05_sha1_exclusive_audits.py","backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs","backend/src/Crecisol.Api/Contracts/C06DelegationHttpContract.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V1.json","qa/c06_01_permissions_catalog_audit.py","backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs","qa/c06_06_exceptional_scope.py","backend/src/Crecisol.Application/Identity/C06DelegationInspection.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V2.json","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegationCatalog.cs","backend/src/Crecisol.Application/Identity/C06DelegationCatalog.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V3.json","frontend/src/app/identity/identity-api.service.ts","frontend/src/app/identity/delegation-client.model.ts","frontend/src/app/pages/delegation-editor.component.ts","frontend/src/app/pages/delegation-editor.component.html","frontend/src/app/pages/delegation-editor.component.css","frontend/src/app/pages/identity-flow-views.component.ts","frontend/src/app/pages/identity-workspace.component.html","frontend/tests/c06-delegation-editor.spec.ts","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyRequests.cs","backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs","backend/src/Crecisol.Application/Identity/C06PrivacyRequestContracts.cs","backend/src/Crecisol.Api/Contracts/C06PrivacyRequestHttpContract.cs","database/migrations/027_c06_privacy_requests.sql","database/migrations/027_c06_privacy_requests.down.sql","docs/c06/C06_11_CATALOGO_PRIVACIDAD_V1.json","backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyRequestFixture.cs","frontend/src/app/identity/privacy-request-client.model.ts","frontend/src/app/pages/privacy-requests.component.ts","frontend/src/app/pages/privacy-requests.component.html","frontend/src/app/pages/privacy-requests.component.css","frontend/tests/c06-privacy-requests.spec.ts","database/migrations/028_c06_delegation_cycle_head.sql","database/migrations/028_c06_delegation_cycle_head.down.sql","qa/c06_08_query_audits.py","qa/c06_06_exceptional_audits.py","database/migrations/029_c06_privacy_review_ledger.sql","database/migrations/029_c06_privacy_review_ledger.down.sql","database/tests/c06_11_privacy_review_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyReviewLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/PrivacyReviewWriterFixture.cs","database/migrations/030_c06_privacy_review_confirmation.sql","database/migrations/030_c06_privacy_review_confirmation.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReview.cs","backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyReviewMfaFixture.cs","database/tests/c06_11_privacy_review_mfa_fixture.sh","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReviewCatalog.cs","backend/src/Crecisol.Api/Contracts/C06PrivacyReviewHttpContract.cs","database/migrations/031_c06_privacy_review_queue_index.sql","database/migrations/031_c06_privacy_review_queue_index.down.sql","docs/c06/C06_11_CATALOGO_REVISION_PRIVACIDAD_V1.json","frontend/src/app/identity/privacy-review-client.model.ts","frontend/src/app/pages/privacy-review.component.ts","frontend/src/app/pages/privacy-review.component.html","frontend/src/app/pages/privacy-review.component.css","frontend/tests/c06-privacy-review.spec.ts","database/tests/c06_04_abac_mysql.sh","docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json"])
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -802,7 +802,77 @@ def main():
          'SELECT VERSION() LIKE' in abac_sql and 'grep -qx 1' in abac_sql and
          'if [[ "$code" != "$3" || "$error" != *"$4"* ]]; then' in abac_sql,
          "ABAC readiness or rejection cause oracle missing")
-    print("PASS C06-11 DELEGATION ninety-two isolated paths, six rejected mutations; exact successor routing, prior contracts and Master unchanged; lifecycle, transport, review UI and ABAC harness source checks only")
+    import json
+    def load_catalog(path):
+        return json.loads((ROOT/path).read_text(encoding="utf-8"))
+    norm=load_catalog("docs/c06/C06_01_CATALOGO_ACCIONES.json")
+    role_matrix=load_catalog("docs/c06/C06_02_MATRIZ_ROLES_CAPACIDADES.json")
+    overlay_paths=["docs/c06/C06_06_CATALOGO_ACTIVACION.json",
+                   "docs/c06/C06_11_CATALOGO_DELEGACION_V3.json",
+                   "docs/c06/C06_11_CATALOGO_PRIVACIDAD_V1.json",
+                   "docs/c06/C06_11_CATALOGO_REVISION_PRIVACIDAD_V1.json"]
+    overlays=[load_catalog(path) for path in overlay_paths]
+    activated=[a for overlay in overlays for a in overlay["activated_normative"]]
+    need(activated==["platform.breakglass.open","platform.breakglass.read","platform.breakglass.close"],
+         "normative activation expanded beyond approved local exception")
+    expected_norm={row["action_id"]:row for row in norm["normative_actions"] if row["action_id"] not in activated}
+    roles={row["action_id"]:row for row in role_matrix["actions"] if row["source"]=="future_normative"}
+    deps=load_catalog("docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json")
+    need(deps["authority"]=="DOCUMENTATION_ONLY_NOT_RUNTIME_AUTHORIZATION" and deps["schema_version"]==1 and
+         deps["classification_status"]=="technical_proposal_not_chapter_activation_or_scope_waiver" and
+         deps["source_sha"]=="fc9bf30b19311ce3754e344ac1cedafd17ed0e98" and
+         deps["activated_local_exception_actions"]==activated and deps["remaining_normative_actions"]==25 and
+         deps["c06_obligations_still_open"]==7 and len(deps["actions"])==25 and len(expected_norm)==25,
+         "normative dependency manifest header drift")
+    need(set(deps["source_blobs"])==set(overlay_paths+["docs/c06/C06_01_CATALOGO_ACCIONES.json",
+         "docs/c06/C06_02_MATRIZ_ROLES_CAPACIDADES.json","docs/PLAN_37_CAPITULOS.md"]),
+         "normative provenance source list changed")
+    for path,blob in deps["source_blobs"].items():
+        need(git("rev-parse",deps["source_sha"]+":"+path)==blob==git("rev-parse","HEAD:"+path),
+             "normative provenance changed "+path)
+    seen=set()
+    for row in deps["actions"]:
+        aid=row["action_id"]
+        need(aid not in seen and aid in expected_norm and aid in roles,"missing or duplicate normative action "+aid)
+        original=expected_norm[aid]; role=roles[aid]
+        current=aid.startswith(("authorization.role.","privacy.subject."))
+        need(all(row[k]==original[k] for k in ("module","realm","master_source_locator","minimum_boundary","required_attributes")) and
+             row["status"]=="closed_not_activated" and row["normative_route_registered"] is False and
+             row["general_grantable"] is False and original["http_registered"] is False and original["grantable"] is False and
+             role["grantable"] is False and role["policy_activated"] is False and role["inherited_across_tenants"] is False and
+             row["c06_obligation"] is current and (row["proposed_owner_chapter"]=="C06")==current and
+             bool(row["reason_not_activated"]) and bool(row["dependency_plan_refs"]),
+             "normative action enabled, changed or deferred improperly "+aid)
+        chapter=row["proposed_owner_chapter"]
+        plan=(ROOT/"docs/PLAN_37_CAPITULOS.md").read_text(encoding="utf-8")
+        need(re.search(r"(?m)^"+re.escape(chapter)+r" \|",plan) is not None,"invalid chapter reference "+chapter)
+        for locator in row["dependency_plan_refs"]:
+            if re.fullmatch(r"C\d\d",locator):
+                need(re.search(r"(?m)^"+re.escape(locator)+r" \|",plan) is not None,"unknown chapter "+locator)
+            else:
+                need(re.fullmatch(r"C\d\d-\d\d",locator) is not None,"invalid plan locator "+locator)
+                plan_path=ROOT/"docs/planificacion-futura"/(locator[:3]+"_MICROFASES_PROPUESTAS.md")
+                need(plan_path.is_file() and ("| "+locator+" |") in plan_path.read_text(encoding="utf-8"),
+                     "unverified proposed dependency "+locator)
+        seen.add(aid)
+    need(seen==set(expected_norm),"unclassified normative actions")
+    expected_routes=[{r["http_route"] for r in norm["api_actions"] if
+                      r["source_file"]=="backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"}]+[
+                     {r["http_route"] for r in overlay["actions"]} for overlay in overlays]
+    need([len(group) for group in expected_routes]==[75,4,5,3,4] and
+         len(set().union(*expected_routes))==91,"reviewed identity route inventory collision")
+    wire_fixture=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs").read_text(encoding="utf-8")
+    for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review"),expected_routes):
+        matches=re.findall(r"private static readonly string\[\] "+label+r"Routes\s*=\s*\[([\s\S]*?)\];",wire_fixture)
+        need(len(matches)==1,"missing route oracle "+label)
+        routes=re.findall(r'"([^"]+)"',matches[0])
+        need(len(routes)==len(expected_group) and set(routes)==expected_group,"route oracle drift "+label)
+    need("((IEndpointRouteBuilder)app).DataSources.SelectMany" in wire_fixture and
+         "actual.SetEquals(expected)" in wire_fixture and "VerifyRouteInventory(app);" in wire_fixture and
+         'methods.HttpMethods.SequenceEqual(new[]{"POST"},StringComparer.Ordinal)' in wire_fixture,
+         "actual Kestrel route comparison not wired")
+    print("PASS C06-11 normative source classification 25/25; seven current C06 obligations preserved; actual route checks require E2")
+    print("PASS C06-11 DELEGATION ninety-three isolated paths, six rejected mutations; exact successor routing, prior contracts and Master unchanged; lifecycle, transport, review UI and ABAC harness source checks only")
 
 if __name__=="__main__":
     main()
