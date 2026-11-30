@@ -421,6 +421,15 @@ SELECT 1 FROM c06_privacy_notice_confirmation c JOIN c06_privacy_request q ON q.
          AND prev.recorded_at_utc<=a.recorded_at_utc))
      AND c.tenant_id=NEW.tenant_id AND c.request_id=NEW.request_id AND c.challenge_hmac=NEW.challenge_hmac
      AND c.consumed_at_utc=NEW.recorded_at_utc AND c.accepted_step IS NOT NULL AND c.expires_at_utc>UTC_TIMESTAMP(6)
+     AND EXISTS(SELECT 1 FROM c05_identity_session live_session
+       JOIN c05_identity_mfa_factor live_factor ON live_factor.account_id=live_session.account_id AND live_factor.factor_id=c.factor_id
+       WHERE live_session.tenant_id=c.tenant_id AND live_session.session_id=c.session_id
+         AND live_session.account_id=c.resolver_account_id AND live_session.membership_id=c.resolver_membership_id
+         AND live_session.session_revision=c.session_revision AND live_session.account_revision=c.account_revision
+         AND live_session.membership_revision=c.membership_revision AND live_session.revoked_at_utc IS NULL
+         AND live_session.expires_at_utc>UTC_TIMESTAMP(6) AND live_factor.factor_kind=1 AND live_factor.factor_state=1
+         AND live_factor.revoked_at_utc IS NULL AND live_factor.factor_revision=c.factor_revision
+         AND live_factor.last_accepted_step=c.accepted_step)
      AND q.account_id=NEW.subject_account_id AND c.expected_revision=NEW.revision-1
      AND (c.previous_event_id<=>NEW.previous_event_id) AND c.attestation_revision=NEW.attestation_revision
      AND c.outcome_code=NEW.status_code AND NEW.event_id<>t.event_id AND NEW.event_id<>a.event_id
