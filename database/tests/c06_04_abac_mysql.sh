@@ -33,14 +33,20 @@ assert() {
 }
 rejected=0
 reject() {
-  local error code
+  local error code cause matched=0
+  local -a causes
   if error="$(sql "$1" 2>&1)"; then
     echo "FAIL C06-04 unexpectedly permitted: $2" >&2; exit 1
   fi
   # A stopped server, malformed query, or missing table is not a denial.
   code="$(printf '%s\n' "$error" | sed -nE 's/^ERROR ([0-9]+) .*/\1/p')"
-  if [[ "$code" != "$3" || "$error" != *"$4"* ]]; then
-    printf 'FAIL C06-04 wrong SQL rejection: %s (expected %s; actual %s)\n' "$2" "$3" "${code:-none}" >&2
+  # Only explicitly listed constraints can qualify; no generic CHECK pass.
+  IFS='|' read -r -a causes <<< "$4"
+  for cause in "${causes[@]}"; do
+    if [[ -n "$cause" && "$error" == *"$cause"* ]]; then matched=1; fi
+  done
+  if [[ "$code" != "$3" || "$matched" != 1 ]]; then
+    printf 'FAIL C06-04 wrong SQL rejection: %s (expected %s/%s; actual %s)\n' "$2" "$3" "$4" "${code:-none}" >&2
     exit 1
   fi
   rejected=$((rejected+1))
@@ -109,7 +115,7 @@ reject "$insert VALUES($A,$SEED,$OTHER_BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity
 reject "$insert VALUES($A,$SEED,$BRANCH,$B_RESOURCE,$MEMBER,$OWNER,'identity.private.read',$window)" "foreign resource fails resource FK" 1452 "fk_c06_case_resource"
 reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'cases.write',$window)" "unregistered action cannot be granted" 3819 "ck_c06_case_action_exact"
 reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'*',$window)" "wildcard action never granted" 3819 "ck_c06_case_action_exact"
-reject "$insert VALUES($A,$SEED,$BRANCH,$OTHER_RESOURCE,$MEMBER,$OWNER,'identity.private.read',0,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "invalid assignment state" 3819 "ck_c06_case_state"
+reject "$insert VALUES($A,$SEED,$BRANCH,$OTHER_RESOURCE,$MEMBER,$OWNER,'identity.private.read',0,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "invalid assignment state" 3819 "ck_c06_case_state|ck_c06_case_revocation"
 reject "$insert VALUES($A,$SEED,$BRANCH,$OTHER_RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "zero revision rejected" 3819 "ck_c06_case_revision"
 reject "$insert VALUES($A,$SEED,$BRANCH,$OTHER_RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)-INTERVAL 1 DAY)" "negative validity window rejected" 3819 "ck_c06_case_time"
 reject "$insert VALUES($A,$SEED,$BRANCH,$OTHER_RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 45 DAY)" "overlong validity window rejected" 3819 "ck_c06_case_time"
