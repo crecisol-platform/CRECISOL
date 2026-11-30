@@ -109,7 +109,7 @@ public static class C06PrivacyAssessmentPolicy
     private static bool Utc(DateTimeOffset value)=>value.Offset==TimeSpan.Zero&&value>DateTimeOffset.UnixEpoch;
     private static bool ScopeValid(C06PrivacyReviewScope? s)=>s is not null&&s.Tenant is not null&&
         s.Subject is not null&&s.RequestId!=Guid.Empty&&C06PrivacyRequestPolicy.IsRequest(s.Right,s.Category);
-    private static bool LiveAuthority(C06PrivacyReviewerAuthority? a,C06PrivacyReviewScope s,DateTimeOffset now)=>
+    internal static bool LiveAuthority(C06PrivacyReviewerAuthority? a,C06PrivacyReviewScope s,DateTimeOffset now)=>
         a is not null&&a.Scope==s&&a.Reviewer is not null&&a.Reviewer!=s.Subject&&
         a.MembershipId!=Guid.Empty&&a.AuthorityId!=Guid.Empty&&a.AuthorityEvidenceId!=Guid.Empty&&a.Revision>0&&
         a.AccountRevision>0&&a.MembershipRevision>0&&a.Active&&a.RevokedAtUtc is null&&
@@ -118,7 +118,7 @@ public static class C06PrivacyAssessmentPolicy
     // Only request-specific, verified findings enter the state machine.
     // No disposition command exists. Missing evidence is an explicit outcome;
     // it must not become a definitive legal rejection or a positive finding.
-    private static C06PrivacyReviewOutcome? Outcome(C06PrivacyAssessmentBasis b,DateTimeOffset now)
+    internal static C06PrivacyReviewOutcome? Outcome(C06PrivacyAssessmentBasis b,DateTimeOffset now)
     {
         if(!Enum.IsDefined(b.Applicability)||!Enum.IsDefined(b.Retention)||!Enum.IsDefined(b.Hold))
             return null;
