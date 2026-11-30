@@ -219,3 +219,30 @@ test('C06 expired review challenge is removed before any mutation',async({page},
   await expect(dialog(page).getByLabel('Código de seis dígitos')).toHaveCount(0);
   expect(writes).toHaveLength(1);await capture(page,info,'review-expired-390');
 });
+
+test('C06 delayed catalog cannot restore a discarded page after reopening',async({page})=>{
+  await setup(page);
+  const s=section(page);await expect(s).toBeVisible();
+  let release!:()=>void,entered!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  const stale={...candidate(),requestId:'33333333-4444-4555-8666-777777777777',right:'erase'};
+  await page.route('**/api/v1/identity/privacy/review/catalog',async route=>{
+    entered();await gate;await route.fulfill({json:{items:[stale],nextCursor:null}});
+  },{times:1});
+  try{
+    await s.getByRole('button',{name:'Abrir bandeja de revisión'}).click();
+    await started;
+    await expect(s.getByText('Consultando asignaciones')).toBeVisible();
+    await s.getByRole('button',{name:'Cerrar bandeja'}).click();
+    await s.getByRole('button',{name:'Abrir bandeja de revisión'}).click();
+    await expect(s.getByRole('button',{name:/Revisar Rectificación/})).toBeVisible();
+    const completed=page.waitForResponse(async response=>response.url().endsWith('/privacy/review/catalog')&&
+      response.ok()&&(await response.json()).items?.some((row:{requestId:string})=>row.requestId===stale.requestId));
+    release();await completed;
+    await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    await expect(s.getByRole('button',{name:/Revisar Rectificación/})).toBeVisible();
+    await expect(s.getByRole('button',{name:/Revisar Eliminación/})).toHaveCount(0);
+    await expect(s.getByRole('listitem')).toHaveCount(1);
+  }finally{release();}
+});
