@@ -10,6 +10,12 @@ using Crecisol.CredentialSecurity;
 using Crecisol.Infrastructure.Identity;
 using MySqlConnector;
 
+if(Environment.GetEnvironmentVariable("C06_PRIVACY_REVIEW_MFA_TESTS")=="1")
+{
+    await PrivacyReviewMfaFixture.Run();
+    return;
+}
+
 // Actual C05 transaction, actual encrypted TOTP seed and production verifier.
 // All rows and credentials are isolated disposable fixtures. No HTTP exposure.
 static MySqlConnectionStringBuilder Isolated(string variable,string user)
