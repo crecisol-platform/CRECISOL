@@ -1,0 +1,238 @@
+using Crecisol.Domain.Authorization;
+using Crecisol.Domain.Tenancy;
+
+internal static class PrivacyResolutionContracts
+{
+    internal static void Run(Action<bool,string> check,C06LockedPrivacyReviewEvidence review,
+        C06LockedPrivacyReviewEvidence attesting)
+    {
+        var now=review.NowUtc;var tenant=review.Identity.TenantId;
+        var resolver=TenantActorId.From(Guid.NewGuid());var member=Guid.NewGuid();var factor=Guid.NewGuid();
+        var session=Guid.NewGuid();
+        var identity=C06OperationalMembershipContext.VerifyLockedServerEvidence(new C06LockedIdentityEvidence
+        {
+            VerifiedHostTenant=tenant,SessionTenant=tenant,MembershipTenant=tenant,
+            SessionActor=resolver,AccountActor=resolver,MembershipActor=resolver,FactorActor=resolver,
+            SessionMembershipId=member,MembershipId=member,SessionFactorId=factor,FactorId=factor,
+            SessionRevision=4,AccountRevisionInSession=7,CurrentAccountRevision=7,
+            MembershipRevisionInSession=9,CurrentMembershipRevision=9,FactorRevision=1,
+            VerifiedHostRevision=3,TenantCatalogRevision=4,
+            VerifiedHostAddressMode=TenantAddressMode.Subdomain,TenantCatalogAddressMode=TenantAddressMode.Subdomain,
+            SessionNotRevoked=true,AccountActive=true,AccountMailboxVerified=true,MembershipActive=true,FactorActive=true,
+            SessionIssuedAtUtc=now.AddMinutes(-12),SessionLastSeenAtUtc=now.AddMinutes(-2),
+            SessionExpiresAtUtc=now.AddMinutes(28),MfaVerifiedAtUtc=now.AddMinutes(-12),
+            MembershipGrantedAtUtc=now.AddDays(-1),MembershipExpiresAtUtc=now.AddDays(5),
+            ServerNowUtc=now,ServerIdleMinutes=30
+        });
+        static C06PrivacyVersionRef Ref(long revision=1)=>new(Guid.NewGuid(),revision);
+        static C06PrivacyVersionRef EventRef(C06PrivacyReviewEvent e)=>new(e.EventId,e.Revision);
+        C06PrivacyResolutionProof Proof(C06PrivacyResolutionIntent i)=>new(i,tenant,resolver,member,session,
+            identity.SessionRevision,identity.AccountRevision,identity.MembershipRevision,now);
+        C06PrivacyResolutionExecution Receipt(C06PrivacyResolutionIntent i)
+        {
+            bool notice=i.Effect==C06PrivacyResolutionEffect.Notice;
+            return new(i,Guid.NewGuid(),notice?null:Guid.NewGuid(),now,true,!notice,true);
+        }
+        C06PrivacyReviewEvent Assess(C06PrivacyReviewScope s,C06PrivacyPolicyVersion p,C06PrivacyAssessmentBasis b,
+            C06PrivacyReviewOutcome outcome,C06PrivacyReviewEvent? previous)
+        {
+            var authority=review.Authority with {Scope=s};
+            var i=review.Intent with {Scope=s,PolicyId=p.PolicyId,PolicyRevision=p.Revision,
+                BasisId=b.BasisId,BasisRevision=b.Revision,Outcome=outcome,
+                PreviousEventId=previous?.EventId??Guid.Empty,ExpectedRevision=previous?.Revision??0};
+            return C06PrivacyAssessmentPolicy.Decide(review with {Intent=i,Policy=p,Basis=b,
+                Request=review.Request with {Scope=s},Authority=authority,Previous=previous,
+                Proof=review.Proof! with {Intent=i}},Guid.NewGuid())??
+                throw new InvalidOperationException("Resolution fixture assessment invalid.");
+        }
+        C06PrivacyReviewEvent Attest(C06PrivacyReviewScope s,C06PrivacyPolicyVersion p,C06PrivacyAssessmentBasis b,
+            C06PrivacyReviewEvent a)
+        {
+            var authority=attesting.Authority with {Scope=s};
+            var i=attesting.Intent with {Scope=s,PolicyId=p.PolicyId,PolicyRevision=p.Revision,
+                BasisId=b.BasisId,BasisRevision=b.Revision,Outcome=a.Outcome,
+                PreviousEventId=a.EventId,ExpectedRevision=a.Revision};
+            return C06PrivacyAssessmentPolicy.Decide(attesting with {Intent=i,Policy=p,Basis=b,
+                Request=review.Request with {Scope=s},Authority=authority,Previous=a,
+                PreviousReviewerAuthority=review.Authority with {Scope=s},
+                Proof=attesting.Proof! with {Intent=i}},Guid.NewGuid())??
+                throw new InvalidOperationException("Resolution fixture attestation invalid.");
+        }
+        C06LockedPrivacyResolutionEvidence Build(string right,string category,C06PrivacyReviewOutcome outcome)
+        {
+            var s=review.Intent.Scope with {RequestId=Guid.NewGuid(),Right=right,Category=category};
+            var p=review.Policy with {Right=right,Category=category};
+            var b=review.Basis with {Scope=s,BasisId=Guid.NewGuid()};
+            b=outcome switch
+            {
+                C06PrivacyReviewOutcome.NeedsEvidence=>b with {LegalEvidenceId=Guid.Empty},
+                C06PrivacyReviewOutcome.Deferred=>b with {Hold=C06PrivacyHold.Active},
+                C06PrivacyReviewOutcome.NotApplicable=>b with {Applicability=C06PrivacyApplicability.NotApplicable},
+                _=>b
+            };
+            var a=Assess(s,p,b,outcome,null);var t=Attest(s,p,b,a);
+            var effect=outcome!=C06PrivacyReviewOutcome.FurtherReview?C06PrivacyResolutionEffect.Notice:
+                right switch
+                {
+                    "access"=>C06PrivacyResolutionEffect.SubjectAccessProjection,
+                    "rectify"=>C06PrivacyResolutionEffect.CategoryRectification,
+                    "erase"=>C06PrivacyResolutionEffect.CategoryMinimization,
+                    "object"=>C06PrivacyResolutionEffect.ProcessingRestriction,
+                    _=>throw new InvalidOperationException("Invalid fixture right.")
+                };
+            bool notice=effect==C06PrivacyResolutionEffect.Notice;
+            var handler=notice?null:Ref();var targetVersion=notice?null:Ref();
+            var i=new C06PrivacyResolutionIntent(s,EventRef(a),EventRef(t),new(p.PolicyId,p.Revision),
+                new(b.BasisId,b.Revision),Ref(),Ref(),Ref(),Ref(),handler,targetVersion,effect,Guid.Empty,0);
+            return new()
+            {
+                Identity=identity,SessionId=session,Intent=i,Request=review.Request with {Scope=s},
+                Policy=p,Basis=b,Assessment=a,LatestAttestation=t,
+                AssessorAuthority=review.Authority with {Scope=s},AttesterAuthority=attesting.Authority with {Scope=s},
+                Authority=new(s,i.Authority,resolver,member,identity.AccountRevision,identity.MembershipRevision,
+                    Guid.NewGuid(),effect,now.AddMinutes(-1),now.AddHours(1),null,true),
+                Plan=new(s,i.Plan,i.Attestation,i.Policy,i.Basis,i.ResponseTemplate,handler,targetVersion,effect,
+                    Guid.NewGuid(),now,now.AddHours(1),true,true),
+                Recipient=new(s,i.Recipient,Guid.NewGuid(),now.AddMinutes(-1),now.AddHours(1),true),
+                Target=notice?null:new(s,targetVersion!,handler!,Guid.NewGuid(),now,true,true),
+                PreviousResolution=null,Proof=Proof(i),Execution=null,NowUtc=now
+            };
+        }
+        C06PrivacyResolutionEvent? Decide(C06LockedPrivacyResolutionEvidence e)=>
+            C06PrivacyResolutionPolicy.Decide(e with {Execution=Receipt(e.Intent)},Guid.NewGuid());
+        void Deny(C06LockedPrivacyResolutionEvidence? e,string label)
+        {
+            check(!C06PrivacyResolutionPolicy.CanExecute(e),"resolution execute denies "+label);
+            check(e is null?C06PrivacyResolutionPolicy.Decide(null,Guid.NewGuid()) is null:
+                Decide(e) is null,"resolution receipt denies "+label);
+        }
+
+        // Complete four-right/four-category matrix. All valid states are
+        // generated by the actual existing assessment and attestation policy.
+        foreach(var right in new[]{"access","rectify","erase","object"})
+        foreach(var category in new[]{"profile","identity","security","case-records"})
+        foreach(var outcome in Enum.GetValues<C06PrivacyReviewOutcome>())
+        {
+            if(outcome==C06PrivacyReviewOutcome.Deferred&&right!="erase")continue;
+            var e=Build(right,category,outcome);
+            var expected=outcome switch
+            {
+                C06PrivacyReviewOutcome.NeedsEvidence=>C06PrivacyResolutionStatus.EvidenceRequested,
+                C06PrivacyReviewOutcome.Deferred=>C06PrivacyResolutionStatus.Deferred,
+                C06PrivacyReviewOutcome.NotApplicable=>C06PrivacyResolutionStatus.NonApplicabilityResponseRecorded,
+                _=>C06PrivacyResolutionStatus.CategoryActionRecorded
+            };
+            var label=right+"/"+category+"/"+outcome;
+            check(C06PrivacyResolutionPolicy.CanPrepare(e with {Proof=null}),"resolution prepares "+label);
+            check(C06PrivacyResolutionPolicy.CanExecute(e),"resolution exact proof "+label);
+            var decision=Decide(e);
+            check(decision is {Revision:1}&&decision.Status==expected&&decision.Intent==e.Intent&&
+                decision.ResponsePublicationId!=Guid.Empty&&
+                (decision.CategoryExecutionId is null)==(e.Intent.Effect==C06PrivacyResolutionEffect.Notice),
+                "resolution exact receipt "+label);
+        }
+        var valid=Build("erase","profile",C06PrivacyReviewOutcome.FurtherReview);
+        var i0=valid.Intent;var s0=i0.Scope;var target=valid.Target!;var proof=valid.Proof!;
+        var otherTenant=TenantId.From(Guid.NewGuid());var otherSubject=TenantActorId.From(Guid.NewGuid());
+        Deny(null,"missing evidence");
+        Deny(valid with {Proof=null},"missing MFA consumption");
+        Deny(valid with {SessionId=Guid.Empty},"missing session");
+        Deny(valid with {SessionId=Guid.NewGuid()},"wrong session");
+        Deny(valid with {NowUtc=now.AddSeconds(1)},"stale identity clock");
+        Deny(valid with {Request=valid.Request with {IntakeIdentityVerified=false}},"unverified intake");
+        Deny(valid with {Request=valid.Request with {Scope=s0 with {Tenant=otherTenant}}},"cross tenant request");
+        Deny(valid with {Request=valid.Request with {Scope=s0 with {Subject=otherSubject}}},"wrong subject");
+        Deny(valid with {LatestAttestation=valid.LatestAttestation with {Command=C06PrivacyReviewCommand.Assess}},"no independent attestation");
+        Deny(valid with {LatestAttestation=valid.LatestAttestation with {PreviousEventId=Guid.NewGuid()}},"broken review chain");
+        Deny(valid with {LatestAttestation=valid.LatestAttestation with {Revision=3}},"stale review head");
+        Deny(valid with {LatestAttestation=valid.LatestAttestation with {Reviewer=valid.Assessment.Reviewer}},"same reviewer");
+        Deny(valid with {AssessorAuthority=valid.AssessorAuthority with {Active=false}},"inactive assessor");
+        Deny(valid with {AttesterAuthority=valid.AttesterAuthority with {RevokedAtUtc=now}},"revoked attester");
+        Deny(valid with {AttesterAuthority=valid.AttesterAuthority with {Revision=99}},"stale attester revision");
+        Deny(valid with {AssessorAuthority=valid.AssessorAuthority with {FromUtc=now.AddSeconds(1)}},"future assessor");
+        Deny(valid with {Authority=valid.Authority with {CurrentApproved=false}},"unapproved execution authority");
+        Deny(valid with {Authority=valid.Authority with {Actor=s0.Subject}},"self resolution");
+        Deny(valid with {Authority=valid.Authority with {Actor=valid.Assessment.Reviewer},Identity=review.Identity},"assessor cannot resolve");
+        Deny(valid with {Authority=valid.Authority with {RevokedAtUtc=now}},"revoked resolver");
+        Deny(valid with {Authority=valid.Authority with {UntilUtc=now}},"expired resolver");
+        Deny(valid with {Authority=valid.Authority with {AccountRevision=1}},"stale resolver account");
+        Deny(valid with {Authority=valid.Authority with {Effect=C06PrivacyResolutionEffect.SubjectAccessProjection}},"wrong authority effect");
+        Deny(valid with {Policy=valid.Policy with {CurrentApproved=false}},"withdrawn policy");
+        Deny(valid with {Policy=valid.Policy with {Revision=valid.Policy.Revision+1}},"policy revised");
+        Deny(valid with {Basis=valid.Basis with {Revision=valid.Basis.Revision+1}},"evidence revised");
+        Deny(valid with {Basis=valid.Basis with {Hold=C06PrivacyHold.Active}},"legal hold added");
+        Deny(valid with {Basis=valid.Basis with {Retention=C06PrivacyRetention.Indefinite}},"mandatory retention");
+        Deny(valid with {Basis=valid.Basis with {Retention=C06PrivacyRetention.RetainUntil,RetainUntilUtc=now.AddHours(1)}},"unelapsed retention");
+        Deny(valid with {Basis=valid.Basis with {LegalEvidenceId=Guid.Empty}},"legal evidence missing");
+        Deny(valid with {Basis=valid.Basis with {Hold=C06PrivacyHold.Unknown}},"unknown hold");
+        Deny(valid with {Plan=valid.Plan with {CurrentApproved=false}},"unapproved plan");
+        Deny(valid with {Plan=valid.Plan with {ProtectedRecordsExcluded=false}},"protected records included");
+        Deny(valid with {Plan=valid.Plan with {Attestation=Ref()}},"plan for another review");
+        Deny(valid with {Plan=valid.Plan with {ResponseTemplate=Ref()}},"changed response template");
+        Deny(valid with {Plan=valid.Plan with {FromUtc=now.AddSeconds(-1)}},"plan predates attestation");
+        Deny(valid with {Recipient=valid.Recipient with {Scope=s0 with {Subject=otherSubject}}},"recipient substitution");
+        Deny(valid with {Recipient=valid.Recipient with {CurrentVerified=false}},"unverified recipient");
+        Deny(valid with {Recipient=valid.Recipient with {UntilUtc=now}},"expired recipient");
+        Deny(valid with {Recipient=valid.Recipient with {Version=Ref()}},"recipient revision changed");
+        Deny(valid with {Target=null},"missing target");
+        Deny(valid with {Target=target with {Scope=s0 with {Category="identity"}}},"cross category target");
+        Deny(valid with {Target=target with {Scope=s0 with {Tenant=otherTenant}}},"cross tenant target");
+        Deny(valid with {Target=target with {Scope=s0 with {Subject=otherSubject}}},"cross subject target");
+        Deny(valid with {Target=target with {Handler=Ref()}},"handler substitution");
+        Deny(valid with {Target=target with {ProtectedRecordsExcluded=false}},"target includes protected records");
+        Deny(valid with {Target=target with {VerifiedAtUtc=now.AddSeconds(-1)}},"target not verified in transaction");
+        Deny(valid with {Target=target with {Version=Ref()}},"target snapshot changed");
+        Deny(valid with {Proof=proof with {Intent=i0 with {Recipient=Ref()}}},"proof for another recipient");
+        Deny(valid with {Proof=proof with {Intent=i0 with {Plan=Ref()}}},"proof for another plan");
+        Deny(valid with {Proof=proof with {SessionRevision=1}},"stale session proof");
+        Deny(valid with {Proof=proof with {ConsumedAtUtc=now.AddSeconds(-1)}},"old proof");
+        Deny(valid with {Intent=i0 with {ExpectedResolutionRevision=long.MaxValue}},"revision overflow");
+        Deny(valid with {Intent=i0 with {PreviousResolutionId=Guid.NewGuid()}},"invented previous resolution");
+        check(C06PrivacyResolutionPolicy.Decide(valid,Guid.NewGuid()) is null,"resolution never records without effect and publication");
+        var x=Receipt(i0);
+        void DenyReceipt(C06PrivacyResolutionExecution value,string label)=>
+            check(C06PrivacyResolutionPolicy.Decide(valid with {Execution=value},Guid.NewGuid()) is null,"resolution receipt "+label);
+        DenyReceipt(x with {SubjectPublicationVerified=false},"unverified publication");
+        DenyReceipt(x with {CategoryEffectVerified=false},"unverified category effect");
+        DenyReceipt(x with {ProtectedRecordsPreserved=false},"protected records changed");
+        DenyReceipt(x with {CategoryExecutionId=null},"missing category receipt");
+        DenyReceipt(x with {CategoryExecutionId=Guid.Empty},"empty category receipt");
+        DenyReceipt(x with {ResponsePublicationId=Guid.Empty},"empty publication ID");
+        DenyReceipt(x with {CategoryExecutionId=x.ResponsePublicationId},"effect and publication IDs collide");
+        DenyReceipt(x with {Intent=i0 with {Target=Ref()}},"receipt for different snapshot");
+        DenyReceipt(x with {RecordedAtUtc=now.AddSeconds(-1)},"old receipt");
+        check(C06PrivacyResolutionPolicy.Decide(valid with {Execution=x},x.ResponsePublicationId) is null,"resolution event cannot reuse publication ID");
+        check(!C06PrivacyResolutionPolicy.CanExecute(valid with {Execution=x}),"resolution cannot reexecute after effect");
+        var notice=Build("erase","profile",C06PrivacyReviewOutcome.Deferred);
+        check(C06PrivacyResolutionPolicy.Decide(notice with {Execution=Receipt(notice.Intent) with
+            {CategoryExecutionId=Guid.NewGuid(),CategoryEffectVerified=true}},Guid.NewGuid()) is null,
+            "resolution notice never accepts destructive receipt");
+        Deny(notice with {Target=target},"notice cannot target content");
+
+        // Replay must fail even with a fresh proof for the updated resolution
+        // revision. Only genuinely newer assessed evidence can reopen.
+        var first=Decide(valid)??throw new InvalidOperationException("Resolution fixture event invalid.");
+        var replay=i0 with {PreviousResolutionId=first.EventId,ExpectedResolutionRevision=1};
+        Deny(valid with {PreviousResolution=first,Intent=replay,Proof=Proof(replay)},"same attestation replay");
+        var b2=valid.Basis with {BasisId=Guid.NewGuid(),Revision=valid.Basis.Revision+1,EvaluatedAtUtc=now};
+        var a2=Assess(s0,valid.Policy,b2,C06PrivacyReviewOutcome.FurtherReview,valid.LatestAttestation);
+        var t2=Attest(s0,valid.Policy,b2,a2);
+        var next=i0 with {Assessment=EventRef(a2),Attestation=EventRef(t2),Basis=new(b2.BasisId,b2.Revision),
+            Plan=Ref(),Target=new(i0.Target!.Id,i0.Target.Revision+1),
+            PreviousResolutionId=first.EventId,ExpectedResolutionRevision=1};
+        var second=valid with {Intent=next,Basis=b2,Assessment=a2,LatestAttestation=t2,PreviousResolution=first,
+            Plan=valid.Plan with {Version=next.Plan,Attestation=next.Attestation,Basis=next.Basis,Target=next.Target},
+            Target=target with {Version=next.Target!},Proof=Proof(next)};
+        check(Decide(second) is {Revision:2},"resolution newer evidence and snapshot append next event");
+        var staleTarget=next with {Target=i0.Target};
+        Deny(second with {Intent=staleTarget,Proof=Proof(staleTarget),Plan=second.Plan with {Target=i0.Target},Target=target},
+            "old data snapshot cannot be executed again");
+        var stalePlan=next with {Plan=i0.Plan};
+        Deny(second with {Intent=stalePlan,Proof=Proof(stalePlan),Plan=second.Plan with {Version=i0.Plan}},"old plan cannot be reused");
+        check(C06PrivacyResolutionPolicy.Decide(second with {Execution=Receipt(next) with
+            {ResponsePublicationId=first.ResponsePublicationId}},Guid.NewGuid()) is null,"resolution old publication cannot be replayed");
+        check(!first.ToString().Contains(s0.RequestId.ToString(),StringComparison.OrdinalIgnoreCase)&&
+            !valid.Intent.ToString().Contains(i0.Recipient.Id.ToString(),StringComparison.OrdinalIgnoreCase),
+            "resolution logging redacts identifiers");
+    }
+}
