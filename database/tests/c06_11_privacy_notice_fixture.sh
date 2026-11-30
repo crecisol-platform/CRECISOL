@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Sourced only after 032's independent real tests. Disposable identities,
+# synthetic policy/evidence references; real review and resolution TOTP.
+[[ "${C06_DELEGATION_FLOW_TESTS:-0}" == 1 && "$NAME" == crecisol-c06-delegation-* ]]
+notice_up="$ROOT/database/migrations/033_c06_privacy_notice.sql"
+notice_down="$ROOT/database/migrations/033_c06_privacy_notice.down.sql"
+notice_tables="'c06_privacy_notice_confirmation','c06_privacy_notice_event'"
+apply "$notice_up"
+assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN($notice_tables)" "2" "notice schema created"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "0" "no seeded publication"
+apply "$notice_down"
+assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN($notice_tables)" "0" "empty notice reversal"
+apply "$notice_up"
+
+# Use existing genuine MFA intake access/identity, not the structural object
+# review used by 032. Provision new missing-evidence basis and fresh actors.
+notice_reviewer_a="UNHEX(REPEAT('38',16))"
+notice_reviewer_b="UNHEX(REPEAT('39',16))"
+notice_member_a="UNHEX(REPEAT('48',16))"
+notice_member_b="UNHEX(REPEAT('49',16))"
+notice_basis="UNHEX(REPEAT('b7',16))"
+notice_authority_a="UNHEX(REPEAT('ca',16))"
+notice_authority_b="UNHEX(REPEAT('cb',16))"
+sql "INSERT INTO c05_identity_account(account_id,login_lookup_hmac,mailbox_ciphertext,mailbox_nonce,mailbox_tag,mailbox_key_version,password_phc,mailbox_verified_at_utc,account_state,created_at_utc,updated_at_utc) VALUES
+ ($notice_reviewer_a,UNHEX(REPEAT('38',32)),X'00',REPEAT(X'00',12),REPEAT(X'00',16),1,'synthetic',UTC_TIMESTAMP(6),1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)),
+ ($notice_reviewer_b,UNHEX(REPEAT('39',32)),X'00',REPEAT(X'00',12),REPEAT(X'00',16),1,'synthetic',UTC_TIMESTAMP(6),1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6));
+ INSERT INTO c05_identity_membership(tenant_id,membership_id,account_id,membership_state,role_code,granted_at_utc,expires_at_utc,created_at_utc) VALUES
+ ($T,$notice_member_a,$notice_reviewer_a,1,'MEMBER',UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,UTC_TIMESTAMP(6)+INTERVAL 1 DAY,UTC_TIMESTAMP(6)),
+ ($T,$notice_member_b,$notice_reviewer_b,1,'MEMBER',UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,UTC_TIMESTAMP(6)+INTERVAL 1 DAY,UTC_TIMESTAMP(6));
+ $(basis_sql "$T" "$Q_access" "$notice_basis" 2 "$queue_policy_access" 1 NULL 1 0 NULL 0);
+ $(authority_sql "$T" "$Q_access" "$notice_authority_a" 1 "$notice_reviewer_a" "$notice_member_a");
+ $(authority_sql "$T" "$Q_access" "$notice_authority_b" 1 "$notice_reviewer_b" "$notice_member_b");"
+notice_runtime_password="$(openssl rand -hex 24)"
+notice_rollback_password="$(openssl rand -hex 24)"
+sql "CREATE USER 'c06_privacy_notice_test'@'%' IDENTIFIED BY '$notice_runtime_password';
+     CREATE USER 'c06_privacy_notice_rollback_test'@'%' IDENTIFIED BY '$notice_rollback_password';"
+for principal in c06_privacy_notice_test c06_privacy_notice_rollback_test; do
+  sql "GRANT 'c05_identity_local_runtime' TO '$principal'@'%';
+       SET DEFAULT ROLE 'c05_identity_local_runtime' TO '$principal'@'%';
+       GRANT SELECT (tenant_id,request_id,account_id,right_code,category_code,identity_state,submitted_at_utc)
+         ON crecisol_c05.c06_privacy_request TO '$principal'@'%';
+       GRANT SELECT ON crecisol_c05.c06_privacy_review_policy TO '$principal'@'%';
+       GRANT SELECT ON crecisol_c05.c06_privacy_review_basis TO '$principal'@'%';
+       GRANT SELECT ON crecisol_c05.c06_privacy_review_authority TO '$principal'@'%';
+       GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_review_event TO '$principal'@'%';
+       GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_review_confirmation TO '$principal'@'%';
+       GRANT UPDATE(consumed_at_utc,accepted_step) ON crecisol_c05.c06_privacy_review_confirmation TO '$principal'@'%';
+       GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_review_provenance TO '$principal'@'%';
+       GRANT SELECT ON crecisol_c05.c06_privacy_resolution_recipient TO '$principal'@'%';
+       GRANT SELECT ON crecisol_c05.c06_privacy_resolution_plan TO '$principal'@'%';
+       GRANT SELECT ON crecisol_c05.c06_privacy_resolution_authority TO '$principal'@'%';
+       GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_notice_confirmation TO '$principal'@'%';
+       GRANT UPDATE(consumed_at_utc,accepted_step) ON crecisol_c05.c06_privacy_notice_confirmation TO '$principal'@'%';
+       GRANT SELECT ON crecisol_c05.c06_privacy_notice_event TO '$principal'@'%';"
+done
+sql "GRANT INSERT ON crecisol_c05.c06_privacy_notice_event TO 'c06_privacy_notice_test'@'%';
+     GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_resolution_recipient TO 'c06_delegation_fixture_test'@'%';
+     GRANT UPDATE(withdrawn_at_utc) ON crecisol_c05.c06_privacy_resolution_recipient TO 'c06_delegation_fixture_test'@'%';
+     GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_resolution_plan TO 'c06_delegation_fixture_test'@'%';
+     GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_resolution_authority TO 'c06_delegation_fixture_test'@'%';
+     GRANT SELECT ON crecisol_c05.c06_privacy_notice_confirmation TO 'c06_delegation_fixture_test'@'%';
+     GRANT SELECT ON crecisol_c05.c06_privacy_notice_event TO 'c06_delegation_fixture_test'@'%';"
+# The fixture principal CANNOT write confirmations, provenance or notices.
+C06_PRIVACY_NOTICE_TESTS=1 \
+C06_DELEGATION_FIXTURE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_delegation_fixture_test;Password=$fixture_password;SslMode=None;Pooling=False" \
+C06_PRIVACY_NOTICE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_privacy_notice_test;Password=$notice_runtime_password;SslMode=None;Pooling=False" \
+C06_PRIVACY_NOTICE_ROLLBACK_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_privacy_notice_rollback_test;Password=$notice_rollback_password;SslMode=None;Pooling=False" \
+  dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "1" "exact one protected notice"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL" "1" "exact one consumed notice proof"
+assert "SELECT COUNT(*) FROM c06_privacy_review_provenance" "4" "two previous and two notice review MFA transitions"
+assert "SELECT COUNT(*) FROM c06_privacy_request WHERE disposition_state='pending'" "4" "notice does not fulfil original request"
+assert "SELECT COUNT(*) FROM c05_identity_private_resource" "3" "notice never mutates private category records"
+reject "UPDATE c06_privacy_notice_event SET status_code=2" "notice status immutable" 1644
+reject "DELETE FROM c06_privacy_notice_event" "notice history immutable" 1644
+reject "UPDATE c06_privacy_notice_confirmation SET consumed_at_utc=NULL,accepted_step=NULL WHERE consumed_at_utc IS NOT NULL" "notice consumed proof cannot revive" 1644
+reject "DELETE FROM c06_privacy_notice_confirmation" "notice proof history immutable" 1644
+reject "INSERT INTO c06_privacy_notice_event(tenant_id,request_id,revision,event_id,publication_id,subject_account_id,attestation_revision,status_code,challenge_hmac,recorded_at_utc) VALUES($T,$Q_access,1,UNHEX(REPEAT('81',16)),UNHEX(REPEAT('82',16)),$A,2,1,UNHEX(REPEAT('83',32)),UTC_TIMESTAMP(6))" "notice cannot be manufactured without proof" 1644
+if error="$(apply "$notice_down" 2>&1)"; then echo "FAIL populated notice reversal" >&2; exit 1; fi
+[[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 notice history must be preserved"* ]]
+assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "1" "refused notice reversal preserves publication"
+[[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
+sql "DROP USER 'c06_privacy_notice_test'@'%','c06_privacy_notice_rollback_test'@'%';"
+echo "PASS C06-11 NOTICE SQL: real review MFA, real notice MFA and rollback, subject-only structured receipt; no category effect"
