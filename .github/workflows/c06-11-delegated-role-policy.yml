@@ -15,6 +15,11 @@ on:
       - 'frontend/src/app/pages/privacy-requests.component.html'
       - 'frontend/src/app/pages/privacy-requests.component.css'
       - 'frontend/tests/c06-privacy-requests.spec.ts'
+      - 'frontend/src/app/identity/privacy-review-client.model.ts'
+      - 'frontend/src/app/pages/privacy-review.component.ts'
+      - 'frontend/src/app/pages/privacy-review.component.html'
+      - 'frontend/src/app/pages/privacy-review.component.css'
+      - 'frontend/tests/c06-privacy-review.spec.ts'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyRequests.cs'
       - 'backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs'
       - 'backend/src/Crecisol.Application/Identity/C06PrivacyRequestContracts.cs'
@@ -198,7 +203,7 @@ jobs:
       - run: bash -n database/tests/c06_11_privacy_review_mfa_fixture.sh
       - run: C06_DELEGATION_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
   e3-editor:
-    name: E3 | Angular 22 delegation and privacy Chromium responsive and accessibility
+    name: E3 | Angular 22 delegation, privacy intake and review Chromium accessibility
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -213,7 +218,7 @@ jobs:
       - run: npm run build --prefix frontend
       - run: npx playwright install chromium
         working-directory: frontend
-      - run: npx playwright test tests/c06-delegation-editor.spec.ts tests/c06-privacy-requests.spec.ts --workers=1 --reporter=line
+      - run: npx playwright test tests/c06-delegation-editor.spec.ts tests/c06-privacy-requests.spec.ts tests/c06-privacy-review.spec.ts --workers=1 --reporter=line
         working-directory: frontend
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
