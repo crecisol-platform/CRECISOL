@@ -66,7 +66,7 @@ async function setup(page:Page,options:Options={}){
     const body=route.request().postDataJSON();writes.push(body);
     expect(body).toEqual(reviewIntent(decodeReviewCandidate(row)));
     expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
-    return route.fulfill({json:{challenge:'b'.repeat(64),expiresAtUtc:new Date(Date.now()+(options.shortProof?1500:240_000)).toISOString()}});
+    return route.fulfill({json:{challenge:'b'.repeat(64),expiresAtUtc:new Date(Date.now()+(options.shortProof?4000:240_000)).toISOString()}});
   });
   await page.route('**/api/v1/identity/privacy/review/confirm',route=>{
     const body=route.request().postDataJSON();writes.push(body);
@@ -167,10 +167,13 @@ test('C06 independent attestation preserves decimal revision and pending disposi
   expect(writes[0].command).toBe('attest');
 });
 for(const mode of ['denied','empty','malformed'] as const)test('C06 no reviewer surface for '+mode,async({page})=>{
-  await setup(page,{[mode]:true});
-  // Wait for the actual probe, not an absence assertion before the request.
+  const {reads}=await setup(page,{[mode]:true});
+  // Wait for the actual probe and rendering after its response.
+  await expect.poll(()=>reads.filter(r=>r.cursor==='start').length).toBeGreaterThanOrEqual(1);
   await expect.poll(async()=>page.evaluate(()=>performance.getEntriesByType('resource').some(e=>e.name.includes('/privacy/review/catalog')))).toBe(true);
+  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   await expect(section(page)).toHaveCount(0);
+  await expect(page.locator('cs-privacy-review')).toBeHidden();
 });
 test('C06 empty page with continuation remains navigable; canceled MFA cleared',async({page},info)=>{
   await page.setViewportSize({width:390,height:844});const {writes}=await setup(page,{paged:true});
