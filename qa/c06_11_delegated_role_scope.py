@@ -1064,6 +1064,13 @@ def main():
          "CommitAsync(" not in notice_flow and "UPDATE c06_privacy_request" not in notice_flow and
          "DELETE FROM" not in notice_flow and "protected_detail" not in notice_flow,
          "notice must preserve atomic proof, publication, audit and private content")
+    eligible_parts=re.findall(r"JOIN c06_privacy_resolution_plan p ON p\.tenant_id=q\.tenant_id AND p\.request_id=q\.request_id[\s\S]*?AND prev\.recorded_at_utc<=a\.recorded_at_utc\)\)",notice_sql)
+    need(len(eligible_parts)==3 and len({re.sub(r"\b(?:NEW|c)\.","BOUND.",part) for part in eligible_parts})==1,
+         "notice prepare/consume/publication current-source predicates diverged")
+    need("c.consumed_at_utc=n.recorded_at_utc AND c.accepted_step IS NOT NULL" in notice_flow and
+         "Notice history provenance inconsistent." in notice_flow and
+         "no notice HTTP mapping even with internal flag" in notice_test,
+         "notice read/history provenance and real disabled HTTP oracle missing")
     need("privacy/notice/" not in transport and "privacy/notice/" not in wire_fixture,
          "internal notice may not activate a new HTTP route")
     for invariant in ("actual first review MFA on missing-evidence request","actual independent attestation MFA",
