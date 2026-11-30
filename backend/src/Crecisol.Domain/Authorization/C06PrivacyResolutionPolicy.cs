@@ -128,6 +128,8 @@ public static class C06PrivacyResolutionPolicy
     private static bool Version(C06PrivacyVersionRef? v)=>v is not null&&v.Id!=Guid.Empty&&v.Revision>0;
     private static bool Exact(C06PrivacyVersionRef? v,Guid id,long revision)=>
         v is not null&&Version(v)&&v.Id==id&&v.Revision==revision;
+    private static bool Advances(C06PrivacyVersionRef next,C06PrivacyVersionRef prior)=>
+        next.Id!=prior.Id||next.Revision>prior.Revision;
     private static bool Scope(C06PrivacyReviewScope? s)=>s is not null&&s.Tenant is not null&&s.Subject is not null&&
         s.RequestId!=Guid.Empty&&C06PrivacyRequestPolicy.IsRequest(s.Right,s.Category);
     private static bool Reviewer(C06PrivacyReviewerAuthority a,C06PrivacyReviewScope s,
@@ -264,7 +266,10 @@ public static class C06PrivacyResolutionPolicy
                 !Enum.IsDefined(previous.Status)||previous.ResponsePublicationId==Guid.Empty||
                 !Version(previous.Intent.Attestation)||previous.Intent.Attestation.Revision>=t.Revision||
                 !Utc(previous.RecordedAtUtc)||previous.RecordedAtUtc<e.Request.SubmittedAtUtc||
-                previous.RecordedAtUtc>now||previous.RecordedAtUtc>a.RecordedAtUtc)
+                previous.RecordedAtUtc>now||previous.RecordedAtUtc>a.RecordedAtUtc||
+                !Version(previous.Intent.Plan)||!Advances(i.Plan,previous.Intent.Plan)||
+                (previous.Intent.Target is { } oldTarget&&i.Target is { } newTarget&&
+                 (!Version(oldTarget)||!Advances(newTarget,oldTarget))))
             return false;
 
         var proof=e.Proof;
