@@ -101,6 +101,14 @@ async function capture(page:Page,info:TestInfo,name:string){
   expect(axe.violations.filter(v=>v.impact==='critical'||v.impact==='serious')).toEqual([]);
   await page.screenshot({path:info.outputPath(name+'.png'),fullPage:true,animations:'disabled'});
 }
+async function unclippedPrepare(page:Page){
+  const d=dialog(page),region=d.getByRole('region',{name:'Contenido de la operación'});
+  await expect.poll(async()=>{
+    const frame=await region.boundingBox(),button=await d.getByRole('button',{name:'Preparar verificación',exact:true}).boundingBox();
+    return !!frame&&!!button&&button.x>=frame.x-1&&button.y>=frame.y-1&&
+      button.x+button.width<=frame.x+frame.width+1&&button.y+button.height<=frame.y+frame.height+1&&button.height>=43;
+  }).toBe(true);
+}
 async function unclipped(page:Page){
   const d=dialog(page),region=d.getByRole('region',{name:'Contenido de la operación'});
   await expect.poll(async()=>{
@@ -130,7 +138,14 @@ for(const viewport of sizes)test('C06 assigned review and protected MFA '+viewpo
   await expect(d.getByText('Requiere revisión adicional',{exact:true})).toBeVisible();
   await expect(d.getByRole('combobox')).toHaveCount(0);
   await expect(d.locator('textarea')).toHaveCount(0);
+  await expect(d.getByText('No autoriza entregar, rectificar ni eliminar datos.',{exact:true})).toBeVisible();
+  await unclippedPrepare(page);
   await capture(page,info,'review-inspect-'+viewport.width);
+  const versions=d.locator('details.review-versions');
+  await versions.locator('summary').click();
+  await expect(versions.getByText('9007199254740995',{exact:true})).toBeVisible();
+  await expect(versions.getByText('Recibida',{exact:true})).toBeVisible();
+  await versions.locator('summary').click();
   await prepare(page);await unclipped(page);
   await capture(page,info,'review-mfa-'+viewport.width);
   const scope=d.locator('details.review-versions');
@@ -215,9 +230,15 @@ for(const mode of ['confirmDenied','wrongReceipt'] as const)test('C06 uncertain 
 test('C06 expired review challenge is removed before any mutation',async({page},info)=>{
   await page.setViewportSize({width:390,height:844});const {writes}=await setup(page,{shortProof:true});
   await openQueue(page);await select(page);await prepare(page);
-  await expect(dialog(page).getByText('La verificación caducó.',{exact:false})).toBeVisible();
+  const expired=dialog(page).getByText('La verificación caducó.',{exact:false});
+  await expect(expired).toBeVisible();
+  await expect(expired).toHaveCount(1);
   await expect(dialog(page).getByLabel('Código de seis dígitos')).toHaveCount(0);
+  await expect(dialog(page).getByRole('button',{name:'Confirmar evaluación'})).toHaveCount(0);
+  await expect(dialog(page).getByText(requestId,{exact:true})).toHaveCount(0);
   expect(writes).toHaveLength(1);await capture(page,info,'review-expired-390');
+  await dialog(page).getByRole('button',{name:'Cerrar ventana'}).click();
+  await expect(section(page).getByText('Consulta no disponible')).toBeVisible();
 });
 
 test('C06 delayed catalog cannot restore a discarded page after reopening',async({page})=>{
