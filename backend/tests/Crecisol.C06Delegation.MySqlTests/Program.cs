@@ -7,6 +7,11 @@ using MySqlConnector;
 
 // Synthetic disposable schema only. No actual bearer, customer data or MFA.
 // This tests the real internal writer, not the still-unimplemented proof loader.
+if(Environment.GetEnvironmentVariable("C06_PRIVACY_RESOLUTION_SOURCE_TESTS") is "current" or "withdrawn")
+{
+    await PrivacyResolutionSourcesFixture.Run();
+    return;
+}
 if(Environment.GetEnvironmentVariable("C06_PRIVACY_REVIEW_WRITER_TESTS")=="1")
 {
     await PrivacyReviewWriterFixture.Run();
