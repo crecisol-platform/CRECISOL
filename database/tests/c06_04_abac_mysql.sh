@@ -10,7 +10,9 @@ docker run --rm -d --name "$NAME" -p 127.0.0.1::3306 \
   -e "MYSQL_ROOT_PASSWORD=$PASSWORD" -e MYSQL_DATABASE=crecisol_c05 "$IMAGE" >/dev/null
 ready=0
 for _ in $(seq 1 120); do
-  if docker exec -e "MYSQL_PWD=$PASSWORD" "$NAME" mysql -uroot -Nse 'SELECT 1' >/dev/null 2>&1; then
+  # The official image initializes using a temporary socket-only server.
+  # Do not accept that server as ready; wait for authenticated TCP and schema.
+  if docker exec -e "MYSQL_PWD=$PASSWORD" "$NAME" mysql --protocol=TCP -h127.0.0.1 -uroot -D crecisol_c05 -Nse "SELECT VERSION() LIKE '8.4.%'" 2>/dev/null | grep -qx 1; then
     ready=1; break
   fi
   sleep 1
@@ -18,10 +20,10 @@ done
 [[ "$ready" == 1 ]] || { docker logs "$NAME"; exit 1; }
 sql() {
   docker exec -e "MYSQL_PWD=$PASSWORD" "$NAME" \
-    mysql -uroot -N -B -D crecisol_c05 -e "$1"
+    mysql --protocol=TCP -h127.0.0.1 -uroot -N -B -D crecisol_c05 -e "$1"
 }
 apply() {
-  docker exec -i -e "MYSQL_PWD=$PASSWORD" "$NAME" mysql -uroot crecisol_c05 < "$1"
+  docker exec -i -e "MYSQL_PWD=$PASSWORD" "$NAME" mysql --protocol=TCP -h127.0.0.1 -uroot crecisol_c05 < "$1"
 }
 assert() {
   local actual
@@ -31,11 +33,18 @@ assert() {
 }
 rejected=0
 reject() {
-  if sql "$1" >/dev/null 2>&1; then
+  local error code
+  if error="$(sql "$1" 2>&1)"; then
     echo "FAIL C06-04 unexpectedly permitted: $2" >&2; exit 1
   fi
+  # A stopped server, malformed query, or missing table is not a denial.
+  code="$(printf '%s\n' "$error" | sed -nE 's/^ERROR ([0-9]+) .*/\1/p')"
+  if [[ "$code" != "$3" || "$error" != *"$4"* ]]; then
+    printf 'FAIL C06-04 wrong SQL rejection: %s (expected %s; actual %s)\n' "$2" "$3" "${code:-none}" >&2
+    exit 1
+  fi
   rejected=$((rejected+1))
-  echo "PASS C06-04 rejected $2"
+  echo "PASS C06-04 rejected $2 (MySQL $3)"
 }
 for file in "$ROOT"/database/migrations/[0-9][0-9][0-9]_c05_*.sql; do
   [[ "$file" == *.down.sql ]] && continue
@@ -92,31 +101,31 @@ B_RESOURCE="UNHEX('BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB31')"
 SEED="UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA61')"
 insert="INSERT INTO c06_case_resource_assignment(tenant_id,assignment_id,branch_id,resource_id,account_id,approved_by_account_id,action_id,assignment_state,revision,issued_at_utc,expires_at_utc)"
 window="1,1,UTC_TIMESTAMP(6)-INTERVAL 1 HOUR,UTC_TIMESTAMP(6)+INTERVAL 1 DAY"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$B_MEMBER,$OWNER,'identity.private.read',$window)" "foreign company account cannot be assigned into tenant A"
-reject "$insert VALUES($A,$SEED,$B_BRANCH,$B_RESOURCE,$MEMBER,$OWNER,'identity.private.read',$window)" "foreign company branch/resource cannot be assigned into tenant A"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$B_MEMBER,'identity.private.read',$window)" "foreign company approver cannot mint tenant A assignment"
-reject "$insert VALUES($A,$SEED,$OTHER_BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',$window)" "branch spoofing with same-company case fails FK"
-reject "$insert VALUES($A,$SEED,$BRANCH,$B_RESOURCE,$MEMBER,$OWNER,'identity.private.read',$window)" "foreign resource fails resource FK"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'cases.write',$window)" "unregistered action cannot be granted"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'*',$window)" "wildcard action never granted"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',0,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "invalid assignment state"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "zero revision rejected"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)-INTERVAL 1 DAY)" "negative validity window rejected"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 45 DAY)" "overlong validity window rejected"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',3,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "revoked state without revoked timestamp rejected"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "duplicate tenant/branch/resource/actor/action rejected"
-reject "UPDATE c06_case_resource_assignment SET tenant_id=$B,revision=2 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "cross-tenant reparenting rejected"
-reject "UPDATE c06_case_resource_assignment SET branch_id=$OTHER_BRANCH,revision=2 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "cross-branch reparenting rejected"
-reject "UPDATE c06_case_resource_assignment SET resource_id=$OTHER_RESOURCE,revision=2 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "same-branch cross-resource reparenting rejected"
-reject "UPDATE c06_case_resource_assignment SET account_id=$OWNER,revision=2 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "assignment cannot silently transfer to coworker"
-reject "UPDATE c06_case_resource_assignment SET action_id='cases.write',revision=2 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "action change rejected"
-reject "UPDATE c06_case_resource_assignment SET revision=0 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "revision rollback rejected"
-reject "DELETE FROM c06_case_resource_assignment WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "assignment cannot be deleted instead of revoked"
+reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$B_MEMBER,$OWNER,'identity.private.read',$window)" "foreign company account cannot be assigned into tenant A" 1452 "fk_c06_case_member"
+reject "$insert VALUES($A,$SEED,$B_BRANCH,$B_RESOURCE,$MEMBER,$OWNER,'identity.private.read',$window)" "foreign company branch/resource cannot be assigned into tenant A" 1452 "fk_c06_case_resource"
+reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$B_MEMBER,'identity.private.read',$window)" "foreign company approver cannot mint tenant A assignment" 1452 "fk_c06_case_approver"
+reject "$insert VALUES($A,$SEED,$OTHER_BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',$window)" "branch spoofing with same-company case fails FK" 1452 "fk_c06_case_resource"
+reject "$insert VALUES($A,$SEED,$BRANCH,$B_RESOURCE,$MEMBER,$OWNER,'identity.private.read',$window)" "foreign resource fails resource FK" 1452 "fk_c06_case_resource"
+reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'cases.write',$window)" "unregistered action cannot be granted" 3819 "ck_c06_case_action_exact"
+reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'*',$window)" "wildcard action never granted" 3819 "ck_c06_case_action_exact"
+reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',0,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "invalid assignment state" 3819 "ck_c06_case_state"
+reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "zero revision rejected" 3819 "ck_c06_case_revision"
+reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)-INTERVAL 1 DAY)" "negative validity window rejected" 3819 "ck_c06_case_time"
+reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 45 DAY)" "overlong validity window rejected" 3819 "ck_c06_case_time"
+reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',3,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "revoked state without revoked timestamp rejected" 3819 "ck_c06_case_revocation"
+reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "duplicate tenant/branch/resource/actor/action rejected" 1062 "uq_c06_case_actor_action"
+reject "UPDATE c06_case_resource_assignment SET tenant_id=$B,revision=2 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "cross-tenant reparenting rejected" 1644 "C06 case assignment identity or revocation immutable"
+reject "UPDATE c06_case_resource_assignment SET branch_id=$OTHER_BRANCH,revision=2 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "cross-branch reparenting rejected" 1644 "C06 case assignment identity or revocation immutable"
+reject "UPDATE c06_case_resource_assignment SET resource_id=$OTHER_RESOURCE,revision=2 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "same-branch cross-resource reparenting rejected" 1644 "C06 case assignment identity or revocation immutable"
+reject "UPDATE c06_case_resource_assignment SET account_id=$OWNER,revision=2 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "assignment cannot silently transfer to coworker" 1644 "C06 case assignment identity or revocation immutable"
+reject "UPDATE c06_case_resource_assignment SET action_id='cases.write',revision=2 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "action change rejected" 1644 "C06 case assignment identity or revocation immutable"
+reject "UPDATE c06_case_resource_assignment SET revision=0 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "revision rollback rejected" 1644 "C06 case assignment identity or revocation immutable"
+reject "DELETE FROM c06_case_resource_assignment WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "assignment cannot be deleted instead of revoked" 1644 "C06 case assignments are not deleted, only revoked"
 
 sql "UPDATE c06_case_resource_assignment SET assignment_state=3,revision=revision+1,revoked_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=$A AND assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')"
 assert "SELECT CONCAT(assignment_state,':',revision,':',revoked_at_utc IS NOT NULL) FROM c06_case_resource_assignment WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "3:2:1" "revocation is persisted with monotonic revision"
-reject "UPDATE c06_case_resource_assignment SET assignment_state=1,revision=revision+1,revoked_at_utc=NULL WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "revocation cannot be resurrected"
-reject "UPDATE c06_case_resource_assignment SET revision=revision+1,revoked_at_utc=NULL WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "revocation marker cannot be cleared"
+reject "UPDATE c06_case_resource_assignment SET assignment_state=1,revision=revision+1,revoked_at_utc=NULL WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "revocation cannot be resurrected" 1644 "C06 case assignment identity or revocation immutable"
+reject "UPDATE c06_case_resource_assignment SET revision=revision+1,revoked_at_utc=NULL WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "revocation marker cannot be cleared" 1644 "C06 case assignment identity or revocation immutable"
 assert "SELECT COUNT(*) FROM c06_case_resource_assignment WHERE assignment_state=1" "0" "no active assignments after revocation"
 
 # Runtime API can SELECT assignments only, never issue, change or revoke them.
