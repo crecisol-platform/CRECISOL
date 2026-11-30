@@ -99,19 +99,19 @@ rdeny "$(authority_source_sql "$T" "$Q2" 1 "$resolver" "$resolver_member" 4)" "r
 sql "$(authority_source_sql "$T" "$Q2" 1 "$resolver" "$resolver_member" 3)"
 rdeny "$(authority_source_sql "$T" "$Q2" 1 "$resolver" "$resolver_member" 3)" "authority stale revision" "$authority_message"
 resolution_source_password="$(openssl rand -hex 24)"
-sql "CREATE USER 'c06_privacy_resolution_source_test'@'%' IDENTIFIED BY '$resolution_source_password';
+sql "CREATE USER 'c06_privacy_res_source_test'@'%' IDENTIFIED BY '$resolution_source_password';
  GRANT SELECT (tenant_id,request_id,account_id,right_code,category_code,identity_state,submitted_at_utc)
-   ON crecisol_c05.c06_privacy_request TO 'c06_privacy_resolution_source_test'@'%';
+   ON crecisol_c05.c06_privacy_request TO 'c06_privacy_res_source_test'@'%';
  GRANT SELECT (tenant_id,membership_id,account_id,membership_state,approval_revision,granted_at_utc,expires_at_utc)
-   ON crecisol_c05.c05_identity_membership TO 'c06_privacy_resolution_source_test'@'%';
+   ON crecisol_c05.c05_identity_membership TO 'c06_privacy_res_source_test'@'%';
  GRANT SELECT (account_id,account_state,security_revision,mailbox_verified_at_utc)
-   ON crecisol_c05.c05_identity_account TO 'c06_privacy_resolution_source_test'@'%';"
+   ON crecisol_c05.c05_identity_account TO 'c06_privacy_res_source_test'@'%';"
 for table in c06_privacy_resolution_recipient c06_privacy_resolution_target c06_privacy_resolution_plan c06_privacy_resolution_authority; do
-  sql "GRANT SELECT ON crecisol_c05.$table TO 'c06_privacy_resolution_source_test'@'%'"
+  sql "GRANT SELECT ON crecisol_c05.$table TO 'c06_privacy_res_source_test'@'%'"
 done
 run_resolution_sources() {
   C06_PRIVACY_RESOLUTION_SOURCE_TESTS="$1" \
-  C06_PRIVACY_RESOLUTION_SOURCE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_privacy_resolution_source_test;Password=$resolution_source_password;SslMode=None;Pooling=False" \
+  C06_PRIVACY_RESOLUTION_SOURCE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_privacy_res_source_test;Password=$resolution_source_password;SslMode=None;Pooling=False" \
     dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
 }
 run_resolution_sources current
@@ -136,7 +136,7 @@ rdeny "UPDATE c06_privacy_resolution_authority SET revoked_at_utc=NULL" "authori
 rdeny "UPDATE c06_privacy_resolution_target SET handler_revision=2" "target handler immutable" "C06 resolution target immutable"
 rdeny "UPDATE c06_privacy_resolution_plan SET response_template_revision=2" "response template immutable" "C06 resolution plan immutable"
 run_resolution_sources withdrawn
-sql "DROP USER 'c06_privacy_resolution_source_test'@'%'"
+sql "DROP USER 'c06_privacy_res_source_test'@'%'"
 for table in c06_privacy_resolution_recipient c06_privacy_resolution_target c06_privacy_resolution_plan c06_privacy_resolution_authority; do
   rdeny "DELETE FROM $table" "$table history immutable" "history immutable"
   if error="$(docker exec -e "MYSQL_PWD=$runtime_password" "$NAME" mysql --protocol=TCP -h127.0.0.1 -uc06_delegation_flow_test -N -B -D crecisol_c05 -e "SELECT COUNT(*) FROM $table" 2>&1)"; then
