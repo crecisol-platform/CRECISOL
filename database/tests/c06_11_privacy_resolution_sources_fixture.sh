@@ -70,8 +70,20 @@ rdeny "$(target_sql "$T" "$Q2" 1 "$B" 1)" "target other subject" "$target_messag
 reject "$(target_sql "$T" "$Q2" 1 "$A" 0)" "protected records cannot be included" 3819
 sql "$(target_sql "$T" "$Q2" 1 "$A" 1)"
 rdeny "$(target_sql "$T" "$Q2" 1 "$A" 1)" "target stale revision" "$target_message"
-# A structural, unproved review from the older fixture cannot provision a plan.
-rdeny "$(plan_sql "$T" "$Q" 1 "$EV3" 2 "$POL2" "$BAS3" 1 NULL NULL NULL NULL 1)" "structural review without real provenance" "$plan_message"
+# Build a structurally valid but UNPROVEN review chain on the existing
+# object request. Do not create confirmations or provenance for these events.
+# This isolates the provenance denial from stale policy, hold, or target.
+structural_assessment="UNHEX(REPEAT('77',16))"
+structural_attestation="UNHEX(REPEAT('78',16))"
+structural_authority="UNHEX(REPEAT('c9',16))"
+structural_digest_a="UNHEX(REPEAT('a7',32))"
+structural_digest_b="UNHEX(REPEAT('a8',32))"
+sql "$(authority_sql "$T" "$Q_object" "$structural_authority" 1 "$F" "$MF");
+ $(event_sql "$T" "$Q_object" "$structural_assessment" 1 NULL NULL 1 1 "$queue_basis_object" 1 "$queue_policy_object" 1 "$queue_authority_object" 1 "$E" "$ME" "$structural_digest_a");
+ $(event_sql "$T" "$Q_object" "$structural_attestation" 2 1 "$structural_assessment" 2 1 "$queue_basis_object" 1 "$queue_policy_object" 1 "$structural_authority" 1 "$F" "$MF" "$structural_digest_b")"
+assert "SELECT COUNT(*) FROM c06_privacy_review_event WHERE tenant_id=$T AND request_id=$Q_object" "2" "structural review chain otherwise valid"
+assert "SELECT COUNT(*) FROM c06_privacy_review_provenance WHERE tenant_id=$T AND request_id=$Q_object" "0" "no fabricated review provenance"
+rdeny "$(plan_sql "$T" "$Q_object" 1 "$structural_attestation" 2 "$queue_policy_object" "$queue_basis_object" 1 NULL NULL NULL NULL 1)" "structural review without real provenance" "$plan_message"
 rdeny "$(plan_sql "$U" "$Q2" 1 "$attestation" 2 "$review_policy" "$review_basis" 3 "$handler" 1 "$target" 1 1)" "foreign plan" "$plan_message"
 rdeny "$(plan_sql "$T" "$Q2" 1 "$attestation" 2 "$review_policy" "$review_basis" 4 "$handler" 1 "$target" 1 1)" "rectification cannot become minimization" "$plan_message"
 rdeny "$(plan_sql "$T" "$Q2" 1 "$attestation" 2 "$review_policy" "$review_basis" 1 NULL NULL NULL NULL 1)" "further review cannot become final notice" "$plan_message"
@@ -90,10 +102,13 @@ rdeny "$(authority_source_sql "$T" "$Q2" 1 "$resolver" "$resolver_member" 3)" "a
 sql "START TRANSACTION; $(recipient_sql "$T" "$Q2" 2 "$A"); ROLLBACK"
 assert "SELECT MAX(revision) FROM c06_privacy_resolution_recipient WHERE tenant_id=$T AND request_id=$Q2" "1" "recipient replacement rollback"
 # Monotonic withdrawal cannot resurrect an older version; supersede explicitly.
+rdeny "UPDATE c06_privacy_resolution_recipient SET withdrawn_at_utc=valid_from_utc-INTERVAL 1 SECOND WHERE tenant_id=$T AND request_id=$Q2 AND revision=1" "recipient withdrawal cannot be backdated" "C06 resolution recipient immutable"
 sql "UPDATE c06_privacy_resolution_recipient SET withdrawn_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=$T AND request_id=$Q2 AND revision=1"
+rdeny "$(authority_source_sql "$T" "$Q2" 2 "$resolver" "$resolver_member" 3)" "resolver requires current verified recipient" "$authority_message"
 rdeny "UPDATE c06_privacy_resolution_recipient SET withdrawn_at_utc=NULL" "recipient withdrawal cannot revive" "C06 resolution recipient immutable"
 sql "$(recipient_sql "$T" "$Q2" 2 "$A")"
 sql "$(target_sql "$T" "$Q2" 2 "$A" 1)"
+rdeny "$(authority_source_sql "$T" "$Q2" 2 "$resolver" "$resolver_member" 3)" "resolver requires current target snapshot" "$authority_message"
 rdeny "$(plan_sql "$T" "$Q2" 2 "$attestation" 2 "$review_policy" "$review_basis" 3 "$handler" 1 "$target" 1 1)" "plan stale target snapshot" "$plan_message"
 sql "$(plan_sql "$T" "$Q2" 2 "$attestation" 2 "$review_policy" "$review_basis" 3 "$handler" 1 "$target" 2 1)"
 sql "UPDATE c06_privacy_resolution_plan SET withdrawn_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=$T AND request_id=$Q2 AND revision=2"
@@ -116,6 +131,7 @@ assert "SELECT COUNT(*) FROM c06_privacy_resolution_recipient" "2" "recipient hi
 assert "SELECT COUNT(*) FROM c06_privacy_resolution_target" "2" "target history preserved"
 assert "SELECT COUNT(*) FROM c06_privacy_resolution_plan" "2" "plan history preserved"
 assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority" "1" "authority history preserved"
+assert "SELECT COUNT(*) FROM c06_privacy_review_event" "7" "source fixture preserves five structural and two actual review events"
 assert "SELECT COUNT(*) FROM c06_privacy_review_provenance" "2" "source fixture preserves only actual review MFA"
 assert "SELECT COUNT(*) FROM c06_privacy_request WHERE disposition_state='pending'" "4" "no resolution source performs disposition"
 assert "SELECT COUNT(*) FROM c05_identity_private_resource" "3" "no resolution source erases records"
