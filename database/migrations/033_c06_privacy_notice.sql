@@ -433,8 +433,8 @@ SELECT 1 FROM c06_privacy_notice_confirmation c JOIN c06_privacy_request q ON q.
      AND q.account_id=NEW.subject_account_id AND c.expected_revision=NEW.revision-1
      AND (c.previous_event_id<=>NEW.previous_event_id) AND c.attestation_revision=NEW.attestation_revision
      AND c.outcome_code=NEW.status_code AND NEW.event_id<>t.event_id AND NEW.event_id<>a.event_id
-     AND NOT EXISTS(SELECT 1 FROM c06_privacy_notice_event old WHERE old.tenant_id=NEW.tenant_id
-       AND (old.event_id=NEW.publication_id OR old.publication_id=NEW.event_id)))
+     AND NOT EXISTS(SELECT 1 FROM c06_privacy_notice_event older WHERE older.tenant_id=NEW.tenant_id
+       AND (older.event_id=NEW.publication_id OR older.publication_id=NEW.event_id)))
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 notice publication lacks exact consumed proof or current sources'; END IF;
 END$$
 CREATE TRIGGER trg_c06_pne_no_update BEFORE UPDATE ON c06_privacy_notice_event FOR EACH ROW
