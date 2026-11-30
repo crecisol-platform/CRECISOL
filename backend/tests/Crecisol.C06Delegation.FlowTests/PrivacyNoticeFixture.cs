@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Crecisol.Application.Identity;
@@ -193,6 +194,14 @@ internal static class PrivacyNoticeFixture
                 """,("t",t),("a",accounts[2])));
             await Deny(prepare,fields,"notice disabled by default");
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","true");
+            await using(var wire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+            {
+                foreach(var op in new[]{prepare,confirm,read})
+                {
+                    using var response=await wire.Send(op,fields,tokens[2]);
+                    Check(response.StatusCode==HttpStatusCode.NotFound,"no notice HTTP mapping even with internal flag "+op);
+                }
+            }
             await Deny(prepare,fields,"foreign host denied",2,"delegation-b.example.test");
             await Deny(prepare,fields,"assessor cannot resolve",0);
             await Deny(prepare,fields,"attester cannot resolve",1);
