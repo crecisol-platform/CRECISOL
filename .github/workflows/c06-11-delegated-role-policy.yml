@@ -43,6 +43,8 @@ on:
       - 'database/migrations/032_c06_privacy_resolution_evidence.sql'
       - 'database/migrations/032_c06_privacy_resolution_evidence.down.sql'
       - 'database/tests/c06_11_privacy_resolution_sources_fixture.sh'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyResolutionSources.cs'
+      - 'backend/tests/Crecisol.C06Delegation.MySqlTests/PrivacyResolutionSourcesFixture.cs'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReviewCatalog.cs'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyReviewHttpContract.cs'
       - 'database/migrations/031_c06_privacy_review_queue_index.sql'
