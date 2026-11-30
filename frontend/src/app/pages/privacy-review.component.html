@@ -28,7 +28,7 @@
         </div>
       }
       <div class="review-toolbar">
-        <div><h4>Solicitudes asignadas</h4><p>Resultados disponibles de esta página; no es un directorio de datos.</p></div>
+        <div><h4 #queueHeading tabindex="-1">Solicitudes asignadas</h4><p>Resultados disponibles de esta página; no es un directorio de datos.</p></div>
         <button type="button" class="review-secondary" [disabled]="busy() || status()==='loading'"
           (click)="load()">Actualizar bandeja</button>
       </div>
