@@ -65,7 +65,7 @@ public static class C06PrivacyReviewHttpContract
         object? value;
         if(operation=="privacy/review/catalog")
         {
-            if(result.Value is not C06PrivacyReviewPage page||page.Items is null||page.Items.Count>8||
+            if(result.Value is not C06PrivacyReviewPage page||page.Items is null||page.Items.Count>3||
                !ValidCursor(page.NextCursor))return false;
             var rows=new List<object>(page.Items.Count);var seen=new HashSet<Guid>();
             foreach(var row in page.Items)
