@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 BASE="076118ab5370e1fcbc7bfe0f1caefe07a664365b"
-PATHS=frozenset(["backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md",".github/workflows/c06-11-delegated-role-policy.yml","qa/c06_11_delegated_role_scope.py","qa/c06_02_role_model_audit.py","database/migrations/024_c06_delegated_role_ledger.sql","database/migrations/024_c06_delegated_role_ledger.down.sql","database/tests/c06_11_delegated_role_mysql.sh","qa/c06_07_privacy_scope.py","qa/c06_08_query_scope.py","qa/c06_09_delivery_scope.py","qa/c06_10_offensive_scope.py","qa/c06_07_privacy_audits.py","qa/c06_09_delivery_audits.py","qa/c06_10_offensive_audits.py","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06DelegationLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj","backend/tests/Crecisol.C06Delegation.MySqlTests/Program.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Delegation.cs","backend/src/Crecisol.Application/Identity/C06DelegationPreparation.cs","database/migrations/025_c06_delegation_confirmation.sql","database/migrations/025_c06_delegation_confirmation.down.sql","backend/tests/Crecisol.C06Delegation.FlowTests/Program.cs","backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj","qa/c06_03_context_audits.py","qa/c06_04_abac_audits.py","qa/c06_05_stepup_audits.py","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs","database/migrations/026_c06_delegation_authority.sql","database/migrations/026_c06_delegation_authority.down.sql","qa/c05_sha1_exclusive_audits.py","backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs","backend/src/Crecisol.Api/Contracts/C06DelegationHttpContract.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V1.json","qa/c06_01_permissions_catalog_audit.py","backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs","qa/c06_06_exceptional_scope.py","backend/src/Crecisol.Application/Identity/C06DelegationInspection.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V2.json","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegationCatalog.cs","backend/src/Crecisol.Application/Identity/C06DelegationCatalog.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V3.json","frontend/src/app/identity/identity-api.service.ts","frontend/src/app/identity/delegation-client.model.ts","frontend/src/app/pages/delegation-editor.component.ts","frontend/src/app/pages/delegation-editor.component.html","frontend/src/app/pages/delegation-editor.component.css","frontend/src/app/pages/identity-flow-views.component.ts","frontend/src/app/pages/identity-workspace.component.html","frontend/tests/c06-delegation-editor.spec.ts","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyRequests.cs","backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs","backend/src/Crecisol.Application/Identity/C06PrivacyRequestContracts.cs","backend/src/Crecisol.Api/Contracts/C06PrivacyRequestHttpContract.cs","database/migrations/027_c06_privacy_requests.sql","database/migrations/027_c06_privacy_requests.down.sql","docs/c06/C06_11_CATALOGO_PRIVACIDAD_V1.json","backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyRequestFixture.cs","frontend/src/app/identity/privacy-request-client.model.ts","frontend/src/app/pages/privacy-requests.component.ts","frontend/src/app/pages/privacy-requests.component.html","frontend/src/app/pages/privacy-requests.component.css","frontend/tests/c06-privacy-requests.spec.ts","database/migrations/028_c06_delegation_cycle_head.sql","database/migrations/028_c06_delegation_cycle_head.down.sql","qa/c06_08_query_audits.py","qa/c06_06_exceptional_audits.py","database/migrations/029_c06_privacy_review_ledger.sql","database/migrations/029_c06_privacy_review_ledger.down.sql","database/tests/c06_11_privacy_review_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyReviewLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/PrivacyReviewWriterFixture.cs","database/migrations/030_c06_privacy_review_confirmation.sql","database/migrations/030_c06_privacy_review_confirmation.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReview.cs","backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyReviewMfaFixture.cs","database/tests/c06_11_privacy_review_mfa_fixture.sh","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReviewCatalog.cs","backend/src/Crecisol.Api/Contracts/C06PrivacyReviewHttpContract.cs","database/migrations/031_c06_privacy_review_queue_index.sql","database/migrations/031_c06_privacy_review_queue_index.down.sql","docs/c06/C06_11_CATALOGO_REVISION_PRIVACIDAD_V1.json","frontend/src/app/identity/privacy-review-client.model.ts","frontend/src/app/pages/privacy-review.component.ts","frontend/src/app/pages/privacy-review.component.html","frontend/src/app/pages/privacy-review.component.css","frontend/tests/c06-privacy-review.spec.ts","database/tests/c06_04_abac_mysql.sh","docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json","backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs","database/migrations/032_c06_privacy_resolution_evidence.sql","database/migrations/032_c06_privacy_resolution_evidence.down.sql","database/tests/c06_11_privacy_resolution_sources_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyResolutionSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/PrivacyResolutionSourcesFixture.cs"])
+PATHS=frozenset(["backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md",".github/workflows/c06-11-delegated-role-policy.yml","qa/c06_11_delegated_role_scope.py","qa/c06_02_role_model_audit.py","database/migrations/024_c06_delegated_role_ledger.sql","database/migrations/024_c06_delegated_role_ledger.down.sql","database/tests/c06_11_delegated_role_mysql.sh","qa/c06_07_privacy_scope.py","qa/c06_08_query_scope.py","qa/c06_09_delivery_scope.py","qa/c06_10_offensive_scope.py","qa/c06_07_privacy_audits.py","qa/c06_09_delivery_audits.py","qa/c06_10_offensive_audits.py","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06DelegationLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj","backend/tests/Crecisol.C06Delegation.MySqlTests/Program.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Delegation.cs","backend/src/Crecisol.Application/Identity/C06DelegationPreparation.cs","database/migrations/025_c06_delegation_confirmation.sql","database/migrations/025_c06_delegation_confirmation.down.sql","backend/tests/Crecisol.C06Delegation.FlowTests/Program.cs","backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj","qa/c06_03_context_audits.py","qa/c06_04_abac_audits.py","qa/c06_05_stepup_audits.py","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs","database/migrations/026_c06_delegation_authority.sql","database/migrations/026_c06_delegation_authority.down.sql","qa/c05_sha1_exclusive_audits.py","backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs","backend/src/Crecisol.Api/Contracts/C06DelegationHttpContract.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V1.json","qa/c06_01_permissions_catalog_audit.py","backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs","qa/c06_06_exceptional_scope.py","backend/src/Crecisol.Application/Identity/C06DelegationInspection.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V2.json","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegationCatalog.cs","backend/src/Crecisol.Application/Identity/C06DelegationCatalog.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V3.json","frontend/src/app/identity/identity-api.service.ts","frontend/src/app/identity/delegation-client.model.ts","frontend/src/app/pages/delegation-editor.component.ts","frontend/src/app/pages/delegation-editor.component.html","frontend/src/app/pages/delegation-editor.component.css","frontend/src/app/pages/identity-flow-views.component.ts","frontend/src/app/pages/identity-workspace.component.html","frontend/tests/c06-delegation-editor.spec.ts","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyRequests.cs","backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs","backend/src/Crecisol.Application/Identity/C06PrivacyRequestContracts.cs","backend/src/Crecisol.Api/Contracts/C06PrivacyRequestHttpContract.cs","database/migrations/027_c06_privacy_requests.sql","database/migrations/027_c06_privacy_requests.down.sql","docs/c06/C06_11_CATALOGO_PRIVACIDAD_V1.json","backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyRequestFixture.cs","frontend/src/app/identity/privacy-request-client.model.ts","frontend/src/app/pages/privacy-requests.component.ts","frontend/src/app/pages/privacy-requests.component.html","frontend/src/app/pages/privacy-requests.component.css","frontend/tests/c06-privacy-requests.spec.ts","database/migrations/028_c06_delegation_cycle_head.sql","database/migrations/028_c06_delegation_cycle_head.down.sql","qa/c06_08_query_audits.py","qa/c06_06_exceptional_audits.py","database/migrations/029_c06_privacy_review_ledger.sql","database/migrations/029_c06_privacy_review_ledger.down.sql","database/tests/c06_11_privacy_review_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyReviewLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/PrivacyReviewWriterFixture.cs","database/migrations/030_c06_privacy_review_confirmation.sql","database/migrations/030_c06_privacy_review_confirmation.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReview.cs","backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyReviewMfaFixture.cs","database/tests/c06_11_privacy_review_mfa_fixture.sh","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReviewCatalog.cs","backend/src/Crecisol.Api/Contracts/C06PrivacyReviewHttpContract.cs","database/migrations/031_c06_privacy_review_queue_index.sql","database/migrations/031_c06_privacy_review_queue_index.down.sql","docs/c06/C06_11_CATALOGO_REVISION_PRIVACIDAD_V1.json","frontend/src/app/identity/privacy-review-client.model.ts","frontend/src/app/pages/privacy-review.component.ts","frontend/src/app/pages/privacy-review.component.html","frontend/src/app/pages/privacy-review.component.css","frontend/tests/c06-privacy-review.spec.ts","database/tests/c06_04_abac_mysql.sh","docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json","backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs","database/migrations/032_c06_privacy_resolution_evidence.sql","database/migrations/032_c06_privacy_resolution_evidence.down.sql","database/tests/c06_11_privacy_resolution_sources_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyResolutionSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/PrivacyResolutionSourcesFixture.cs","database/migrations/033_c06_privacy_notice.sql","database/migrations/033_c06_privacy_notice.down.sql","database/tests/c06_11_privacy_notice_fixture.sh","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyNotice.cs","backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyNoticeFixture.cs"])
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -372,6 +372,22 @@ HISTORICAL_EDITS["database/tests/c06_04_abac_mysql.sh"]=[
         "reject \"UPDATE c06_case_resource_assignment SET assignment_state=1,revision=revision+1,revoked_at_utc=NULL WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')\" \"revocation cannot be resurrected\" 1644 \"C06 case assignment identity or revocation immutable\"\nreject \"UPDATE c06_case_resource_assignment SET revision=revision+1,revoked_at_utc=NULL WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')\" \"revocation marker cannot be cleared\" 1644 \"C06 case assignment identity or revocation immutable\"\n"
     ]
 ]
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].extend([
+    [
+        "        var isolation=request.Operation is \"privacy/review/catalog\" or \"privacy/review/inspect\" or \"privacy/review/prepare\" or \"privacy/review/confirm\"",
+        "        var isolation=request.Operation is \"privacy/review/catalog\" or \"privacy/review/inspect\" or \"privacy/review/prepare\" or \"privacy/review/confirm\"\n            or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\""
+    ],
+    [
+        "        public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyReviewLedger PrivacyReviewLedger() => new(db, tx);",
+        "        public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyReviewLedger PrivacyReviewLedger() => new(db, tx);\n        public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyResolutionSources PrivacyResolutionSources() => new(db, tx);"
+    ]
+])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].extend([
+    [
+        "            return await C06ReviewTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);",
+        "            return await C06ReviewTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);\n        // Internal laboratory notice transition: deliberately no public HTTP mapping.\n        if (r.Operation is \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\")\n            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);"
+    ]
+])
 HISTORICAL_MODS=frozenset(HISTORICAL_EDITS) | {"qa/c06_02_role_model_audit.py"}
 
 def historical_product_end():
@@ -995,7 +1011,82 @@ def main():
     for invariant in ("resolver requires current verified recipient","resolver requires current target snapshot",
                       "structural review chain otherwise valid","no fabricated review provenance"):
         need(invariant in resolution_fixture,"resolution evidence independent oracle missing "+invariant)
-    print("PASS C06-11 DELEGATION one hundred isolated paths, six rejected mutations; exact successor routing, prior contracts and Master unchanged; resolution source schema and comparison require real E2")
+    notice_sql=(ROOT/"database/migrations/033_c06_privacy_notice.sql").read_text(encoding="utf-8")
+    notice_down=(ROOT/"database/migrations/033_c06_privacy_notice.down.sql").read_text(encoding="utf-8")
+    notice_flow=(ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyNotice.cs").read_text(encoding="utf-8")
+    notice_fixture=(ROOT/"database/tests/c06_11_privacy_notice_fixture.sh").read_text(encoding="utf-8")
+    notice_test=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyNoticeFixture.cs").read_text(encoding="utf-8")
+    notice_runner=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/Program.cs").read_text(encoding="utf-8")
+    notice_tables={"c06_privacy_notice_confirmation","c06_privacy_notice_event"}
+    notice_exec=cycle_executable(notice_sql)
+    need(set(re.findall(r"\bCREATE\s+TABLE\s+(\w+)",notice_exec,re.I))==notice_tables and
+         no_authority_change(notice_exec),"notice migration may not expand runtime grants")
+    need(set(re.findall(r"\bDROP\s+TABLE\s+(\w+)",cycle_executable(notice_down),re.I))==notice_tables and
+         notice_down.index("CALL c06_privacy_notice_assert_empty()")<notice_down.index("DROP TABLE"),
+         "notice reversal must preserve populated history")
+    for table in notice_tables:
+        need("EXISTS(SELECT 1 FROM "+table+")" in notice_down,"notice reversal guard missing "+table)
+        for event in ("INSERT","UPDATE","DELETE"):
+            need(len(re.findall(r"BEFORE "+event+" ON "+table+r" FOR EACH ROW",notice_exec))==1,
+                 "notice immutable transition guard missing "+table+" "+event)
+    for invariant in ("p.effect_code=1 AND au.effect_code=1","p.handler_id IS NULL AND p.target_id IS NULL",
+                      "tp.event_revision=t.revision AND tp.event_id=t.event_id","ap.event_revision=a.revision AND ap.event_id=a.event_id",
+                      "au.resolver_account_id NOT IN(a.reviewer_account_id,t.reviewer_account_id)",
+                      "au.resolver_membership_id NOT IN(a.reviewer_membership_id,t.reviewer_membership_id)",
+                      "rp.subject_account_id=q.account_id","q.account_id=NEW.subject_account_id",
+                      "np.revision>p.revision","nrp.revision>rp.revision","nau.revision>au.revision",
+                      "ne.revision>t.revision","nb.revision>b.revision","npol.revision>pol.revision",
+                      "b.hold_state=2 OR b.retention_state=3","live_factor.last_accepted_step=c.accepted_step",
+                      "c.consumed_at_utc=NEW.recorded_at_utc","c.expected_revision=NEW.revision-1",
+                      "prev.attestation_revision<t.revision AND pc.plan_revision<p.revision",
+                      "uq_c06_pne_confirmation","uq_c06_pne_attestation","uq_c06_pnc_factor_step"):
+        need(invariant in notice_exec,"notice SQL guard missing "+invariant)
+    need(not re.search(r"\b(?:UPDATE|DELETE\s+FROM)\s+(?:c05_|c06_privacy_request\b|c06_privacy_review_|c06_privacy_resolution_)",notice_exec,re.I) and
+         "protected_detail" not in notice_exec and "category_execution_id" not in notice_exec,
+         "notice schema cannot execute category effects")
+    for invariant in ("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",'r.Host.EndsWith(".example.test",StringComparison.Ordinal)',
+                      "r.Fields.Count!=names.Length+(confirming?2:0)","q.account_id<>@a",
+                      "au.effect_code=1 AND au.revoked_at_utc IS NULL","ledger.ReadLatestAsync(scope,ct)",
+                      "ledger.ReadExactAsync(scope,t.Revision-1,t.PreviousEventId,ct)","foreach(var e in new[]{a,t})",
+                      "c.intent_hmac=ev.intent_hmac AND c.consumed_at_utc=ev.recorded_at_utc",
+                      "C06PrivacyResolutionPolicy.CanPrepare(evidence)","PrivacyResolutionSources().MatchesCurrentAsync",
+                      "CRECISOL/C06/privacy-notice/intent/v1","CRECISOL/C06/privacy-notice/confirmation/v1",
+                      "CryptographicOperations.FixedTimeEquals","AcceptTotp(u,actor,stepFactor,selection.Code!,activate:false)",
+                      "UPDATE c06_privacy_notice_confirmation SET consumed_at_utc=@now,accepted_step=@step",
+                      "C06PrivacyResolutionPolicy.CanExecute(proved)","INSERT INTO c06_privacy_notice_event",
+                      "var stored=await LoadPreviousNotice(u,i.Scope)","stored!=decision",
+                      "n.subject_account_id=@a","newer.revision>rp.revision","rp.withdrawn_at_utc IS NULL"):
+        need(invariant in notice_flow,"notice flow security guard missing "+invariant)
+    ordered=("FixedTimeEquals","AcceptTotp(u,actor,stepFactor,selection.Code!,activate:false)",
+             "UPDATE c06_privacy_notice_confirmation SET consumed_at_utc=@now,accepted_step=@step",
+             "C06PrivacyResolutionPolicy.CanExecute(proved)","INSERT INTO c06_privacy_notice_event","stored!=decision")
+    need([notice_flow.index(s) for s in ordered]==sorted(notice_flow.index(s) for s in ordered) and
+         "CommitAsync(" not in notice_flow and "UPDATE c06_privacy_request" not in notice_flow and
+         "DELETE FROM" not in notice_flow and "protected_detail" not in notice_flow,
+         "notice must preserve atomic proof, publication, audit and private content")
+    need("privacy/notice/" not in transport and "privacy/notice/" not in wire_fixture,
+         "internal notice may not activate a new HTTP route")
+    for invariant in ("actual first review MFA on missing-evidence request","actual independent attestation MFA",
+                      "notice disabled by default","foreign host denied","assessor cannot resolve","attester cannot resolve",
+                      "subject cannot self-resolve","same actor another session cannot consume","proof cannot replace recipient",
+                      "incorrect real TOTP rejected","late publication failure rolls back MFA, proof, publication and audit",
+                      "actual notice MFA commits protected structured publication","notice proof replay denied",
+                      "same attestation cannot publish again","only verified subject obtains exact publication receipt",
+                      "resolver cannot read subject inbox","withdrawn recipient fails closed"):
+        need(invariant in notice_test,"notice real transaction oracle missing "+invariant)
+    need('source "$ROOT/database/tests/c06_11_privacy_notice_fixture.sh"' in resolution_fixture and
+         "await PrivacyNoticeFixture.Run();" in notice_runner and
+         "bash -n database/tests/c06_11_privacy_notice_fixture.sh" in workflow and
+         "GRANT INSERT ON crecisol_c05.c06_privacy_notice_event TO 'c06_privacy_notice_test'" in notice_fixture and
+         "C06_PRIVACY_NOTICE_ROLLBACK_DSN=" in notice_fixture,
+         "notice fixture must execute after source tests and restrict late writer")
+    # MySQL names are at most 32 ASCII characters. Verify fixture principals
+    # before real CI, including the source adapter name fixed after ERROR 1470.
+    principal_names=set(re.findall(r"'(c06_[a-z0-9_]+)'@'%'",resolution_fixture+"\n"+notice_fixture))
+    need("c06_privacy_res_source_test" in principal_names and
+         "c06_privacy_res_source_test" in source_tests and all(0<len(name)<=32 for name in principal_names),
+         "invalid disposable MySQL principal name")
+    print("PASS C06-11 DELEGATION 105 isolated paths, six rejected mutations; notice-only internal transaction requires real E2; no new public route or category effect")
 
 if __name__=="__main__":
     main()
