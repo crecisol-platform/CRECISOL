@@ -10,6 +10,7 @@ import {InstitutionalStateComponent} from '../ui/institutional-system';
 @Component({
   selector:'cs-privacy-review',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,
   imports:[InstitutionalModalComponent,InstitutionalStateComponent],
+  host:{'[class.review-host-visible]':'available()'},
   templateUrl:'./privacy-review.component.html',styleUrl:'./privacy-review.component.css'
 })
 export class PrivacyReviewComponent implements OnDestroy{
