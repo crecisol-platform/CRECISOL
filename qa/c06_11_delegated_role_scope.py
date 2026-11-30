@@ -771,7 +771,8 @@ def main():
                       "width:1440,height:900","new AxeBuilder({page})","inside(field)&&inside(button)&&button.height>=43",
                       "no reviewer surface for","revoked inspection clears previous queue",
                       "clears proof without automatic retry","expired review challenge is removed",
-                      "canceled MFA cleared","9007199254740993","toBeFocused()"):
+                      "canceled MFA cleared","9007199254740993","toBeFocused()",
+                      "delayed catalog cannot restore a discarded page"):
         need(invariant in review_spec,"review browser oracle missing "+invariant)
     need("tests/c06-privacy-review.spec.ts" in workflow,"review Chromium gate missing")
     print("PASS C06-11 DELEGATION ninety-one isolated paths, six rejected mutations; exact successor routing, prior contracts and Master unchanged; lifecycle, transport and review UI source checks only")
