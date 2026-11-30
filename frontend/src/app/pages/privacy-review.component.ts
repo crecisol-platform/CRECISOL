@@ -1,7 +1,7 @@
 import {afterNextRender,ChangeDetectionStrategy,Component,effect,ElementRef,inject,Injector,OnDestroy,signal,untracked,viewChild} from '@angular/core';
 import {IdentityApiService} from '../identity/identity-api.service';
 import {identityDateLabel,identityReferenceLabel} from '../identity/identity-presentation';
-import {privacyCategoryLabel} from '../identity/privacy-request-client.model';
+import {privacyCategoryLabel,type PrivacyCategory} from '../identity/privacy-request-client.model';
 import {reviewRightLabel,reviewCommandLabel,reviewOutcomeLabel,reviewIntent,type ReviewCandidate,type ReviewIntent,type ReviewReceipt,type ReviewOutcome} from '../identity/privacy-review-client.model';
 import type {DelegationChallenge} from '../identity/delegation-client.model';
 import {InstitutionalModalComponent} from '../ui/institutional-modal/institutional-modal.component';
@@ -30,7 +30,8 @@ export class PrivacyReviewComponent implements OnDestroy{
   readonly error=signal('');
   readonly step=signal(1);
   readonly rightLabel=reviewRightLabel;
-  readonly categoryLabel=privacyCategoryLabel;
+  readonly categoryLabel=(category:PrivacyCategory):string=>category==='case-records'
+    ?'Expedientes de la persona solicitante':privacyCategoryLabel(category);
   readonly commandLabel=reviewCommandLabel;
   readonly outcomeLabel=reviewOutcomeLabel;
   readonly reference=identityReferenceLabel;
