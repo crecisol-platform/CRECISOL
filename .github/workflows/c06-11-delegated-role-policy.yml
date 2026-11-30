@@ -40,6 +40,9 @@ on:
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReview.cs'
       - 'backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyReviewMfaFixture.cs'
       - 'database/tests/c06_11_privacy_review_mfa_fixture.sh'
+      - 'database/migrations/032_c06_privacy_resolution_evidence.sql'
+      - 'database/migrations/032_c06_privacy_resolution_evidence.down.sql'
+      - 'database/tests/c06_11_privacy_resolution_sources_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReviewCatalog.cs'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyReviewHttpContract.cs'
       - 'database/migrations/031_c06_privacy_review_queue_index.sql'
@@ -205,6 +208,7 @@ jobs:
       - run: bash -n database/tests/c06_11_delegated_role_mysql.sh
       - run: bash -n database/tests/c06_11_privacy_review_fixture.sh
       - run: bash -n database/tests/c06_11_privacy_review_mfa_fixture.sh
+      - run: bash -n database/tests/c06_11_privacy_resolution_sources_fixture.sh
       - run: C06_DELEGATION_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
   e3-editor:
     name: E3 | Angular 22 delegation, privacy intake and review Chromium accessibility
