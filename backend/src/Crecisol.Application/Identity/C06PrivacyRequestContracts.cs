@@ -35,3 +35,11 @@ public sealed record C06PrivacyReviewPage(IReadOnlyList<C06PrivacyReviewInspecti
 {
     public override string ToString()=>"C06PrivacyReviewPage[redacted]";
 }
+
+/// <summary>Protected structured notice record. Not a category effect,
+/// legal fulfilment, external delivery or proof that the subject read it.</summary>
+public sealed record C06PrivacyNoticeReceipt(Guid RequestId,Guid PublicationId,long Revision,
+    Crecisol.Domain.Authorization.C06PrivacyResolutionStatus Status,DateTimeOffset RecordedAtUtc)
+{
+    public override string ToString()=>"C06PrivacyNoticeReceipt[redacted;not_legal_fulfilment]";
+}
