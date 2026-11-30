@@ -388,3 +388,6 @@ Check(!priorReview.ToString().Contains(reviewScope.RequestId.ToString(),StringCo
     "privacy evidence representation redacts request and legal references");
 Console.WriteLine($"PASS C06-11 PRIVACY ASSESSMENT DOMAIN contracts={count-privacyStart}; no fulfilment, legal finding or runtime MFA claim");
 
+var resolutionStart=count;
+PrivacyResolutionContracts.Run(Check,review,attesting);
+Console.WriteLine($"PASS C06-11 PRIVACY RESOLUTION DOMAIN contracts={count-resolutionStart}; no category execution, delivery or legal compliance claimed");
