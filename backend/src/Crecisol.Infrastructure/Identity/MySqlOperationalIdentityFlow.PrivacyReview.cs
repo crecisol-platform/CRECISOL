@@ -7,7 +7,7 @@ using Crecisol.Infrastructure.Authorization;
 
 namespace Crecisol.Infrastructure.Identity;
 
-// Internal laboratory transition only. No HTTP mapping in this cut.
+// Laboratory review overlay; read-only inspection and exact MFA transition.
 // The 029 metadata is supplied by the isolated, separately privileged
 // fixture. Real policy/evidence approval and authority provisioning remain
 // independent requirements; this code does not decide substantive legal rights.
@@ -106,9 +106,24 @@ public sealed partial class MySqlOperationalIdentityFlow
         if(Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED")!="true"||
            !r.Host.EndsWith(".example.test",StringComparison.Ordinal)||!u.VerifiedActor||u.VerifiedHost is null)
             return new(false);
-        var selection=ParseReview(r);
-        if(selection is null)return new(false);
-        var request=selection.RequestId.ToByteArray(true);
+        if(r.Operation=="privacy/review/catalog")
+            return await C06ReviewCatalog(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        var inspecting=r.Operation=="privacy/review/inspect";
+        ReviewSelection? selection=null;
+        Guid requestId;
+        if(inspecting)
+        {
+            if(r.Fields.Count!=1||!r.Fields.TryGetValue("requestId",out var requested)||
+               !Guid.TryParseExact(requested,"D",out requestId)||requestId==Guid.Empty)return new(false);
+        }
+        else
+        {
+            if(r.Operation is not ("privacy/review/prepare" or "privacy/review/confirm"))return new(false);
+            selection=ParseReview(r);
+            if(selection is null)return new(false);
+            requestId=selection.RequestId;
+        }
+        var request=requestId.ToByteArray(true);
         // Check reviewer authority in the same tenant before loading metadata.
         // All references come from the separately controlled store, not fields.
         // Do not fetch protected_detail, source records, or private references.
@@ -123,11 +138,11 @@ public sealed partial class MySqlOperationalIdentityFlow
             LIMIT 1 FOR SHARE
             """,("t",tenant),("q",request),("a",actor),("m",Bytes(member,"membership_id")));
         if(receipt is null)return new(false);
-        var scope=new C06PrivacyReviewScope(DbTenant(tenant),DbActor(Bytes(receipt,"account_id")),selection.RequestId,
+        var scope=new C06PrivacyReviewScope(DbTenant(tenant),DbActor(Bytes(receipt,"account_id")),requestId,
             Text(receipt,"right_code"),Text(receipt,"category_code"));
         var authority=await LoadReviewAuthority(u,scope,actor);
-        if(authority is null||authority.Revision!=selection.AuthorityRevision||!authority.Active||
-           authority.RevokedAtUtc is not null)return new(false);
+        if(authority is null||(selection is not null&&authority.Revision!=selection.AuthorityRevision)||
+           !authority.Active||authority.RevokedAtUtc is not null)return new(false);
 
         var policyRow=await u.One("""
             SELECT policy_id,revision,approval_ref,purpose_rule_ref,legal_basis_rule_ref,retention_rule_ref,
@@ -141,8 +156,9 @@ public sealed partial class MySqlOperationalIdentityFlow
             FROM c06_privacy_review_basis WHERE tenant_id=@t AND request_id=@q
             ORDER BY revision DESC LIMIT 1 FOR SHARE
             """,("t",tenant),("q",request));
-        if(policyRow is null||basisRow is null||Number(policyRow,"revision")!=selection.PolicyRevision||
-           Number(basisRow,"revision")!=selection.BasisRevision)return new(false);
+        if(policyRow is null||basisRow is null||
+           (selection is not null&&(Number(policyRow,"revision")!=selection.PolicyRevision||
+           Number(basisRow,"revision")!=selection.BasisRevision)))return new(false);
         var policy=new C06PrivacyPolicyVersion(scope.Tenant,scope.Right,scope.Category,
             ReviewRef(policyRow,"policy_id"),Number(policyRow,"revision"),ReviewRef(policyRow,"approval_ref"),
             ReviewRef(policyRow,"purpose_rule_ref"),ReviewRef(policyRow,"legal_basis_rule_ref"),
@@ -157,7 +173,9 @@ public sealed partial class MySqlOperationalIdentityFlow
             Utc(basisRow,"evaluated_at_utc"),true);
         var ledger=u.PrivacyReviewLedger();
         var previous=await ledger.ReadLatestAsync(scope,ct);
-        if((previous?.Revision??0)!=selection.ExpectedRevision)return new(false);
+        if(selection is not null&&(previous?.Revision??0)!=selection.ExpectedRevision)return new(false);
+        var command=selection?.Command??(previous is null||basis.Revision>previous.BasisRevision
+            ?C06PrivacyReviewCommand.Assess:C06PrivacyReviewCommand.Attest);
         C06PrivacyReviewerAuthority? prior=null;
         if(previous is not null)
         {
@@ -166,10 +184,15 @@ public sealed partial class MySqlOperationalIdentityFlow
                 WHERE tenant_id=@t AND request_id=@q AND event_revision=@revision AND event_id=@event FOR SHARE
                 """,("t",tenant),("q",request),("revision",previous.Revision),("event",previous.EventId.ToByteArray(true)));
             if(provenance is null)return new(false);
-            if(selection.Command==C06PrivacyReviewCommand.Attest)
+            if(command==C06PrivacyReviewCommand.Attest)
                 prior=await LoadReviewAuthority(u,scope,previous.Reviewer.Value.ToByteArray(true));
         }
-        var stepFactor=await u.One("""
+        // Discovery never loads the additional encrypted TOTP seed. The
+        // actual prepare/confirm path keeps the original factor lock.
+        var stepFactor=inspecting?await u.One("""
+            SELECT factor_id,factor_revision FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_kind=1
+              AND factor_state=1 AND revoked_at_utc IS NULL FOR SHARE
+            """,("a",actor)):await u.One("""
             SELECT * FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_kind=1
               AND factor_state=1 AND revoked_at_utc IS NULL FOR UPDATE
             """,("a",actor));
@@ -179,15 +202,30 @@ public sealed partial class MySqlOperationalIdentityFlow
         var identity=ResolveC06TenantContextFromLockedRows(u.VerifiedHost,tenant,account,member,session,factor,idle,now);
         var sessionId=Bytes(session,"session_id");var membership=Bytes(member,"membership_id");
         var factorId=Bytes(stepFactor,"factor_id");
-        var intent=new C06PrivacyReviewIntent(scope,selection.Command,policy.PolicyId,policy.Revision,basis.BasisId,basis.Revision,
-            authority.AuthorityId,authority.Revision,previous?.EventId??Guid.Empty,selection.ExpectedRevision,selection.Outcome);
+        var intent=new C06PrivacyReviewIntent(scope,command,policy.PolicyId,policy.Revision,basis.BasisId,basis.Revision,
+            authority.AuthorityId,authority.Revision,previous?.EventId??Guid.Empty,previous?.Revision??0,
+            selection?.Outcome??C06PrivacyReviewOutcome.NeedsEvidence);
         var evidence=new C06LockedPrivacyReviewEvidence
         {
             Identity=identity,SessionId=DbId(sessionId),Intent=intent,Request=new(scope,Text(receipt,"identity_state")=="mfa-verified",
                 Utc(receipt,"submitted_at_utc")),Policy=policy,Basis=basis,Authority=authority,Previous=previous,
             PreviousReviewerAuthority=prior,Proof=null,NowUtc=now
         };
-        if(!await ledger.CanPrepareAsync(evidence,ct))return new(false);
+        if(inspecting)
+        {
+            // Same domain and locked SQL validation as prepare; derive the
+            // exact admissible outcome, never accept a browser legal finding.
+            foreach(var outcome in Enum.GetValues<C06PrivacyReviewOutcome>())
+            {
+                var candidate=evidence with {Intent=intent with {Outcome=outcome}};
+                if(await ledger.CanPrepareAsync(candidate,ct))
+                    return new(true,new C06PrivacyReviewInspection(scope.RequestId,scope.Right,scope.Category,
+                        evidence.Request.SubmittedAtUtc,command,intent.ExpectedRevision,policy.Revision,basis.Revision,
+                        authority.Revision,outcome));
+            }
+            return new(false);
+        }
+        if(selection is null||!await ledger.CanPrepareAsync(evidence,ct))return new(false);
         var digest=MySqlC06PrivacyReviewLedger.Digest(evidence,DbId(sessionId),tokenKey);
         var binding=ReviewBinding(digest,factor,stepFactor,evidence);
         try
