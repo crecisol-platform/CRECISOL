@@ -40,3 +40,11 @@ dd{margin:.2rem 0 0;font-weight:600;overflow-wrap:anywhere;}
 .privacy-form label{font-weight:650;}
 .privacy-form :is(input,select,textarea){width:100%;min-width:0;box-sizing:border-box;}
 @media(max-width:680px){.privacy-heading,.privacy-toolbar{flex-direction:column;align-items:stretch;}.privacy-heading>div,.privacy-toolbar>div{flex:0 1 auto;}.privacy-actions{grid-template-columns:minmax(0,1fr);}.privacy-primary,.privacy-secondary{width:100%;}}
+
+/* Keep the full guidance and native textarea scrolling on compact viewports. */
+@media(max-width:480px),(max-height:760px){
+  .privacy-review,.privacy-form{gap:.6rem;}
+  .privacy-selected{padding:.7rem .8rem;}
+  .privacy-form textarea{height:4.75rem;min-height:4.75rem;resize:vertical;}
+  .privacy-form .privacy-help{margin-top:0;}
+}
