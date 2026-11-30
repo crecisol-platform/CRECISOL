@@ -63,7 +63,12 @@
       }
     </div>
     <cs-institutional-modal #review kind="wizard" title="Evaluación de privacidad" description="Revisión protegida de una solicitud asignada."
-      [steps]="steps" [step]="step()" [busy]="busy()" [error]="error()" (dismissed)="dismiss()">
+      [steps]="steps" [step]="step()" [busy]="busy()" (dismissed)="dismiss()">
+      <!-- Local asynchronous expiry is not a server submission result.
+           Present all local errors here exactly once, even after proof cleanup. -->
+      @if (error(); as message) {
+        <cs-operation-feedback kind="error" [text]="message" context="Evaluación protegida" />
+      }
       @if (selected(); as row) {
         <div class="review-wizard">
           <div class="review-summary" [class.review-summary--compact]="step()===2">
