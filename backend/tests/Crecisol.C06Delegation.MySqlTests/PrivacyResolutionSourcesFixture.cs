@@ -14,7 +14,7 @@ internal static class PrivacyResolutionSourcesFixture
             throw new InvalidOperationException("Disposable resolution source DSN required.");
         var cfg=new MySqlConnectionStringBuilder(dsn);
         if(cfg.Server!="127.0.0.1"||cfg.Port==3306||cfg.Database!="crecisol_c05"||
-           cfg.UserID!="c06_privacy_resolution_source_test")
+           cfg.UserID!="c06_privacy_res_source_test")
             throw new InvalidOperationException("Only isolated resolution sources fixture allowed.");
         var phase=Environment.GetEnvironmentVariable("C06_PRIVACY_RESOLUTION_SOURCE_TESTS");
         if(phase is not ("current" or "withdrawn"))
