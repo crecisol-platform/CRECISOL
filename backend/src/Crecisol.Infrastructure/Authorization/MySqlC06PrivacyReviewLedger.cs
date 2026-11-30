@@ -144,8 +144,9 @@ internal sealed class MySqlC06PrivacyReviewLedger(MySqlConnection connection, My
             ("membershipRevision",a.MembershipRevision),("assess",a.MayAssess),("attest",a.MayAttest),
             ("from",a.FromUtc.UtcDateTime),("until",a.UntilUtc.UtcDateTime),("now",now.UtcDateTime));
 
-    private async Task<C06PrivacyReviewEvent?> ReadLatestAsync(C06PrivacyReviewScope scope,CancellationToken ct)
+    internal async Task<C06PrivacyReviewEvent?> ReadLatestAsync(C06PrivacyReviewScope scope,CancellationToken ct)
     {
+        RequireTransaction();
         await using var command=Command("""
             SELECT event_id,revision,previous_event_id,command_code,outcome_code,policy_id,policy_revision,
                    basis_id,basis_revision,reviewer_account_id,reviewer_membership_id,authority_id,authority_revision,
