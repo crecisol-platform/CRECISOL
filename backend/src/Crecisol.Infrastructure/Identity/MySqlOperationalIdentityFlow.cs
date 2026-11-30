@@ -71,6 +71,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         // Only the isolated review operations need serializable latest-version
         // range locks; preserve the existing transaction level elsewhere.
         var isolation=request.Operation is "privacy/review/catalog" or "privacy/review/inspect" or "privacy/review/prepare" or "privacy/review/confirm"
+            or "privacy/resolution/notice/prepare" or "privacy/resolution/notice/confirm" or "privacy/resolution/notice/read"
             ?IsolationLevel.Serializable:IsolationLevel.ReadCommitted;
         await using var tx = await db.BeginTransactionAsync(isolation, ct);
         var unit = new Unit(db, tx, ct) { DeviceLabel = request.DeviceLabel is "Chromium" or "Firefox" or "Safari" ? request.DeviceLabel : "API",
@@ -257,6 +258,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         }
         public Crecisol.Infrastructure.Authorization.MySqlC06DelegationLedger DelegationLedger() => new(db, tx);
         public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyReviewLedger PrivacyReviewLedger() => new(db, tx);
+        public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyResolutionSources PrivacyResolutionSources() => new(db, tx);
         public async Task<int> Run(string sql, params (string, object)[] parameters)
         {
             await using var command = Command(sql, parameters);
