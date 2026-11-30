@@ -218,7 +218,7 @@ internal static class PrivacyResolutionContracts
         var a2=Assess(s0,valid.Policy,b2,C06PrivacyReviewOutcome.FurtherReview,valid.LatestAttestation);
         var t2=Attest(s0,valid.Policy,b2,a2);
         var next=i0 with {Assessment=EventRef(a2),Attestation=EventRef(t2),Basis=new(b2.BasisId,b2.Revision),
-            Plan=Ref(),Target=new(i0.Target!.Id,i0.Target.Revision+1),
+            Plan=Ref(),Target=new(target.Version.Id,target.Version.Revision+1),
             PreviousResolutionId=first.EventId,ExpectedResolutionRevision=1};
         var second=valid with {Intent=next,Basis=b2,Assessment=a2,LatestAttestation=t2,PreviousResolution=first,
             Plan=valid.Plan with {Version=next.Plan,Attestation=next.Attestation,Basis=next.Basis,Target=next.Target},
