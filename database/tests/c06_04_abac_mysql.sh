@@ -86,7 +86,8 @@ assert "SELECT COUNT(*) FROM c06_case_resource_assignment WHERE tenant_id=UNHEX(
 assert "SELECT COUNT(*) FROM c06_case_resource_assignment WHERE tenant_id=UNHEX('BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB')" "0" "B tenant has no inherited A assignment"
 
 # Each of these must be rejected by MySQL 8.4 using real FK/CHECK/UNIQUE/triggers.
-# A new assignment id is used so a duplicate key cannot mask the intended cause.
+# Use a new assignment ID AND an unused scope for checks that must not hit
+# the existing actor/action unique key. The duplicate case retains that scope.
 A="UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')"
 B="UNHEX('BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB')"
 MEMBER="UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA11')"
@@ -103,16 +104,16 @@ insert="INSERT INTO c06_case_resource_assignment(tenant_id,assignment_id,branch_
 window="1,1,UTC_TIMESTAMP(6)-INTERVAL 1 HOUR,UTC_TIMESTAMP(6)+INTERVAL 1 DAY"
 reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$B_MEMBER,$OWNER,'identity.private.read',$window)" "foreign company account cannot be assigned into tenant A" 1452 "fk_c06_case_member"
 reject "$insert VALUES($A,$SEED,$B_BRANCH,$B_RESOURCE,$MEMBER,$OWNER,'identity.private.read',$window)" "foreign company branch/resource cannot be assigned into tenant A" 1452 "fk_c06_case_resource"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$B_MEMBER,'identity.private.read',$window)" "foreign company approver cannot mint tenant A assignment" 1452 "fk_c06_case_approver"
+reject "$insert VALUES($A,$SEED,$BRANCH,$OTHER_RESOURCE,$MEMBER,$B_MEMBER,'identity.private.read',$window)" "foreign company approver cannot mint tenant A assignment" 1452 "fk_c06_case_approver"
 reject "$insert VALUES($A,$SEED,$OTHER_BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',$window)" "branch spoofing with same-company case fails FK" 1452 "fk_c06_case_resource"
 reject "$insert VALUES($A,$SEED,$BRANCH,$B_RESOURCE,$MEMBER,$OWNER,'identity.private.read',$window)" "foreign resource fails resource FK" 1452 "fk_c06_case_resource"
 reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'cases.write',$window)" "unregistered action cannot be granted" 3819 "ck_c06_case_action_exact"
 reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'*',$window)" "wildcard action never granted" 3819 "ck_c06_case_action_exact"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',0,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "invalid assignment state" 3819 "ck_c06_case_state"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "zero revision rejected" 3819 "ck_c06_case_revision"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)-INTERVAL 1 DAY)" "negative validity window rejected" 3819 "ck_c06_case_time"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 45 DAY)" "overlong validity window rejected" 3819 "ck_c06_case_time"
-reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',3,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "revoked state without revoked timestamp rejected" 3819 "ck_c06_case_revocation"
+reject "$insert VALUES($A,$SEED,$BRANCH,$OTHER_RESOURCE,$MEMBER,$OWNER,'identity.private.read',0,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "invalid assignment state" 3819 "ck_c06_case_state"
+reject "$insert VALUES($A,$SEED,$BRANCH,$OTHER_RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "zero revision rejected" 3819 "ck_c06_case_revision"
+reject "$insert VALUES($A,$SEED,$BRANCH,$OTHER_RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)-INTERVAL 1 DAY)" "negative validity window rejected" 3819 "ck_c06_case_time"
+reject "$insert VALUES($A,$SEED,$BRANCH,$OTHER_RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 45 DAY)" "overlong validity window rejected" 3819 "ck_c06_case_time"
+reject "$insert VALUES($A,$SEED,$BRANCH,$OTHER_RESOURCE,$MEMBER,$OWNER,'identity.private.read',3,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "revoked state without revoked timestamp rejected" 3819 "ck_c06_case_revocation"
 reject "$insert VALUES($A,$SEED,$BRANCH,$RESOURCE,$MEMBER,$OWNER,'identity.private.read',1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 DAY)" "duplicate tenant/branch/resource/actor/action rejected" 1062 "uq_c06_case_actor_action"
 reject "UPDATE c06_case_resource_assignment SET tenant_id=$B,revision=2 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "cross-tenant reparenting rejected" 1644 "C06 case assignment identity or revocation immutable"
 reject "UPDATE c06_case_resource_assignment SET branch_id=$OTHER_BRANCH,revision=2 WHERE assignment_id=UNHEX('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA51')" "cross-branch reparenting rejected" 1644 "C06 case assignment identity or revocation immutable"
