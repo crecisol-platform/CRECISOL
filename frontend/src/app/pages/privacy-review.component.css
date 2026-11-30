@@ -47,7 +47,8 @@ summary{box-sizing:border-box;min-height:var(--cs-hit-target);padding-block:.55r
 }
 @media(max-width:480px),(max-height:760px){
   .review-wizard,.review-form{gap:.55rem;}
-  .review-summary--compact{padding:.65rem .8rem;}
-  .review-summary--compact p{margin:.2rem 0 0;line-height:1.35;}
+  .review-summary{padding:.65rem .8rem;}
+  .review-summary p{margin:.2rem 0 0;line-height:1.35;}
+  .review-facts{gap:.4rem;}
   .review-help{margin-top:0;}
 }
