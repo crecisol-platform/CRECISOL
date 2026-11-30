@@ -177,7 +177,7 @@ internal static class PrivacyNoticeFixture
                 WHERE a.account_id=@a AND m.tenant_id=@t AND m.membership_id=@m
                 """,("t",t),("q",q),("id",authority),("ref",Key(Guid.NewGuid())),("a",accounts[2]),("m",members[2]))==1,
                 "independent notice authority provisioned");
-            const string prepare="privacy/resolution/notice/prepare",confirm="privacy/resolution/notice/confirm",read="privacy/resolution/notice/read";
+            const string prepare="privacy/notice/prepare",confirm="privacy/notice/confirm",read="privacy/notice/read";
             var fields=new Dictionary<string,string>(StringComparer.Ordinal)
             {
                 ["requestId"]=requestId.ToString("D"),["expectedRevision"]="0",["planRevision"]="1",
@@ -189,7 +189,7 @@ internal static class PrivacyNoticeFixture
                 ("a",accounts[2]),("f",factorIds[2]));
             async Task<long> SuccessAudit()=>Convert.ToInt64(await Scalar("""
                 SELECT COUNT(*) FROM c05_identity_audit WHERE tenant_id=@t AND actor_account_id=@a
-                    AND action_code='privacy/resolution/notice/confirm' AND outcome_code=1
+                    AND action_code='privacy/notice/confirm' AND outcome_code=1
                 """,("t",t),("a",accounts[2])));
             await Deny(prepare,fields,"notice disabled by default");
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","true");
