@@ -36,7 +36,7 @@ internal sealed class MySqlC06PrivacyReviewLedger(MySqlConnection connection, My
         Guid verifiedSessionId,byte[] serverKey,CancellationToken ct)
     {
         RequireTransaction();
-        if(verifiedSessionId==Guid.Empty||evidence.SessionId!=verifiedSessionId||
+        if(evidence is null||verifiedSessionId==Guid.Empty||evidence.SessionId!=verifiedSessionId||
            serverKey is not {Length:>=32})return null;
         var decision=C06PrivacyAssessmentPolicy.Decide(evidence,Guid.NewGuid());
         if(decision is null||!await MatchesCurrentAsync(evidence,ct))return null;
