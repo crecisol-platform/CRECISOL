@@ -14,3 +14,11 @@ public sealed record C06PrivacyRequestPage(IReadOnlyList<C06PrivacyReceipt> Item
 {
     public override string ToString()=>"C06PrivacyRequestPage[redacted]";
 }
+
+/// <summary>Internal laboratory receipt of an evaluation event, not fulfilment,
+/// approval to access data, or legal disposition. Never project as a final outcome.</summary>
+public sealed record C06PrivacyReviewReceipt(Guid RequestId,Guid EventId,long Revision,
+    Crecisol.Domain.Authorization.C06PrivacyReviewOutcome Outcome)
+{
+    public override string ToString()=>"C06PrivacyReviewReceipt[redacted;not_fulfilment]";
+}
