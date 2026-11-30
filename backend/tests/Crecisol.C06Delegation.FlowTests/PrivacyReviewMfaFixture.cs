@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
 using Crecisol.Application.Identity;
@@ -108,12 +110,47 @@ internal static class PrivacyReviewMfaFixture
             };
             Task<OperationalIdentityResult> Call(string op,Dictionary<string,string> f,int who=0,string host="delegation-a.example.test")=>
                 flow.ExecuteAsync(new(host,"::ffff:127.0.0.2",op,f,tokens[who]),ct);
-            async Task<C06PrivacyPreparation> Prepare(Dictionary<string,string> f,int who=0)
+            int wireChecks=0;
+            void WireCheck(bool ok,string label)
             {
-                var result=await Call("privacy/review/prepare",f,who);
-                Check(result.Allowed&&result.Value is C06PrivacyPreparation,"actual review preparation");
-                return (C06PrivacyPreparation)result.Value!;
+                if(!ok)throw new InvalidOperationException("C06-11 REVIEW HTTP FAIL "+label);
+                wireChecks++;Console.WriteLine("PASS C06-11 REVIEW HTTP "+label);
             }
+            static bool Shape(JsonElement element,params string[] fields)=>
+                element.ValueKind==JsonValueKind.Object&&element.EnumerateObject().Select(p=>p.Name)
+                    .Order(StringComparer.Ordinal).SequenceEqual(fields.Order(StringComparer.Ordinal));
+            async Task<JsonElement> Json(DelegationWireFixture w,string op,Dictionary<string,string> f,int who=0,bool browser=false)
+            {
+                using var response=await w.Send(op,f,tokens[who],browser:browser);
+                WireCheck(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl?.NoStore==true&&
+                    response.Headers.CacheControl?.Private==true,op+" successful private no-store response");
+                using var document=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                return document.RootElement.Clone();
+            }
+            async Task Denied(DelegationWireFixture w,string op,Dictionary<string,string> f,HttpStatusCode status,
+                string label,int who=0,string host="delegation-a.example.test",string? raw=null,
+                string? header=null,bool browser=false,bool csrf=true,bool anonymous=false)
+            {
+                using var response=await w.Send(op,f,anonymous?null:tokens[who],host,raw,header,browser:browser,csrf:csrf);
+                WireCheck(response.StatusCode==status&&string.IsNullOrWhiteSpace(await response.Content.ReadAsStringAsync(ct))&&
+                    (status==HttpStatusCode.NotFound||response.Headers.CacheControl?.NoStore==true),label);
+            }
+            async Task<C06PrivacyPreparation> Prepare(DelegationWireFixture w,Dictionary<string,string> f,int who=0)
+            {
+                var result=await Json(w,"privacy/review/prepare",f,who);
+                Check(Shape(result,"challenge","expiresAtUtc")&&result.GetProperty("challenge").GetString() is {Length:64},
+                    "actual review preparation");
+                return new(result.GetProperty("challenge").GetString()!,result.GetProperty("expiresAtUtc").GetDateTimeOffset());
+            }
+            static Dictionary<string,string> Cursor(string value)=>new(StringComparer.Ordinal){["cursor"]=value};
+            static Dictionary<string,string> Selector(Guid id)=>new(StringComparer.Ordinal){["requestId"]=id.ToString("D")};
+            static bool CandidateShape(JsonElement row)=>Shape(row,"requestId","right","category","submittedAtUtc",
+                "command","expectedRevision","policyRevision","basisRevision","authorityRevision","outcome");
+            static bool ReviewReceipt(JsonElement row,Guid id,string revision)=>Shape(row,"requestId","eventId","revision",
+                "outcome","status","disposition")&&row.GetProperty("requestId").GetGuid()==id&&
+                row.GetProperty("eventId").GetGuid()!=Guid.Empty&&row.GetProperty("revision").GetString()==revision&&
+                row.GetProperty("outcome").GetString()=="further-review"&&row.GetProperty("status").GetString()=="evaluation-recorded"&&
+                row.GetProperty("disposition").GetString()=="pending";
             Dictionary<string,string> Confirm(Dictionary<string,string> f,C06PrivacyPreparation p,string code)=>
                 new(f,StringComparer.Ordinal){["challenge"]=p.Challenge,["code"]=code};
             string Code(int who)=>TotpSha1Verifier.ComputeCode(seeds[who],TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow));
@@ -130,14 +167,64 @@ internal static class PrivacyReviewMfaFixture
                   AND outcome_code=1 AND actor_account_id IN(@a,@b)
                 """,("t",t),("a",a),("b",b)));
             Check(!(await Call("privacy/review/prepare",fields)).Allowed,"feature disabled by default");
+            await using(var disabled=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,enc,login,mailbox))
+            {
+                await Denied(disabled,"privacy/review/catalog",Cursor("start"),HttpStatusCode.NotFound,"disabled catalog is not registered");
+                await Denied(disabled,"privacy/review/inspect",Selector(requestId),HttpStatusCode.NotFound,"disabled inspection is not registered");
+                await Denied(disabled,"privacy/review/prepare",fields,HttpStatusCode.NotFound,"disabled preparation is not registered");
+            }
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED","true");
+            await using var wire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,enc,login,mailbox);
+            var start=Cursor("start");
+            await Denied(wire,"privacy/review/catalog",start,HttpStatusCode.Unauthorized,"catalog requires authentication",anonymous:true);
+            await Denied(wire,"privacy/review/catalog",start,HttpStatusCode.Unauthorized,"catalog denies cross-tenant host",host:"delegation-b.example.test");
+            await Denied(wire,"privacy/review/catalog",Change(start,"reviewerId",Id("35").ToString("D")),HttpStatusCode.BadRequest,"catalog rejects reviewer selector");
+            await Denied(wire,"privacy/review/catalog",start,HttpStatusCode.BadRequest,"catalog rejects authority header",header:"X-Tenant-ID");
+            await Denied(wire,"privacy/review/catalog",start,HttpStatusCode.BadRequest,"browser catalog requires CSRF",browser:true,csrf:false);
+            var page=await Json(wire,"privacy/review/catalog",start,browser:true);
+            WireCheck(Shape(page,"items","nextCursor")&&page.GetProperty("items").GetArrayLength() is >=2 and <=3,
+                "first bounded page contains only eligible assigned metadata");
+            var next=page.GetProperty("nextCursor").GetString();
+            WireCheck(next is {Length:72},"encrypted continuation for fourth scanned assignment");
+            var changed=Convert.FromBase64String(next!);changed[20]^=1;
+            await Denied(wire,"privacy/review/catalog",Cursor(Convert.ToBase64String(changed)),HttpStatusCode.Unauthorized,"modified cursor rejected");
+            await Denied(wire,"privacy/review/catalog",Cursor(next!),HttpStatusCode.Unauthorized,"cursor cannot move to another session of same actor",who:2);
+            await Denied(wire,"privacy/review/catalog",Cursor(next!),HttpStatusCode.Unauthorized,"cursor cannot move to another reviewer",who:1);
+            var lastPage=await Json(wire,"privacy/review/catalog",Cursor(next!));
+            WireCheck(Shape(lastPage,"items","nextCursor")&&lastPage.GetProperty("items").GetArrayLength()<=1&&
+                lastPage.GetProperty("nextCursor").ValueKind==JsonValueKind.Null,"second page finishes without fabricating eligible candidates");
+            var all=page.GetProperty("items").EnumerateArray().Concat(lastPage.GetProperty("items").EnumerateArray()).ToArray();
+            WireCheck(all.Length==3&&all.All(CandidateShape)&&all.Select(x=>x.GetProperty("requestId").GetGuid()).Distinct().Count()==3&&
+                all.All(x=>x.GetProperty("right").GetString()!="erase"),"two pages return three distinct eligible assignments, omit withdrawn policy");
+            var own=all.Single(x=>x.GetProperty("requestId").GetGuid()==requestId);
+            WireCheck(own.GetProperty("command").GetString()=="assess"&&own.GetProperty("expectedRevision").GetString()=="0"&&
+                own.GetProperty("outcome").GetString()=="further-review","server derives exact initial review command and decimal revision");
+            var objectRow=all.Single(x=>x.GetProperty("right").GetString()=="object");
+            WireCheck(objectRow.GetProperty("outcome").GetString()=="needs-evidence","missing legal evidence produces only pending assessment");
+            var accessId=all.Single(x=>x.GetProperty("right").GetString()=="access").GetProperty("requestId").GetGuid();
+            await Denied(wire,"privacy/review/inspect",Selector(accessId),HttpStatusCode.Unauthorized,"same-tenant unassigned reviewer denied",who:1);
+            await Denied(wire,"privacy/review/inspect",Selector(Guid.NewGuid()),HttpStatusCode.Unauthorized,"unknown exact request denied");
+            await Denied(wire,"privacy/review/inspect",Selector(requestId),HttpStatusCode.Unauthorized,"cross-tenant request inspection denied",host:"delegation-b.example.test");
+            await Denied(wire,"privacy/review/inspect",Selector(requestId),HttpStatusCode.BadRequest,"duplicate selector denied",
+                raw:"{\"requestId\":\""+requestId.ToString("D")+"\",\"requestId\":\""+requestId.ToString("D")+"\"}");
+            var inspection=await Json(wire,"privacy/review/inspect",Selector(requestId));
+            WireCheck(CandidateShape(inspection)&&inspection.GetProperty("requestId").GetGuid()==requestId&&
+                inspection.GetProperty("outcome").GetString()=="further-review","exact inspection only exposes approved metadata");
+            var otherPage=await Json(wire,"privacy/review/catalog",start,who:1);
+            WireCheck(Shape(otherPage,"items","nextCursor")&&otherPage.GetProperty("items").GetArrayLength()==1&&
+                otherPage.GetProperty("items")[0].GetProperty("requestId").GetGuid()==requestId&&
+                otherPage.GetProperty("nextCursor").ValueKind==JsonValueKind.Null,"other reviewer sees only their assigned case");
+            WireCheck(await Events()==0&&await Provenance()==0&&await Consumed()==0&&
+                Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_review_confirmation WHERE tenant_id=@t AND request_id=@q",("t",t),("q",q)))==0,
+                "catalog and inspection never create confirmation or evaluate");
+            await Denied(wire,"privacy/review/prepare",Change(fields,"outcome","deferred"),HttpStatusCode.Unauthorized,"HTTP prepare rejects invented finding");
             Check(!(await Call("privacy/review/prepare",fields,0,"delegation-b.example.test")).Allowed,"foreign host tenant denied");
             Check(!(await Call("privacy/review/prepare",Change(fields,"tenantId",Id("22").ToString("D")))).Allowed,"untrusted tenant selector denied");
             Check(!(await Call("privacy/review/prepare",Change(fields,"command","attest"),1)).Allowed,"attest cannot create initial event");
             Check(!(await Call("privacy/review/prepare",Change(fields,"policyRevision","2"))).Allowed,"stale or invented policy revision denied");
             Check(!(await Call("privacy/review/prepare",Change(fields,"outcome","deferred"))).Allowed,"hold cannot silently refuse rectification");
             Check(!(await Call("privacy/review/prepare",Change(fields,"expectedRevision","00"))).Allowed,"noncanonical revision denied");
-            var proof=await Prepare(fields);
+            var proof=await Prepare(wire,fields);
             Check(await Events()==0&&await Provenance()==0&&await Consumed()==0,"prepare does not evaluate or consume MFA");
             var code=Code(0);var before=await Counter(0);
             Check(!(await Call("privacy/review/confirm",Confirm(fields,proof,code),2)).Allowed,"other session of same actor cannot consume proof");
@@ -155,20 +242,28 @@ internal static class PrivacyReviewMfaFixture
             catch(MySqlException ex) when(ex.Number==1142){Check(true,"restricted late provenance write denied");}
             Check(await Events()==0&&await Provenance()==0&&await Consumed()==0&&Equals(await Counter(0),before)&&await SuccessAudit()==0,
                 "late review provenance failure rolls back MFA, confirmation, event and audit");
-            var success=await Call("privacy/review/confirm",Confirm(fields,proof,Code(0)));
-            Check(success.Allowed&&success.Value is C06PrivacyReviewReceipt {Revision:1,Outcome:C06PrivacyReviewOutcome.FurtherReview},
-                "actual fresh MFA commits first review");
+            await Denied(wire,"privacy/review/confirm",Confirm(fields,proof,Code(0)),HttpStatusCode.Unauthorized,
+                "HTTP confirmation cannot use another session",who:2);
+            var success=await Json(wire,"privacy/review/confirm",Confirm(fields,proof,Code(0)));
+            Check(ReviewReceipt(success,requestId,"1"),"actual fresh MFA commits first review");
+            WireCheck(ReviewReceipt(success,requestId,"1"),"first exact HTTP receipt is not disposition");
             Check(await Events()==1&&await Provenance()==1&&await Consumed()==1&&await SuccessAudit()==1&&
                 !Equals(await Counter(0),before),"first transition commits exact proof and audit");
             Check(!(await Call("privacy/review/confirm",Confirm(fields,proof,Code(0)))).Allowed,"consumed confirmation cannot replay");
             var attest=Change(Change(fields,"command","attest"),"expectedRevision","1");
             Check(!(await Call("privacy/review/prepare",attest)).Allowed,"first reviewer cannot attest own assessment");
-            var secondProof=await Prepare(attest,1);
+            await Denied(wire,"privacy/review/inspect",Selector(requestId),HttpStatusCode.Unauthorized,"first reviewer no longer has eligible action");
+            var attestation=await Json(wire,"privacy/review/inspect",Selector(requestId),1);
+            WireCheck(CandidateShape(attestation)&&attestation.GetProperty("command").GetString()=="attest"&&
+                attestation.GetProperty("expectedRevision").GetString()=="1","independent reviewer sees exact attestation");
+            var secondProof=await Prepare(wire,attest,1);
             Check(!(await Call("privacy/review/confirm",Confirm(Change(attest,"basisRevision","2"),secondProof,Code(1)),1)).Allowed,
                 "attestation cannot substitute evidence revision");
-            var second=await Call("privacy/review/confirm",Confirm(attest,secondProof,Code(1)),1);
-            Check(second.Allowed&&second.Value is C06PrivacyReviewReceipt {Revision:2,Outcome:C06PrivacyReviewOutcome.FurtherReview},
-                "independent second reviewer commits with actual MFA");
+            var second=await Json(wire,"privacy/review/confirm",Confirm(attest,secondProof,Code(1)),1,browser:true);
+            Check(ReviewReceipt(second,requestId,"2"),"independent second reviewer commits with actual MFA");
+            WireCheck(ReviewReceipt(second,requestId,"2"),"second exact browser receipt is not disposition");
+            await Denied(wire,"privacy/review/inspect",Selector(requestId),HttpStatusCode.Unauthorized,"attested unchanged request has no eligible action");
+            await Denied(wire,"privacy/review/inspect",Selector(requestId),HttpStatusCode.Unauthorized,"attesting reviewer cannot reopen unchanged request",who:1);
             Check(await Events()==2&&await Provenance()==2&&await Consumed()==2&&await SuccessAudit()==2,
                 "exactly two proven review events and successful audits");
             Check(Convert.ToInt64(await Scalar("""
@@ -182,7 +277,8 @@ internal static class PrivacyReviewMfaFixture
             Check(!(await Call("privacy/review/prepare",Change(fields,"expectedRevision","2"))).Allowed,"same basis cannot reopen attested event");
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_request WHERE tenant_id=@t AND request_id=@q AND disposition_state='pending'",("t",t),("q",q)))==1,
                 "review never fulfils or mutates original request");
-            Console.WriteLine($"PASS C06-11 PRIVACY REVIEW MFA MYSQL checks={checks}; internal laboratory flow, real C05 TOTP and audit, not HTTP or fulfilment");
+            Console.WriteLine($"PASS C06-11 PRIVACY REVIEW MFA MYSQL checks={checks}; real C05 TOTP and audit, not fulfilment");
+            Console.WriteLine($"PASS C06-11 PRIVACY REVIEW HTTP MYSQL checks={wireChecks}; actual Kestrel metadata and MFA receipts, no fulfilment");
         }
         finally
         {
