@@ -531,7 +531,7 @@ def main():
     need(no_authority_change(review_exec) and not re.search(
          r"\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|TRUNCATE|CREATE\s+USER|CREATE\s+ROLE|ALTER\s+USER)\b",
          review_exec,re.I),"review migration seeds authority or modifies existing data")
-    need(review_up.count("CREATE TRIGGER ")==review_up.count("END$")==12,
+    need(review_up.count("CREATE TRIGGER ")==review_up.count("END$$")==12,
          "review ledger trigger coverage or delimiters changed")
     for invariant in ("q.account_id<>r.reviewer_account_id","p.withdrawn_at_utc IS NULL",
                       "b.revision=NEW.basis_revision","nb.revision>b.revision","np.revision>p.revision",
@@ -594,7 +594,7 @@ def main():
     proof_tables={"c06_privacy_review_confirmation","c06_privacy_review_provenance"}
     need(set(re.findall(r"\bCREATE\s+TABLE\s+(\w+)",cycle_executable(review_proof),re.I))==proof_tables and
          no_authority_change(cycle_executable(review_proof)),"review proof migration scope or authority drift")
-    need(review_proof.count("CREATE TRIGGER ")==review_proof.count("END$")==6,
+    need(review_proof.count("CREATE TRIGGER ")==review_proof.count("END$$")==6,
          "review proof trigger coverage changed")
     for invariant in ("uq_c06_prc_factor_step","f.last_accepted_step=NEW.accepted_step",
                       "c.intent_hmac=e.intent_hmac","c.consumed_at_utc=e.recorded_at_utc",
