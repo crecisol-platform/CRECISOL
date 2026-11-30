@@ -163,6 +163,27 @@ internal sealed class MySqlC06PrivacyReviewLedger(MySqlConnection connection, My
             rows.GetInt64(13),rows.GetInt64(14),new DateTimeOffset(DateTime.SpecifyKind(rows.GetDateTime(15),DateTimeKind.Utc)));
     }
 
+    // Exact predecessor, not a second "latest" read or a browser assertion.
+    internal async Task<C06PrivacyReviewEvent?> ReadExactAsync(C06PrivacyReviewScope scope,long revision,Guid eventId,CancellationToken ct)
+    {
+        RequireTransaction();
+        if(revision<=0||eventId==Guid.Empty)return null;
+        await using var command=Command("""
+            SELECT event_id,revision,previous_event_id,command_code,outcome_code,policy_id,policy_revision,
+                   basis_id,basis_revision,reviewer_account_id,reviewer_membership_id,authority_id,authority_revision,
+                   account_revision,membership_revision,recorded_at_utc
+            FROM c06_privacy_review_event WHERE tenant_id=@t AND request_id=@q AND revision=@rev AND event_id=@id
+            LIMIT 1 FOR SHARE
+            """,("t",Key(scope.Tenant.Value)),("q",Key(scope.RequestId)),("rev",revision),("id",Key(eventId)));
+        await using var rows=await command.ExecuteReaderAsync(ct);
+        if(!await rows.ReadAsync(ct))return null;
+        return new(scope,Id(rows,0),rows.GetInt64(1),rows.IsDBNull(2)?Guid.Empty:Id(rows,2),
+            (C06PrivacyReviewCommand)rows.GetInt32(3),(C06PrivacyReviewOutcome)rows.GetInt32(4),
+            Id(rows,5),rows.GetInt64(6),Id(rows,7),rows.GetInt64(8),
+            TenantActorId.From(Id(rows,9)),Id(rows,10),Id(rows,11),rows.GetInt64(12),
+            rows.GetInt64(13),rows.GetInt64(14),new DateTimeOffset(DateTime.SpecifyKind(rows.GetDateTime(15),DateTimeKind.Utc)));
+    }
+
     private async Task<bool> MatchAsync(string sql,CancellationToken ct,params (string,object)[] ps)
     {
         await using var command=Command(sql,ps);
