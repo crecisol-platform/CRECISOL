@@ -19,7 +19,7 @@ public sealed partial class MySqlOperationalIdentityFlow
 
     private static NoticeSelection? ParseNotice(OperationalIdentityRequest r)
     {
-        bool confirming=r.Operation=="privacy/resolution/notice/confirm";
+        bool confirming=r.Operation=="privacy/notice/confirm";
         string[] names=["requestId","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision"];
         if(r.Fields.Count!=names.Length+(confirming?2:0)||
            names.Any(n=>!r.Fields.TryGetValue(n,out var value)||value is null||value.Length is <1 or >36)||
@@ -269,8 +269,8 @@ public sealed partial class MySqlOperationalIdentityFlow
         if(Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED")!="true"||
            !r.Host.EndsWith(".example.test",StringComparison.Ordinal)||!u.VerifiedActor||u.VerifiedHost is null)
             return new(false);
-        if(r.Operation=="privacy/resolution/notice/read")return await C06ReadOwnNotice(u,tenant,actor,r);
-        if(r.Operation is not ("privacy/resolution/notice/prepare" or "privacy/resolution/notice/confirm"))return new(false);
+        if(r.Operation=="privacy/notice/read")return await C06ReadOwnNotice(u,tenant,actor,r);
+        if(r.Operation is not ("privacy/notice/prepare" or "privacy/notice/confirm"))return new(false);
         var selection=ParseNotice(r);if(selection is null)return new(false);
         var stepFactor=await u.One("""
             SELECT * FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_kind=1
@@ -285,7 +285,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         var digest=NoticeIntentDigest(evidence);var binding=NoticeBinding(digest,factor,stepFactor);
         try
         {
-            if(r.Operation=="privacy/resolution/notice/prepare")
+            if(r.Operation=="privacy/notice/prepare")
             {
                 var pending=await u.One("""
                     SELECT COUNT(*) AS pending FROM c06_privacy_notice_confirmation
