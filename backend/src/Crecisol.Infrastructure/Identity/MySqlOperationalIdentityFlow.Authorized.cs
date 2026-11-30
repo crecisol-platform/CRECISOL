@@ -65,7 +65,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         await SlideTenantSession(u, tenant, hash, idle);
         if (r.Operation is "privacy/requests/list" or "privacy/requests/prepare" or "privacy/requests/confirm")
             return await C06OwnPrivacyRequest(u,tenant,actor,account,member,session,factor,idle,r,ct);
-        if (r.Operation is "privacy/review/prepare" or "privacy/review/confirm")
+        if (r.Operation is "privacy/review/catalog" or "privacy/review/inspect" or "privacy/review/prepare" or "privacy/review/confirm")
             return await C06ReviewTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         // Explicit C06-11 laboratory overlay; historical HTTP operations remain unchanged.
         if (r.Operation == "delegation/catalog")
