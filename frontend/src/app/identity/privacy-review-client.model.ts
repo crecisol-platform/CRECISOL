@@ -68,6 +68,14 @@ export function decodeReviewReceipt(value:unknown,intent:ReviewIntent):ReviewRec
      r['status']!=='evaluation-recorded'||r['disposition']!=='pending')return invalid();
   return Object.freeze({...r}) as unknown as ReviewReceipt;
 }
+export function reviewRightLabel(right:PrivacyRight):string{
+  switch(right){
+    case 'access':return 'Acceso a datos personales';
+    case 'rectify':return 'Rectificación';
+    case 'erase':return 'Eliminación';
+    case 'object':return 'Oposición';
+  }
+}
 export function reviewCommandLabel(command:ReviewCommand):string{
   return command==='assess'?'Registrar evaluación':'Ratificar evaluación';
 }
