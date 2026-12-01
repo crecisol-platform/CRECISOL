@@ -63,3 +63,14 @@ dd{margin:.2rem 0 0;font-weight:600;overflow-wrap:anywhere;}
   .privacy-selected{padding:.45rem .65rem;}
   .privacy-form textarea{height:3.75rem;min-height:3.75rem;resize:vertical;}
 }
+
+/* E3 regression at 1024x768: keep the full preparation action within
+   the initial scroll region. Only the own-request form is compacted;
+   control targets, security guidance, native textarea resize and modal
+   footer/focus behavior are retained. */
+@media(min-width:481px) and (max-height:820px){
+  .privacy-review,.privacy-form{gap:.5rem;}
+  .privacy-selected{padding:.55rem .7rem;}
+  .privacy-form textarea{height:4.5rem;min-height:4.5rem;resize:vertical;}
+  .privacy-form .privacy-help{margin-top:0;}
+}
