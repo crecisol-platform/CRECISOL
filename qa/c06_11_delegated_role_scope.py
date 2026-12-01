@@ -1570,13 +1570,15 @@ def main():
                       "raw owner ceiling is not a subordinate issuance","no issuance means no subordinate ceiling",
                       "root and original grant withdrawal invalidate still-active raw child",
                       "terminal child cannot authorize","entitlement revision drift invalidates still-active foreign child",
+                      "real matching source ambiguity invalidates active foreign child",
+                      "raw administrator ceiling exists without issuance","raw administrator ceiling cannot bypass provenance",
                       "completed transaction cannot be reused"):
         need(invariant in child_reader_tests,"subordinate real reader test missing "+invariant)
     need('<Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06SubordinateCeilingSources.cs" Link="MySqlC06SubordinateCeilingSources.cs" />' in source_project and
          "SubordinateCeilingSourcesFixture.Run()" in mysql_runner and
          "C06_OWNER_CEILING_STORAGE_TESTS=1 C06_OWNER_CEILING_READER_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh" in workflow and
-         all("run_child_reader "+phase in child_fixture for phase in ("missing","current","withdrawn","terminal","stale")),
-         "subordinate fixture must execute the exact internal source in five real phases")
+         all("run_child_reader "+phase in child_fixture for phase in ("missing","current","withdrawn","terminal","ambiguous","stale")),
+         "subordinate fixture must execute the exact internal source in six real phases")
     need("MySqlC06SubordinateCeilingSources" not in transport and "MySqlC06SubordinateCeilingSources" not in role_flow and
          "MySqlC06SubordinateCeilingSources" not in owner_reader and
          "MySqlC06SubordinateCeilingSources" not in (ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs").read_text(encoding="utf-8"),
