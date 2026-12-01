@@ -89,6 +89,8 @@ on:
       - 'frontend/src/app/pages/delegation-editor.component.ts'
       - 'frontend/src/app/pages/owner-role-editor.component.ts'
       - 'frontend/src/app/pages/owner-role-editor.component.html'
+      - 'frontend/src/app/pages/owner-ceiling-editor.component.ts'
+      - 'frontend/src/app/pages/owner-ceiling-editor.component.html'
       - 'frontend/src/app/pages/delegation-editor.component.html'
       - 'frontend/src/app/pages/delegation-editor.component.css'
       - 'frontend/src/app/pages/identity-flow-views.component.ts'
