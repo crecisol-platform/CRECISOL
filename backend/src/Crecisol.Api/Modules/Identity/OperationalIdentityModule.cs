@@ -132,6 +132,20 @@ public static class OperationalIdentityModule
                 endpoints.MapPost("/api/v1/platform-identity/" + selected[9..],
                     (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
             }
+        // Notice discovery is a separate read-only laboratory surface.
+        if (C06PrivacyNoticeHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06PrivacyNoticeHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06PrivacyNoticeHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||
+            C06PrivacyNoticeHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||
+            C06PrivacyNoticeHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Privacy notice route inventory collision.");
+        if (C06PrivacyNoticeHttpContract.Enabled)
+            foreach (var operation in C06PrivacyNoticeHttpContract.Operations)
+            {
+                var selected = operation;
+                endpoints.MapPost("/api/v1/identity/" + selected,
+                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+            }
         // Review is independent of intake, delegation and platform roles.
         if (C06PrivacyReviewHttpContract.Operations.Any(Operations.ContainsKey) ||
             C06PrivacyReviewHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
@@ -180,13 +194,15 @@ public static class OperationalIdentityModule
         var delegated = C06DelegationHttpContract.TryFields(operation, out var delegatedFields);
         var privacy = C06PrivacyRequestHttpContract.TryFields(operation, out var privacyFields);
         var review = C06PrivacyReviewHttpContract.TryFields(operation, out var reviewFields);
-        var expectedFields = review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];
+        var notice = C06PrivacyNoticeHttpContract.TryFields(operation, out var noticeFields);
+        var expectedFields = notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];
         // All identity responses, including denials and neutral receipts, are private.
         context.Response.Headers.CacheControl = "no-store, private";
         context.Response.Headers.Pragma = "no-cache";
         if (delegated && !C06DelegationHttpContract.Enabled) return Results.NotFound();
         if (privacy && !C06PrivacyRequestHttpContract.Enabled) return Results.NotFound();
         if (review && !C06PrivacyReviewHttpContract.Enabled) return Results.NotFound();
+        if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();
         var browser = OperationalBrowserSessionTransport.IsBrowser(request);
         try
         {
@@ -267,6 +283,13 @@ public static class OperationalIdentityModule
             if (operation is "assisted/request" or "platform/operator-recovery/request")
                 return Results.Accepted(value: C06IdentityResponseProjection.NeutralAssisted(result));
             if (operation == "platform/incidents/report") return Results.Accepted(value: new { accepted = true });
+            if (notice)
+            {
+                if (!C06PrivacyNoticeHttpContract.TryApply(operation, fields["requestId"], result, out var noticeSafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, noticeSafe, browserSession);
+                return noticeSafe.Allowed ? Results.Ok(noticeSafe.Value) : Results.Unauthorized();
+            }
             if (review)
             {
                 if (!C06PrivacyReviewHttpContract.TryApply(operation, result, out var reviewSafe))
