@@ -25,7 +25,7 @@ internal static class OwnerCeilingFlowFixture
         var fixture=Isolated("C06_OWNER_CEILING_FIXTURE_DSN","c06_owner_ceiling_fixture");
         var runtime=Isolated("C06_OWNER_CEILING_FLOW_DSN","c06_owner_ceiling_flow");
         var rollback=Isolated("C06_OWNER_CEILING_ROLLBACK_DSN","c06_owner_ceiling_rollback");
-        if(fixture.Port!=runtime.Port||fixture.Port!=rollback.Port)throw new InvalidOperationException("Owner role fixture port mismatch.");
+        if(fixture.Port!=runtime.Port||fixture.Port!=rollback.Port)throw new InvalidOperationException("Owner ceiling fixture port mismatch.");
         await using var db=new MySqlConnection(fixture.ConnectionString);await db.OpenAsync();
         static Guid Id(string hex)=>new(Convert.FromHexString(string.Concat(Enumerable.Repeat(hex,16))),true);
         static byte[] Key(Guid id)=>id.ToByteArray(true);
@@ -177,9 +177,9 @@ internal static class OwnerCeilingFlowFixture
                 Check(!result.Allowed&&result.Value is null,label);
             }
 
-            async Task<string> Prepare(Dictionary<string,string> fields)
+            async Task<string> Prepare(Dictionary<string,string> fields,int who=0)
             {
-                var result=await Call(prepare,fields);
+                var result=await Call(prepare,fields,who);
                 Check(result.Allowed&&result.Value is not null,"actual owner ceiling preparation");
                 var json=JsonSerializer.SerializeToElement(result.Value,jsonOptions);
                 Check(json.EnumerateObject().Select(x=>x.Name).ToHashSet(StringComparer.Ordinal)
@@ -233,6 +233,9 @@ internal static class OwnerCeilingFlowFixture
             using(var response=await wire.Send(prepare,issue,tokens[0],host:"owner-a.example.test"))
                 Check(response.StatusCode==HttpStatusCode.NotFound,"owner writer not registered in HTTP");
             var challenge=await Prepare(issue);
+            var competingChallenge=await Prepare(issue,1);
+            Check(challenge!=competingChallenge&&await Count("SELECT COUNT(*) FROM c06_owner_ceiling_confirmation WHERE consumed_at_utc IS NULL")==2,
+                "two independent owner sessions hold distinct pending issue proofs");
             Check(await Events()==0&&await Consumed()==0&&await Accepted() is DBNull&&await Children()==0,"prepare has no committed authority or factor step");
             await Deny(confirm,Confirm(issue,challenge,Code()),"proof bound to owner session",who:1);
             await Deny(confirm,Confirm(Change(issue,"expiresAtUtc",Expiry(10)),challenge,Code()),"proof bound to exact expiry");
@@ -248,9 +251,32 @@ internal static class OwnerCeilingFlowFixture
             Check(lateFailure,"actual late event INSERT privilege failure");
             Check(await Events()==0&&await Consumed()==0&&await Accepted() is DBNull&&await Children()==0&&await Audits()==0,
                 "late failure rolls back factor, proof, event, child and successful audit");
-            var eventId=Receipt(await Call(confirm,Confirm(issue,challenge,first.Value)),"1","issued");
+            // Race two independently authenticated owner sessions using
+            // the same fresh real TOTP. Neither a lock victim nor a denied
+            // competitor may consume a proof or persist a second event.
+            async Task<Guid?> Attempt(string proof,int who)
+            {
+                try
+                {
+                    var result=await Call(confirm,Confirm(issue,proof,first.Value),who);
+                    if(!result.Allowed)
+                    {
+                        Check(result.Value is null,"concurrent loser receives no ceiling receipt");
+                        return null;
+                    }
+                    return Receipt(result,"1","issued");
+                }
+                catch(MySqlException ex) when(ex.Number is 1213 or 1205){return null;}
+            }
+            var outcomes=await Task.WhenAll(Attempt(challenge,0),Attempt(competingChallenge,1));
+            Check(outcomes.Count(x=>x.HasValue)==1,"concurrent owner sessions commit exactly one ceiling");
+            var eventId=outcomes.Single(x=>x.HasValue)!.Value;
             await Verify(eventId,1,first.Step,1);
-            await Deny(confirm,Confirm(issue,challenge,first.Value),"one-use ceiling proof cannot replay");
+            Check(await Count("SELECT COUNT(*) FROM c06_owner_ceiling_confirmation WHERE consumed_at_utc IS NULL AND accepted_step IS NULL")==1,
+                "losing ceiling proof remains unconsumed");
+            var winner=outcomes[0].HasValue?0:1;
+            await Deny(confirm,Confirm(issue,winner==0?challenge:competingChallenge,first.Value),"one-use ceiling proof cannot replay",who:winner);
+            await Deny(confirm,Confirm(issue,winner==0?competingChallenge:challenge,first.Value),"losing issue proof cannot mint another ceiling",who:1-winner);
             async Task<JsonElement> HttpOk(string op,Dictionary<string,string> fields,int who)
             {
                 using var response=await wire.Send(op,fields,tokens[who],host:"owner-a.example.test");
@@ -273,10 +299,34 @@ internal static class OwnerCeilingFlowFixture
             Check(granted.GetProperty("accepted").GetBoolean(),"administrator confirmation commits with independent MFA");
             var access=await HttpOk("delegation/read",read,2);
             Check(access.GetProperty("reference").GetString()=="SYNTHETIC-A","employee exact scoped private read through real HTTP");
+            await HttpDenied("delegation/read",Change(read,"resourceId",Id("74").ToString("D")),2);
+            using(var response=await wire.Send("delegation/read",read,tokens[2],host:"owner-b.example.test"))
+                Check(response.StatusCode==HttpStatusCode.Unauthorized&&
+                    (await response.Content.ReadAsByteArrayAsync()).Length==0,"foreign host cannot reuse subordinate session");
+            // Prepare a genuinely eligible second recipient before withdrawal.
+            // Test the invalidated confirmation against a fresh, otherwise
+            // acceptable admin code, not against an already used or bad code.
+            var pendingIntent=Change(Change(assign,"membershipId",Id("42").ToString("D")),"expiresAtUtc",Expiry(5));
+            var pending=await HttpOk("delegation/prepare",pendingIntent,3);
+            var pendingChallenge=pending.GetProperty("challenge").GetString()!;
+            var pendingCode=await FreshCode(adminSeed,adminProof.Step);
+            Check(pending.GetProperty("expiresAtUtc").GetDateTimeOffset()>DateTimeOffset.UtcNow.AddSeconds(15),
+                "root withdrawal tested against fresh pending subordinate proof");
             Check(await Exec("UPDATE c06_owner_root_ceiling SET revision=2,revoked_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=@t AND root_approval_ref=@r AND revision=1",("t",t),("r",Key(Id("9a"))))==1,"fixture withdraws independent root");
             await HttpDenied("delegation/read",read,2);
             await HttpDenied("delegation/inspect",inspect,3);
-            await HttpDenied("delegation/prepare",assign,3);
+            await HttpDenied("delegation/prepare",pendingIntent,3);
+            await HttpDenied("delegation/confirm",Confirm(pendingIntent,pendingChallenge,pendingCode.Value),3);
+            Check(await Count("SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f",("a",administrator),("f",adminFactor))==adminProof.Step&&
+                await Count("SELECT COUNT(*) FROM c06_delegation_confirmation WHERE consumed_at_utc IS NOT NULL")==1&&
+                await Count("SELECT COUNT(*) FROM c06_delegation_confirmation WHERE consumed_at_utc IS NULL")==1&&
+                await Count("SELECT COUNT(*) FROM c06_delegation_grant")==1&&
+                await Count("SELECT COUNT(*) FROM c05_identity_audit WHERE tenant_id=@t AND actor_account_id=@a AND action_code='delegation/confirm' AND outcome_code=1",("t",t),("a",administrator))==1,
+                "withdrawn root consumes no pending admin proof, factor step, grant or success audit");
+            // Separate owner withdrawal must remain possible even after
+            // both the original approval and the original owner's read die.
+            Check(await Exec("UPDATE c05_identity_resource_grant SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=@t AND grant_id=@g AND revoked_at_utc IS NULL",
+                ("t",t),("g",Key(Id("9c"))))==1,"fixture withdraws original owner source before terminal child revocation");
             var revoke=new Dictionary<string,string>(issue,StringComparer.Ordinal)
             {
                 ["authorityId"]=Id("92").ToString("D"),["approvalReference"]=Id("97").ToString("D"),["command"]="revoke",
