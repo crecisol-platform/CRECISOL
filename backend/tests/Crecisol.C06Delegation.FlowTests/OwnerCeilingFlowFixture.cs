@@ -93,7 +93,7 @@ internal static class OwnerCeilingFlowFixture
             finally{CryptographicOperations.ZeroMemory(hash);}
         }
 
-        const string prepare="owner/ceilings/prepare",confirm="owner/ceilings/confirm";
+        const string prepare="owner/ceilings/prepare",confirm="owner/ceilings/confirm",ownerCatalog="owner/ceilings/catalog";
         var jsonOptions=new JsonSerializerOptions(JsonSerializerDefaults.Web);
         static string Expiry(int minutes)
         {
@@ -235,6 +235,8 @@ internal static class OwnerCeilingFlowFixture
             {
                 using var response=await disabledWire.Send(prepare,issue,tokens[0],host:"owner-a.example.test");
                 Check(response.StatusCode==HttpStatusCode.NotFound,"owner writer not registered in HTTP");
+                using var catalogResponse=await disabledWire.Send(ownerCatalog,new Dictionary<string,string>{{"cursor","start"}},tokens[0],host:"owner-a.example.test");
+                Check(catalogResponse.StatusCode==HttpStatusCode.NotFound,"owner ceiling catalog disabled by default");
             }
             // Explicit transport opt-in is independent of writer authority.
             Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED","true");
@@ -243,6 +245,8 @@ internal static class OwnerCeilingFlowFixture
             {
                 using var response=await writerDisabled.Send(prepare,issue,tokens[0],host:"owner-a.example.test");
                 Check(response.StatusCode==HttpStatusCode.NotFound,"HTTP opt-in alone cannot enable owner writer");
+                using var catalogResponse=await writerDisabled.Send(ownerCatalog,new Dictionary<string,string>{{"cursor","start"}},tokens[0],host:"owner-a.example.test");
+                Check(catalogResponse.StatusCode==HttpStatusCode.NotFound,"owner ceiling catalog requires writer opt-in");
             }
             Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED","true");
             await using var ownerWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
@@ -283,6 +287,48 @@ internal static class OwnerCeilingFlowFixture
             await OwnerReject(issue,HttpStatusCode.BadRequest,raw:"{\"command\":\"create\",\"command\":\"retire\"}");
             await OwnerReject(issue,HttpStatusCode.Unauthorized,who:2);
             await OwnerReject(issue,HttpStatusCode.Unauthorized,host:"owner-b.example.test");
+            var ceilingFields=new Dictionary<string,string>{{"cursor","start"}};
+            await OwnerReject(ceilingFields,HttpStatusCode.Unauthorized,who:2,operation:ownerCatalog);
+            await OwnerReject(ceilingFields,HttpStatusCode.Unauthorized,who:3,operation:ownerCatalog);
+            await OwnerReject(ceilingFields,HttpStatusCode.Unauthorized,host:"owner-b.example.test",operation:ownerCatalog);
+            await OwnerReject(ceilingFields,HttpStatusCode.BadRequest,csrf:false,operation:ownerCatalog);
+            await OwnerReject(Change(ceilingFields,"tenantId",Id("22").ToString("D")),HttpStatusCode.BadRequest,operation:ownerCatalog);
+            async Task<(Dictionary<string,string>[] Items,string? Cursor)> CeilingChoices(string cursor="start")
+            {
+                var result=await OwnerHttp(ownerCatalog,Change(ceilingFields,"cursor",cursor));
+                Check(result.Allowed&&result.Value is JsonElement,"authorized owner ceiling catalog receipt");
+                var page=(JsonElement)result.Value!;
+                Check(page.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(new[]{"items","nextCursor"}),
+                    "owner ceiling page has only exact items and continuation");
+                var items=page.GetProperty("items").EnumerateArray().Select(row=>row.EnumerateObject()
+                    .ToDictionary(p=>p.Name,p=>p.Value.GetString()!,StringComparer.Ordinal)).ToArray();
+                var next=page.GetProperty("nextCursor").GetString();
+                Check(items.Length<=8&&items.All(x=>x.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(issue.Keys))&&
+                    items.Select(x=>x["branchId"]+x["resourceId"]+x["membershipId"]).Distinct().Count()==items.Length&&
+                    (next is null||(items.Length==8&&next.Length==112)),"bounded owner ceiling exact distinct choices");
+                return (items,next);
+            }
+            var initial=await CeilingChoices();
+            Check(initial.Items.Length==8&&initial.Cursor is {Length:112},"owner ceiling ninth authorized choice proves continuation");
+            var initialCursor=initial.Cursor!;
+            await OwnerReject(Change(ceilingFields,"cursor",initialCursor),HttpStatusCode.Unauthorized,who:1,operation:ownerCatalog);
+            await OwnerReject(Change(ceilingFields,"cursor",initialCursor),HttpStatusCode.Unauthorized,host:"owner-b.example.test",operation:ownerCatalog);
+            var tampered=(initialCursor[0]=='A'?"B":"A")+initialCursor[1..];
+            await OwnerReject(Change(ceilingFields,"cursor",tampered),HttpStatusCode.Unauthorized,operation:ownerCatalog);
+            var tailChoices=await CeilingChoices(initialCursor);
+            var allChoices=initial.Items.Concat(tailChoices.Items).ToArray();
+            Check(tailChoices.Items.Length==2&&tailChoices.Cursor is null&&allChoices.Select(x=>x["membershipId"]).Distinct().Count()==10&&
+                allChoices.All(x=>x["command"]=="issue"&&x["mayAssign"]=="true"&&x["mayRevoke"]=="false"&&
+                    x["branchId"]==issue["branchId"]&&x["resourceId"]==issue["resourceId"]&&x["sourceGrantId"]==issue["sourceGrantId"]&&
+                    x["authorityId"]==issue["authorityId"]&&x["membershipId"]!=Id("44").ToString("D")),
+                "owner ceiling pagination returns ten unique ADMIN choices with narrower root flags");
+            var selectedChoice=allChoices.Single(x=>x["membershipId"]==issue["membershipId"]);
+            Check(DateTimeOffset.Parse(selectedChoice["expiresAtUtc"],CultureInfo.InvariantCulture)>DateTimeOffset.Parse(issue["expiresAtUtc"],CultureInfo.InvariantCulture),
+                "catalog expiry is a bounded maximum and writer accepts a shorter requested duration");
+            issue=Change(selectedChoice,"expiresAtUtc",issue["expiresAtUtc"]);
+            Check(await Events()==0&&await Consumed()==0&&await Accepted() is DBNull&&await Children()==0&&
+                await Count("SELECT COUNT(*) FROM c06_owner_ceiling_confirmation")==0,
+                "owner ceiling discovery creates no proof event authority or MFA effect");
             // Test closed projection separately from the real SQL writer.
             // A valid session envelope cannot launder an unexpected payload.
             var shapeNow=DateTimeOffset.UtcNow;
@@ -296,6 +342,20 @@ internal static class OwnerCeilingFlowFixture
                 new C06OwnerAdminPreparation(new string('A',64),shapeNow.AddMinutes(3))})
                 Check(!C06OwnerAdminHttpContract.TryApply(prepare,issue,envelope with {Value=value},out _),
                     "owner projection rejects untyped, malformed or out-of-window preparation");
+            var choice=new C06OwnerCeilingChoice(Id("91"),Id("96"),"1","1","issue","0",Id("71"),Id("73"),Id("e3"),
+                "1","1","true","false",Expiry(10),Id("9a").ToString("D"),Id("9c").ToString("D"),"1","none");
+            Check(C06OwnerAdminHttpContract.TryApply(ownerCatalog,ceilingFields,envelope with {Value=new C06OwnerCeilingCatalog([choice],null)},out var safePage)&&safePage.Allowed,
+                "ceiling catalog projection accepts exact typed choice");
+            foreach(var invalid in new object[]{new {items=new[]{new {secret="not-public"}},nextCursor=(string?)null},
+                new C06OwnerCeilingCatalog([choice,choice],null),new C06OwnerCeilingCatalog([choice],initialCursor),
+                new C06OwnerCeilingCatalog([choice with {MayAssign="false"}],null),
+                new C06OwnerCeilingCatalog([choice with {SourceRevision="01"}],null),
+                new C06OwnerCeilingCatalog([choice with {RootApprovalReference="none"}],null),
+                new C06OwnerCeilingCatalog([choice with {ExpectedRevision="1"}],null),
+                new C06OwnerCeilingCatalog([choice with {ExpiresAtUtc=Expiry(-1)}],null),
+                new C06OwnerCeilingCatalog([choice with {Command="revoke"}],null)})
+                Check(!C06OwnerAdminHttpContract.TryApply(ownerCatalog,ceilingFields,envelope with {Value=invalid},out _),
+                    "ceiling catalog projection rejects malformed scope flags lifecycle and continuation");
             var projectedIntent=Confirm(issue,new string('A',64),"123456");
             Check(C06OwnerAdminHttpContract.TryApply(confirm,projectedIntent,envelope with {Value=new C06OwnerCeilingReceipt(Guid.NewGuid(),"1","issued")},out var safeCommit)&&safeCommit.Allowed,
                 "owner projection accepts exact typed committed receipt");
@@ -442,12 +502,16 @@ internal static class OwnerCeilingFlowFixture
             // both the original approval and the original owner's read die.
             Check(await Exec("UPDATE c05_identity_resource_grant SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=@t AND grant_id=@g AND revoked_at_utc IS NULL",
                 ("t",t),("g",Key(Id("9c"))))==1,"fixture withdraws original owner source before terminal child revocation");
-            var revoke=new Dictionary<string,string>(issue,StringComparer.Ordinal)
-            {
-                ["authorityId"]=Id("92").ToString("D"),["approvalReference"]=Id("97").ToString("D"),["command"]="revoke",
-                ["expectedRevision"]="1",["mayAssign"]="false",["mayRevoke"]="false",["expiresAtUtc"]="none",
-                ["rootApprovalReference"]="none",["sourceGrantId"]="none",["sourceRevision"]="0",["priorIssueEventId"]=eventId.ToString("D")
-            };
+            var withdrawalChoices=await CeilingChoices();
+            var revoke=withdrawalChoices.Items.Single();
+            Check(withdrawalChoices.Cursor is null&&revoke["command"]=="revoke"&&revoke["expectedRevision"]=="1"&&
+                revoke["membershipId"]==issue["membershipId"]&&revoke["authorityId"]==Id("92").ToString("D")&&
+                revoke["priorIssueEventId"]==eventId.ToString("D")&&revoke["rootApprovalReference"]=="none"&&
+                revoke["sourceGrantId"]=="none"&&revoke["sourceRevision"]=="0"&&revoke["mayAssign"]=="false"&&revoke["mayRevoke"]=="false",
+                "withdrawn root and grant leave only exact terminal owner revocation choice");
+            var stalePage=await CeilingChoices(initialCursor);
+            Check(stalePage.Items.All(x=>x["command"]=="revoke")&&stalePage.Cursor is null,
+                "old owner cursor cannot expose issuance after root withdrawal");
             await Deny(prepare,Change(revoke,"priorIssueEventId",Guid.NewGuid().ToString("D")),"revocation requires exact original event");
             var retirement=await Prepare(revoke);
             await Deny(confirm,Confirm(revoke,retirement,first.Value),"old successful step cannot revoke");
@@ -456,6 +520,9 @@ internal static class OwnerCeilingFlowFixture
             await Verify(retirementId,2,next.Step,2);
             await Deny(prepare,revoke,"terminal revocation cannot repeat");
             await Deny(prepare,issue,"terminal child cannot be revived");
+            var emptyPage=await CeilingChoices();
+            Check(emptyPage.Items.Length==0&&emptyPage.Cursor is null&&await Events()==2&&await Consumed()==2&&await Children()==1,
+                "terminal child is absent and catalog cannot revive withdrawn root or authority");
             await HttpDenied("delegation/read",read,2);
             Check(await Count("SELECT COUNT(*) FROM c06_delegation_grant")==1,"one immutable subordinate grant retained");
             Console.WriteLine($"PASS C06-11 OWNER CEILING FLOW checks={checks}; actual C05 MFA, child authority, HTTP, root withdrawal and independent revocation");
