@@ -391,3 +391,7 @@ Console.WriteLine($"PASS C06-11 PRIVACY ASSESSMENT DOMAIN contracts={count-priva
 var resolutionStart=count;
 PrivacyResolutionContracts.Run(Check,review,attesting);
 Console.WriteLine($"PASS C06-11 PRIVACY RESOLUTION DOMAIN contracts={count-resolutionStart}; no category execution, delivery or legal compliance claimed");
+
+var ownerAdminStart=count;
+OwnerAdministrationContracts.Run(Check,identity,scope,OwnRead());
+Console.WriteLine($"PASS C06-11 OWNER ADMINISTRATION DOMAIN contracts={count-ownerAdminStart}; bounded decisions only, no persisted administrative authority");
