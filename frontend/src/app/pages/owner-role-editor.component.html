@@ -11,7 +11,7 @@
     </header>
     <div id="owner-role-content" [hidden]="!opened()">
       <div class="delegation-toolbar">
-        <div><strong>Acciones disponibles</strong><p>Solo se muestran acciones con aprobación vigente.</p></div>
+        <div><strong #roleCatalogHeading tabindex="-1">Acciones disponibles</strong><p>Solo se muestran acciones con aprobación vigente.</p></div>
         <button class="delegation-secondary" type="button" (click)="load()" [disabled]="busy() || status() === 'loading'">Actualizar roles</button>
       </div>
       @if (message()) { <p class="delegation-success" role="status">{{ message() }}</p> }
