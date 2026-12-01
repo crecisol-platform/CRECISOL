@@ -60,6 +60,8 @@ on:
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerRoles.cs'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerCeilings.cs'
       - 'backend/tests/Crecisol.C06Delegation.FlowTests/OwnerRoleFlowFixture.cs'
+      - 'backend/tests/Crecisol.C06Delegation.FlowTests/OwnerCeilingFlowFixture.cs'
+      - 'database/tests/c06_11_owner_ceiling_flow_fixture.sh'
       - 'database/tests/c06_11_owner_authority_sources_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06OwnerAuthoritySources.cs'
       - 'backend/tests/Crecisol.C06Delegation.MySqlTests/OwnerAuthoritySourcesFixture.cs'
@@ -246,6 +248,8 @@ jobs:
       - run: bash -n database/tests/c06_11_privacy_notice_fixture.sh
       - run: C06_DELEGATION_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: C06_OWNER_ROLE_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
+      - run: bash -n database/tests/c06_11_owner_ceiling_flow_fixture.sh
+      - run: C06_OWNER_CEILING_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
   e3-editor:
     name: E3 | Angular 22 delegation, privacy intake and review Chromium accessibility
     runs-on: ubuntu-24.04
