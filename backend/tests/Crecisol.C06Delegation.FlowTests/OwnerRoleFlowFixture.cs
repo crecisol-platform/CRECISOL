@@ -215,6 +215,7 @@ internal static class OwnerRoleFlowFixture
             }
 
             var create=Intent(role,"tenant-viewer","create","0");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED",null);
             await Deny(prepare,create,"role composition disabled by default");
             Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED","true");
@@ -230,7 +231,62 @@ internal static class OwnerRoleFlowFixture
                 using var response=await wire.Send(prepare,create,tokens[0],host:"owner-a.example.test");
                 Check(response.StatusCode==HttpStatusCode.NotFound,"owner role preparation not registered in HTTP");
             }
-            var challenge=await Prepare(create);
+            // Explicit transport opt-in is independent of writer authority.
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED","true");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED",null);
+            await using(var writerDisabled=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+            {
+                using var response=await writerDisabled.Send(prepare,create,tokens[0],host:"owner-a.example.test");
+                Check(response.StatusCode==HttpStatusCode.NotFound,"HTTP opt-in alone cannot enable owner writer");
+            }
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED","true");
+            await using var ownerWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
+            async Task<OperationalIdentityResult> OwnerHttp(string operation,Dictionary<string,string> fields,int who=0,bool browser=true)
+            {
+                using var response=await ownerWire.Send(operation,fields,tokens[who],host:"owner-a.example.test",browser:browser);
+                Check(response.Headers.CacheControl is {NoStore:true,Private:true},"owner HTTP receipt never cacheable");
+                if(response.StatusCode==HttpStatusCode.Unauthorized)
+                {
+                    Check((await response.Content.ReadAsByteArrayAsync()).Length==0,"owner HTTP denial is neutral");
+                    return new(false);
+                }
+                Check(response.StatusCode==HttpStatusCode.OK,"actual owner HTTP "+operation);
+                if(browser)Check(response.Headers.Contains("X-Crecisol-Session-Expires-At"),"owner HTTP preserves authenticated browser session");
+                using var json=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
+                return new(true,json.RootElement.Clone());
+            }
+            async Task OwnerReject(Dictionary<string,string> fields,HttpStatusCode status,int who=0,
+                string host="owner-a.example.test",bool csrf=true,string? origin=null,string? raw=null,string? extraHeader=null,string operation=prepare)
+            {
+                using var response=await ownerWire.Send(operation,fields,tokens[who],host:host,browser:true,csrf:csrf,
+                    origin:origin,raw:raw,extraHeader:extraHeader);
+                Check(response.StatusCode==status&&(await response.Content.ReadAsByteArrayAsync()).Length==0&&
+                    response.Headers.CacheControl is {NoStore:true,Private:true},"closed owner HTTP rejection "+status);
+            }
+            // Registration is not enough: the per-operation gate is checked on
+            // every request, including after a live writer/transport shutdown.
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",null);
+            await OwnerReject(create,HttpStatusCode.NotFound);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED","true");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED",null);
+            await OwnerReject(create,HttpStatusCode.NotFound);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED","true");
+            await OwnerReject(create,HttpStatusCode.BadRequest,csrf:false);
+            await OwnerReject(create,HttpStatusCode.BadRequest,origin:"https://untrusted.example.test");
+            await OwnerReject(create,HttpStatusCode.BadRequest,extraHeader:"X-Tenant-Id");
+            await OwnerReject(Change(create,"tenantId",Id("22").ToString("D")),HttpStatusCode.BadRequest);
+            await OwnerReject(create,HttpStatusCode.BadRequest,raw:"{\"command\":\"create\",\"command\":\"retire\"}");
+            await OwnerReject(create,HttpStatusCode.Unauthorized,who:2);
+            await OwnerReject(create,HttpStatusCode.Unauthorized,host:"owner-b.example.test");
+            var httpProof=await OwnerHttp(prepare,create);
+            Check(httpProof.Allowed&&httpProof.Value is JsonElement,"owner browser prepare yields typed projected receipt");
+            var proofJson=(JsonElement)httpProof.Value!;
+            Check(proofJson.EnumerateObject().Select(x=>x.Name).ToHashSet(StringComparer.Ordinal)
+                .SetEquals(new[]{"challenge","expiresAtUtc"})&&proofJson.GetProperty("expiresAtUtc").GetDateTimeOffset()>DateTimeOffset.UtcNow,
+                "owner HTTP preparation exposes only exact challenge and expiry");
+            var challenge=proofJson.GetProperty("challenge").GetString()!;
+            Check(challenge.Length==64&&challenge.All(Uri.IsHexDigit),"owner HTTP challenge opaque");
+            await OwnerReject(Confirm(create,challenge,new string('A',32)),HttpStatusCode.BadRequest,operation:confirm);
             Check(await Events()==0&&await Consumed()==0&&await Accepted() is DBNull,"preparation creates no role or MFA effect");
             await Deny(confirm,Confirm(create,challenge,Code()),"another session cannot consume exact challenge",who:1);
             await Deny(confirm,Confirm(Change(create,"roleId",Guid.NewGuid().ToString("D")),challenge,Code()),"challenge cannot substitute role id");
@@ -250,7 +306,8 @@ internal static class OwnerRoleFlowFixture
                 "late failure rolls back MFA, confirmation, role event and successful audit");
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=@t AND role_id=@r",("t",t),("r",Key(role))))==0,
                 "failed event cannot leave partial role");
-            Receipt(await Call(confirm,Confirm(create,challenge,firstCode)),"1","created");
+            Receipt(await OwnerHttp(confirm,Confirm(create,challenge,firstCode)),"1","created");
+            await OwnerReject(Confirm(create,challenge,firstCode),HttpStatusCode.Unauthorized,operation:confirm);
             await VerifyCommit(role,1,first.Step,1,beforeAudits+1,"role, proof, fresh MFA and audit commit atomically");
             await Deny(confirm,Confirm(create,challenge,firstCode),"role creation replay denied");
             await Deny(prepare,create,"existing role cannot be recreated");
@@ -258,7 +315,7 @@ internal static class OwnerRoleFlowFixture
             var retirement=await Prepare(retire);
             await Deny(confirm,Confirm(retire,retirement,firstCode),"TOTP from previous successful operation cannot be reused");
             var second=await FreshCode(await AcceptedStep());
-            Receipt(await Call(confirm,Confirm(retire,retirement,second.Value)),"2","retired");
+            Receipt(await OwnerHttp(confirm,Confirm(retire,retirement,second.Value),browser:false),"2","retired");
             Check(second.Step>first.Step,"retirement step strictly advances");
             await VerifyCommit(role,2,second.Step,2,beforeAudits+2,"retirement uses separate consumed MFA and immutable event");
             await Deny(prepare,retire,"retirement cannot repeat");
@@ -311,10 +368,11 @@ internal static class OwnerRoleFlowFixture
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=@u AND role_id=@r AND revision=1",("u",foreign),("r",Key(role))))==1,
                 "colliding foreign role unchanged");
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_grant"))==0,"role administration grants no private access");
-            Console.WriteLine($"PASS C06-11 OWNER ROLE FLOW MYSQL checks={checks}; real C05 MFA; isolated create/retire, rollback and audit; no HTTP write route");
+            Console.WriteLine($"PASS C06-11 OWNER ROLE FLOW MYSQL checks={checks}; real C05 MFA; isolated browser/bearer create/retire, rollback and audit; no normative route");
         }
         finally
         {
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED",null);
             foreach(var bytes in new[]{seed,employeeSeed,tokenKey,encryption,login,mailbox})
                 CryptographicOperations.ZeroMemory(bytes);
