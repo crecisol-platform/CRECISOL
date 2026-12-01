@@ -67,6 +67,49 @@ internal static class SubordinateCeilingSourcesFixture
         Task<C06DelegationCeiling?> Read(C06DelegationScope s,TenantActorId actor,Guid? m=null,long revision=1,DateTimeOffset? at=null)=>
             store.ReadAsync(s,actor,m??member,revision,at??now,ct);
         var a=await Read(scope,adminA);var b=await Read(foreign,adminB);
+        var ownerA=TenantActorId.From(Id("31"));var ownerB=TenantActorId.From(Id("33"));
+        var ownerMemberA=Id("41");var ownerMemberB=Id("43");
+        Task<C06DelegationCeiling?> Effective(C06DelegationScope s,TenantActorId issuer,Guid issuerMembership,
+            long revision=1,long accountRevision=1,long membershipRevision=1,long catalogRevision=1,DateTimeOffset? at=null)=>
+            store.ReadEffectiveAsync(s,issuer,issuerMembership,revision,accountRevision,membershipRevision,catalogRevision,at??now,ct);
+        var effectiveOwnerA=await Effective(scope,ownerA,ownerMemberA);
+        var effectiveOwnerB=await Effective(foreign,ownerB,ownerMemberB);
+        var effectiveAdminA=await Effective(scope,adminA,member);
+        var effectiveAdminB=await Effective(foreign,adminB,member);
+        Check(effectiveAdminA==a&&effectiveAdminB==b,"effective administrator gate equals exact historical issuance");
+        var expectOwnerA=phase is "missing" or "current";
+        var expectOwnerB=phase is "missing" or "current" or "withdrawn" or "terminal";
+        Check((effectiveOwnerA is not null)==expectOwnerA,"effective owner A independent root state");
+        Check((effectiveOwnerB is not null)==expectOwnerB,"effective owner B independent root state");
+        foreach(var root in new[]{effectiveOwnerA,effectiveOwnerB}.OfType<C06DelegationCeiling>())
+            Check(root.Revision==1&&root.MayAssign&&!root.MayRevoke&&root.RevokedAtUtc is null&&
+                  root.FromUtc<=now&&root.UntilUtc>now&&root.UntilUtc<=now.AddMinutes(30),
+                "effective root narrows the raw parent's flags and validity");
+        if(phase is "missing" or "current")
+        {
+            Check(effectiveOwnerA?.Actor==ownerA&&effectiveOwnerA?.ActorMembershipId==ownerMemberA&&effectiveOwnerA?.Scope==scope,
+                "effective root A binds exact owner and tenant");
+            Check(effectiveOwnerB?.Actor==ownerB&&effectiveOwnerB?.ActorMembershipId==ownerMemberB&&effectiveOwnerB?.Scope==foreign,
+                "effective root B binds exact owner and tenant");
+            Check(await Effective(scope,ownerB,ownerMemberB) is null&&await Effective(foreign,ownerA,ownerMemberA) is null,
+                "effective gate denies cross tenant owner");
+            Check(await Effective(scope,ownerA,ownerMemberA,accountRevision:2) is null,
+                "effective gate denies stale issuer account revision");
+            Check(await Effective(scope,ownerA,ownerMemberA,membershipRevision:2) is null,
+                "effective gate denies stale issuer membership revision");
+            Check(await Effective(scope,ownerA,ownerMemberA,catalogRevision:2) is null,
+                "effective gate denies stale tenant catalog revision");
+            Check(await Effective(scope,ownerA,ownerMemberA,revision:2) is null,
+                "effective gate denies stale ceiling revision");
+            Check(await Effective(scope,ownerA,Guid.Empty) is null,"effective gate denies missing issuer membership");
+            Check(await Effective(scope,TenantActorId.From(Id("32")),Id("42")) is null,"ordinary member cannot resolve effective authority");
+            Check(await Effective(scope with {Branch=TenantBranchId.From(Id("72")),Resource=TenantResourceId.From(Id("74"))},
+                  ownerA,ownerMemberA) is null,"effective gate denies root scope without approval");
+            Check(effectiveOwnerA is not null&&await Effective(scope,ownerA,ownerMemberA,at:effectiveOwnerA.UntilUtc) is null,
+                "effective root denies exclusive expiration");
+            Check(effectiveOwnerA is not null&&await Effective(scope,ownerA,ownerMemberA,at:effectiveOwnerA.FromUtc.AddTicks(-10)) is null,
+                "effective root cannot backdate authority");
+        }
         if(phase=="current")
         {
             Check(a is not null&&a.Scope==scope&&a.Actor==adminA&&a.ActorMembershipId==member&&a.Revision==1&&
@@ -75,6 +118,9 @@ internal static class SubordinateCeilingSourcesFixture
             Check(b is not null&&b.Scope==foreign&&b.Actor==adminB&&b.ActorMembershipId==member&&b.MayAssign&&!b.MayRevoke,
                 "colliding independent foreign event and membership isolated");
             Check(await Read(scope,adminB) is null&&await Read(foreign,adminA) is null,"tenant and recipient cannot be substituted");
+            Check(await Effective(scope,adminA,member,accountRevision:2) is null&&
+                  await Effective(scope,adminA,member,membershipRevision:2) is null&&
+                  await Effective(scope,adminA,member,catalogRevision:2) is null,"effective administrator rejects issuer revision drift");
             Check(await Read(scope,adminA,Id("42")) is null,"foreign membership denied");
             Check(await Read(scope,adminA,Guid.Empty) is null,"empty membership denied");
             Check(await Read(scope,adminA,revision:2) is null,"terminal revision denied");
@@ -90,6 +136,8 @@ internal static class SubordinateCeilingSourcesFixture
         else if(phase=="missing")
         {
             Check(a is null&&b is null,"no issuance means no subordinate ceiling");
+            Check(effectiveAdminA is null&&effectiveAdminB is null&&effectiveOwnerA is not null&&effectiveOwnerB is not null,
+                "approved roots remain distinct from absent subordinate issuance");
             Check(await Read(scope,TenantActorId.From(Id("31")),Id("41")) is null,"raw ceiling cannot substitute provenance");
         }
         else if(phase=="withdrawn")
@@ -122,6 +170,7 @@ internal static class SubordinateCeilingSourcesFixture
             raw.Parameters.AddWithValue("@r",rawScope.Resource.Value.ToByteArray(true));
             Check(Convert.ToInt64(await raw.ExecuteScalarAsync(ct))==1,"raw administrator ceiling exists without issuance");
             Check(await Read(rawScope,adminA) is null,"raw administrator ceiling cannot bypass provenance");
+            Check(await Effective(rawScope,adminA,member) is null,"effective gate cannot use raw administrator ceiling");
         }
         await tx.RollbackAsync(ct);
         try
