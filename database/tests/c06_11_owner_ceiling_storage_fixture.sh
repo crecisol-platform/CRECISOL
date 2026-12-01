@@ -210,7 +210,68 @@ if error="$(apply "$ceiling_down" 2>&1)"; then echo "FAIL C06-11 populated ceili
 [[ "$error" == *"ERROR 1644 "* ]]
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_event" "3" "populated reversal preserves ceiling events"
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_confirmation" "3" "populated reversal preserves ceiling proof"
+# Additional concurrent issuance in an independent foreign-tenant scope.
+# Only the disposable reader mode uses this fixture; the original D oracle
+# and its exact row counts remain unchanged. These are synthetic factor steps.
+ceiling_race() (
+ use_b
+ BR="$BR2"; RES="$R2"
+ AUTH="UNHEX(REPEAT('93',16))"; APP="UNHEX(REPEAT('98',16))"
+ ROOTREF="UNHEX(REPEAT('9b',16))"; SOURCE="UNHEX(REPEAT('9e',16))"
+ local ha="UNHEX(REPEAT('b5',32))" hb="UNHEX(REPEAT('b6',32))"
+ local ea="UNHEX(REPEAT('ae',16))" eb="UNHEX(REPEAT('af',16))"
+ local race_dir first_pid second_pid ok_count fail_count
+ sql "INSERT INTO c05_identity_branch VALUES($U,$BR,TRUE);
+ INSERT INTO c05_identity_private_resource VALUES($U,$BR,$RES,$C,1,'SYNTHETIC-RACE');
+ INSERT INTO c06_delegation_ceiling VALUES($U,$MC,$BR,$RES,$ACTION,1,1,1,$PAST,$END,NULL);
+ INSERT INTO c05_identity_resource_grant VALUES($U,$SOURCE,$C,$BR,NULL,2,'RESOURCE_READ',$C,$PAST,$END,NULL,1);
+ INSERT INTO c06_owner_admin_authority
+ (tenant_id,authority_id,approval_ref,owner_account_id,owner_membership_id,account_revision,membership_revision,entitlement_revision,revision,action_mask,branch_id,resource_id,action_id,may_assign,may_revoke,valid_from_utc,valid_until_utc,recorded_at_utc,revoked_at_utc)
+ VALUES($U,$AUTH,$APP,$C,$MC,1,1,1,1,4,$BR,$RES,$ACTION,1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE,UTC_TIMESTAMP(6),NULL);
+ INSERT INTO c06_owner_root_ceiling
+ (tenant_id,root_approval_ref,owner_account_id,owner_membership_id,branch_id,resource_id,action_id,account_revision,membership_revision,entitlement_revision,ceiling_revision,source_grant_id,source_revision,resource_owner_account_id,may_assign,may_revoke,valid_from_utc,valid_until_utc,recorded_at_utc,revision,revoked_at_utc)
+ VALUES($U,$ROOTREF,$C,$MC,$BR,$RES,$ACTION,1,1,1,1,$SOURCE,1,$C,1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE,UTC_TIMESTAMP(6),1,NULL);"
+ sql "$(issue_proof "$ha"); $(issue_proof "$hb");"
+ assert "SELECT COUNT(*) FROM c06_owner_ceiling_confirmation WHERE tenant_id=$U AND branch_id=$BR AND resource_id=$RES AND consumed_at_utc IS NULL" "2" "two independent pending ceiling race proofs"
+ race_dir="$(mktemp -d)"
+ trap 'rm -rf -- "$race_dir"' EXIT
+ attempt() {
+  local proof="$1" event="$2" label="$3"
+  # Lock the same factor row in both independent connections. The sleep
+  # after acquiring the row lock creates an overlapping lock contention
+  # window; no wall-clock timestamp is used as proof of success.
+  if sql "SET SESSION TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+    START TRANSACTION;
+    UPDATE c05_identity_mfa_factor SET last_accepted_step=1001 WHERE account_id=$C AND factor_id=$FC;
+    DO SLEEP(1);
+    $(finish_sql "$proof" "$event" 1 1001)
+    COMMIT;" >"$race_dir/$label.log" 2>&1; then
+   printf '%s\n' success >"$race_dir/$label.status"
+  else
+   if ! grep -Eq 'ERROR (1644|1062|1213) ' "$race_dir/$label.log"; then
+    echo "FAIL C06-11 unexpected concurrent ceiling error" >&2
+    return 1
+   fi
+   printf '%s\n' rejected >"$race_dir/$label.status"
+  fi
+ }
+ attempt "$ha" "$ea" a & first_pid=$!
+ attempt "$hb" "$eb" b & second_pid=$!
+ wait "$first_pid"; wait "$second_pid"
+ ok_count="$(grep -hcx success "$race_dir/a.status" "$race_dir/b.status" | awk '{n+=$1} END{print n+0}')"
+ fail_count="$(grep -hcx rejected "$race_dir/a.status" "$race_dir/b.status" | awk '{n+=$1} END{print n+0}')"
+ [[ "$ok_count" == 1 && "$fail_count" == 1 ]]
+ assert "SELECT COUNT(*) FROM c06_owner_ceiling_event WHERE tenant_id=$U AND branch_id=$BR AND resource_id=$RES AND revision=1" "1" "exactly one concurrent ceiling event committed"
+ assert "SELECT COUNT(*) FROM c06_owner_ceiling_confirmation WHERE tenant_id=$U AND branch_id=$BR AND resource_id=$RES AND consumed_at_utc IS NOT NULL" "1" "exactly one concurrent proof consumed"
+ assert "SELECT COUNT(*) FROM c06_owner_ceiling_confirmation WHERE tenant_id=$U AND branch_id=$BR AND resource_id=$RES AND consumed_at_utc IS NULL AND accepted_step IS NULL" "1" "losing ceiling proof stays unconsumed"
+ assert "SELECT COUNT(*) FROM c06_delegation_ceiling WHERE tenant_id=$U AND actor_membership_id=$MR AND branch_id=$BR AND resource_id=$RES AND revision=1 AND revoked_at_utc IS NULL" "1" "exactly one child from concurrent issuance"
+ assert "SELECT COUNT(*) FROM c06_owner_ceiling_event ev JOIN c06_owner_ceiling_confirmation p ON p.tenant_id=ev.tenant_id AND p.challenge_hmac=ev.challenge_hmac JOIN c06_delegation_ceiling child ON child.tenant_id=ev.tenant_id AND child.actor_membership_id=ev.recipient_membership_id AND child.branch_id=ev.branch_id AND child.resource_id=ev.resource_id AND child.action_id=ev.action_id JOIN c05_identity_mfa_factor f ON f.account_id=p.owner_account_id AND f.factor_id=p.factor_id WHERE ev.tenant_id=$U AND ev.branch_id=$BR AND ev.resource_id=$RES AND p.accepted_step=1001 AND f.last_accepted_step=p.accepted_step AND p.consumed_at_utc=ev.recorded_at_utc AND child.valid_from_utc=ev.recorded_at_utc AND child.valid_until_utc=p.ceiling_until_utc AND child.may_assign=1 AND child.may_revoke=0" "1" "winning ceiling event proof factor and child match exactly"
+ assert "SELECT COUNT(*) FROM c06_delegation_grant" "0" "concurrent ceiling issue grants no private access"
+ echo "PASS C06-11 CEILING STORAGE concurrent serializable issue one winner, one rejected, no partial proof"
+)
+
 if [[ "${C06_OWNER_CEILING_READER_TESTS:-0}" == 1 ]]; then
+ ceiling_race
  # Real live ambiguity on the still-active foreign original owner source.
  sql "INSERT INTO c05_identity_resource_grant VALUES($U,$OTHER_SOURCE,$C,$BR,$RES,1,'RESOURCE_READ',$C,$PAST,$END,NULL,1);"
  run_child_reader ambiguous
