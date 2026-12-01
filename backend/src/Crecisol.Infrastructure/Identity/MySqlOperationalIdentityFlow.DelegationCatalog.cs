@@ -84,8 +84,11 @@ public sealed partial class MySqlOperationalIdentityFlow
         if(!TryDelegationCursor(cursor,purpose,now,out var last))return new(false);
 
         // Bounded candidate metadata, not a general membership directory.
-        // Filter by the administrator's exact live ceilings and direct
-        // source grant or existing revocable issuance. No private reference,
+        // Prefilter by persisted independent root/child provenance before
+        // pagination so missing or stale commercial approval cannot expose
+        // candidate selectors or continuation. Full current authorization is
+        // still performed by the identical locked inspection for every item.
+        // Also filter by direct source or existing revocable issuance. No private reference,
         // profile, mailbox, credential or arbitrary role is selected.
         var rows=await u.All("""
             SELECT c.branch_id,c.resource_id,m.membership_id,role.role_id
@@ -105,6 +108,27 @@ public sealed partial class MySqlOperationalIdentityFlow
               AND c.action_id='identity.private.read' AND c.revoked_at_utc IS NULL
               AND c.valid_from_utc<=UTC_TIMESTAMP(6) AND c.valid_until_utc>UTC_TIMESTAMP(6)
               AND role.created_at_utc<=UTC_TIMESTAMP(6) AND b.active=1 AND x.resource_state=1
+              AND ((@owner=1 AND EXISTS(
+                    SELECT 1 FROM c06_owner_root_ceiling root
+                    WHERE root.tenant_id=c.tenant_id AND root.owner_membership_id=c.actor_membership_id
+                      AND root.owner_account_id=@a AND root.branch_id=c.branch_id AND root.resource_id=c.resource_id
+                      AND root.action_id=c.action_id AND root.revision=1 AND root.revoked_at_utc IS NULL
+                      AND root.ceiling_revision=c.revision AND root.entitlement_revision=@er
+                      AND root.account_revision=@ar AND root.membership_revision=@mr
+                      AND root.recorded_at_utc<=UTC_TIMESTAMP(6) AND root.valid_from_utc<=UTC_TIMESTAMP(6)
+                      AND root.valid_until_utc>UTC_TIMESTAMP(6)))
+                   OR (@owner=0 AND EXISTS(
+                    SELECT 1 FROM c06_owner_ceiling_event ev
+                    JOIN c06_owner_ceiling_confirmation p ON p.tenant_id=ev.tenant_id AND p.challenge_hmac=ev.challenge_hmac
+                      AND p.recipient_membership_id=ev.recipient_membership_id AND p.branch_id=ev.branch_id
+                      AND p.resource_id=ev.resource_id AND p.action_id=ev.action_id
+                    WHERE ev.tenant_id=c.tenant_id AND ev.recipient_membership_id=c.actor_membership_id
+                      AND ev.branch_id=c.branch_id AND ev.resource_id=c.resource_id AND ev.action_id=c.action_id
+                      AND ev.revision=c.revision AND ev.revision=1 AND p.command_code=1 AND p.expected_revision=0
+                      AND p.recipient_account_id=@a AND p.recipient_account_revision=@ar AND p.recipient_membership_revision=@mr
+                      AND p.entitlement_revision=@er AND p.consumed_at_utc=ev.recorded_at_utc
+                      AND p.accepted_step>0 AND ev.recorded_at_utc<=UTC_TIMESTAMP(6)
+                      AND p.ceiling_until_utc>UTC_TIMESTAMP(6))))
               AND (((h.grant_id IS NULL OR
                     (g.grant_id IS NOT NULL AND h.role_id=role.role_id AND h.terminal_at_utc=v.revoked_at_utc
                      AND h.revision=v.revision AND h.revision=g.revision+1 AND MOD(h.revision,2)=0
@@ -124,6 +148,8 @@ public sealed partial class MySqlOperationalIdentityFlow
             ORDER BY c.branch_id,c.resource_id,m.membership_id,role.role_id
             LIMIT 9 FOR SHARE
             """,("t",tenant),("m",Bytes(member,"membership_id")),("a",actor),("first",cursor=="start"?1:0),
+            ("owner",Text(member,"role_code") is "OWNER" or "tenant-owner"?1:0),("er",Number(ent,"revision")),
+            ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")),
             ("lb",last[..16]),("lr",last[16..32]),("lm",last[32..48]),("lrole",last[48..64]));
         var items=new List<C06DelegationCatalogItem>(DelegationPageSize);
         var originalSubject=u.Subject;
