@@ -91,6 +91,47 @@ finish_sql() {
  $(event_sql "$h" "$id" "$revision");"
 }
 
+# Separate restricted test principal for the real .NET metadata adapter.
+# Historical synthetic SQL steps above/below are not cryptographic MFA.
+run_child_reader() {
+ local phase="$1"
+ [[ "${C06_OWNER_CEILING_READER_TESTS:-0}" == 1 ]] || return 0
+ local password port
+ password="$(openssl rand -hex 24)"
+ sql "CREATE USER 'c06_child_reader_test'@'%' IDENTIFIED BY '$password';
+  GRANT SELECT(tenant_id,event_id,challenge_hmac,recipient_membership_id,branch_id,resource_id,action_id,revision,recorded_at_utc)
+   ON crecisol_c05.c06_owner_ceiling_event TO 'c06_child_reader_test'@'%';
+  GRANT SELECT(tenant_id,challenge_hmac,owner_account_id,owner_membership_id,session_id,session_revision,account_revision,membership_revision,
+   factor_id,factor_revision,host_revision,catalog_revision,authority_id,approval_ref,authority_revision,entitlement_revision,
+   recipient_account_id,recipient_membership_id,recipient_account_revision,recipient_membership_revision,branch_id,resource_id,action_id,
+   command_code,expected_revision,prior_issue_event_id,parent_revision,root_approval_ref,source_grant_id,source_revision,
+   resource_owner_account_id,may_assign,may_revoke,ceiling_until_utc,issued_at_utc,expires_at_utc,consumed_at_utc,accepted_step)
+   ON crecisol_c05.c06_owner_ceiling_confirmation TO 'c06_child_reader_test'@'%';
+  GRANT SELECT ON crecisol_c05.c06_owner_admin_authority TO 'c06_child_reader_test'@'%';
+  GRANT SELECT ON crecisol_c05.c06_owner_root_ceiling TO 'c06_child_reader_test'@'%';
+  GRANT SELECT ON crecisol_c05.c06_delegation_ceiling TO 'c06_child_reader_test'@'%';
+  GRANT SELECT ON crecisol_c05.c06_delegation_lab_entitlement TO 'c06_child_reader_test'@'%';
+  GRANT SELECT(tenant_id,membership_id,account_id,approval_revision,role_code,membership_state,granted_at_utc,expires_at_utc)
+   ON crecisol_c05.c05_identity_membership TO 'c06_child_reader_test'@'%';
+  GRANT SELECT(account_id,security_revision,account_state,mailbox_verified_at_utc)
+   ON crecisol_c05.c05_identity_account TO 'c06_child_reader_test'@'%';
+  GRANT SELECT(tenant_id,branch_id,account_id,resource_id,grant_id,grant_revision,permission_code,scope_kind,granted_at_utc,expires_at_utc,revoked_at_utc)
+   ON crecisol_c05.c05_identity_resource_grant TO 'c06_child_reader_test'@'%';
+  GRANT SELECT(tenant_id,lifecycle_state,catalog_revision,updated_at_utc)
+   ON crecisol_c05.c04_tenant_catalog TO 'c06_child_reader_test'@'%';
+  GRANT SELECT(tenant_id,branch_id,active)
+   ON crecisol_c05.c05_identity_branch TO 'c06_child_reader_test'@'%';
+  GRANT SELECT(tenant_id,branch_id,resource_id,resource_state,owner_account_id)
+   ON crecisol_c05.c05_identity_private_resource TO 'c06_child_reader_test'@'%';"
+ port="$(docker port "$NAME" 3306/tcp | sed -n 's/^127\.0\.0\.1://p')"
+ [[ "$port" =~ ^[0-9]+$ && "$port" != 3306 ]]
+ C06_SUBORDINATE_READER_PHASE="$phase" \
+ C06_SUBORDINATE_READER_DSN="Server=127.0.0.1;Port=$port;Database=crecisol_c05;User ID=c06_child_reader_test;Password=$password;SslMode=None;Pooling=False" \
+  dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
+ sql "DROP USER 'c06_child_reader_test'@'%'"
+}
+run_child_reader missing
+
 use_a
 reject "$(issue_proof "$HASH_BAD" 1 1)" "child cannot amplify root revoke flag" 1644
 reject "$(issue_proof "$HASH_BAD" 1 0 "$UNKNOWN_EVENT")" "invented root cannot prepare child" 1644
@@ -125,6 +166,7 @@ use_b
 sql "$(issue_proof "$HASH_B"); START TRANSACTION; $(finish_sql "$HASH_B" "$ISSUE_EVENT" 1 1000) COMMIT;"
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_event WHERE event_id=$ISSUE_EVENT" "2" "colliding event references isolated by tenant"
 assert "SELECT COUNT(*) FROM c06_delegation_ceiling WHERE actor_membership_id=$MR AND revision=1" "2" "colliding recipient memberships isolated by tenant"
+run_child_reader current
 
 use_a
 reject "$(revoke_proof "$HASH_BAD" "$UNKNOWN_EVENT")" "revocation requires exact issued child event" 1644
@@ -132,6 +174,7 @@ reject "$(revoke_proof "$HASH_BAD" "$ISSUE_EVENT" "$AUTH" "$APP")" "issue approv
 sql "UPDATE c06_owner_root_ceiling SET revision=2,revoked_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=$T AND root_approval_ref=$ROOTREF;
  UPDATE c05_identity_resource_grant SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=$T AND grant_id=$SOURCE;
  $(revoke_proof "$HASH_REVOKE" "$ISSUE_EVENT")"
+run_child_reader withdrawn
 sql "START TRANSACTION; $(finish_sql "$HASH_REVOKE" "$REVOKE_EVENT" 2 1001) ROLLBACK;"
 assert "SELECT COUNT(*) FROM c06_delegation_ceiling WHERE tenant_id=$T AND actor_membership_id=$MR AND revision=1 AND revoked_at_utc IS NULL" "1" "revocation rollback preserves original child"
 assert "SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=$A AND factor_id=$FA" "1000" "revocation rollback restores previous synthetic step"
@@ -143,6 +186,7 @@ reject "UPDATE c06_owner_ceiling_event SET revision=2 WHERE tenant_id=$T AND eve
 reject "DELETE FROM c06_owner_ceiling_event" "ceiling event cannot be deleted" 1644
 reject "DELETE FROM c06_owner_ceiling_confirmation" "ceiling proof cannot be deleted" 1644
 assert "SELECT COUNT(*) FROM c06_delegation_ceiling WHERE tenant_id=$U AND actor_membership_id=$MR AND revision=1 AND revoked_at_utc IS NULL" "1" "foreign child remains unchanged"
+run_child_reader terminal
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_event" "3" "exactly three isolated transition events"
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_confirmation WHERE consumed_at_utc IS NOT NULL" "3" "exactly three consumed synthetic proofs"
 assert "SELECT COUNT(*) FROM c06_delegation_ceiling" "4" "only exact child ceilings added"
@@ -166,4 +210,8 @@ if error="$(apply "$ceiling_down" 2>&1)"; then echo "FAIL C06-11 populated ceili
 [[ "$error" == *"ERROR 1644 "* ]]
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_event" "3" "populated reversal preserves ceiling events"
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_confirmation" "3" "populated reversal preserves ceiling proof"
+if [[ "${C06_OWNER_CEILING_READER_TESTS:-0}" == 1 ]]; then
+ sql "UPDATE c06_delegation_lab_entitlement SET revision=2 WHERE tenant_id=$U;"
+ run_child_reader stale
+fi
 echo "PASS C06-11 CEILING TRANSITION STORAGE SQL rejected=$rejected; synthetic proof only, no cryptographic MFA, no runtime privileges or private grant"
