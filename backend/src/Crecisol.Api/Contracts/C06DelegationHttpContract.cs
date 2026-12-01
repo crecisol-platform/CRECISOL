@@ -39,7 +39,7 @@ public static class C06DelegationHttpContract
         {
             if(result.Value is not C06DelegationCatalog catalog || catalog.Items is null ||
                catalog.Items.Count>8 ||
-               (catalog.NextCursor is { } cursor && (cursor.Length!=136 ||
+               (catalog.NextCursor is { } cursor && (catalog.Items.Count!=8 || cursor.Length!=136 ||
                    cursor.Any(ch=>!(char.IsAsciiLetterOrDigit(ch) || ch is '+' or '/' or '=')))))
                 return false;
             var rows=new List<object>(catalog.Items.Count);
