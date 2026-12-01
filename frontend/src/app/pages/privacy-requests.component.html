@@ -52,6 +52,32 @@
                       <div><dt>Finalidad y base legal</dt><dd>Evaluación pendiente</dd></div>
                       <div><dt>Conservación, bloqueo y disposición</dt><dd>Evaluación pendiente</dd></div>
                     </dl></details>
+                    <button class="privacy-secondary privacy-notice-toggle" type="button"
+                      [disabled]="busy()" (click)="toggleNotice(item.requestId)"
+                      [attr.aria-expanded]="noticeRequestId()===item.requestId"
+                      [attr.aria-controls]="noticeRequestId()===item.requestId?'privacy-notice-'+item.requestId:null">
+                      {{ noticeRequestId()===item.requestId?'Cerrar aviso':'Consultar aviso' }}
+                    </button>
+                    @if(noticeRequestId()===item.requestId) {
+                      <div class="privacy-notice-detail" [id]="'privacy-notice-'+item.requestId" role="status" aria-live="polite">
+                        @switch(noticeStatus()) {
+                          @case('loading') {<p>Consultando aviso protegido…</p>}
+                          @case('unavailable') {<p>No hay un aviso disponible para consultar en este momento. Esto no confirma el resultado de tu solicitud.</p>}
+                          @case('ready') {
+                            @if(notice(); as ownNotice) {
+                              <p class="privacy-kicker">AVISO REGISTRADO</p>
+                              <strong class="privacy-notice-title">{{ noticeLabel(ownNotice.status) }}</strong>
+                              <p>Registrado el <time [attr.datetime]="ownNotice.recordedAtUtc">{{ date(ownNotice.recordedAtUtc) }}</time>.</p>
+                              <p>Este aviso no implica que se hayan modificado, entregado o eliminado datos. La disposición de tu solicitud sigue pendiente.</p>
+                              <details><summary>Ver referencia del aviso</summary><dl>
+                                <div><dt>Publicación</dt><dd class="privacy-id">{{ ownNotice.publicationId }}</dd></div>
+                                <div><dt>Revisión</dt><dd class="privacy-id">{{ ownNotice.revision }}</dd></div>
+                              </dl></details>
+                            }
+                          }
+                        }
+                      </div>
+                    }
                   </div>
                 </li>
               }
