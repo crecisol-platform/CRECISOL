@@ -195,8 +195,14 @@ test('C06 empty page with continuation remains navigable; canceled MFA cleared',
   await page.setViewportSize({width:390,height:844});const {writes}=await setup(page,{paged:true});
   await openQueue(page);const s=section(page);
   await expect(s.getByText('No hay evaluaciones elegibles en esta página')).toBeVisible();
+  await expect(s.getByText('Página 1 · 0 evaluaciones disponibles',{exact:true})).toBeVisible();
   await capture(page,info,'review-empty-page-390');
-  await s.getByRole('button',{name:'Siguiente página'}).click();
+  const next=s.getByRole('button',{name:'Siguiente página'});
+  await next.focus();await page.keyboard.press('Enter');
+  await expect(s.getByRole('heading',{name:'Solicitudes asignadas'})).toBeFocused();
+  await expect(s.getByText('Página 2 · 1 evaluación disponible',{exact:true})).toBeVisible();
+  await expect(s.getByRole('button',{name:'Volver al inicio'})).toBeVisible();
+  await capture(page,info,'review-page2-390');
   await select(page);await prepare(page);
   await dialog(page).getByLabel('Código de seis dígitos').fill('654321');
   await dialog(page).getByRole('button',{name:'Cerrar ventana'}).click();
@@ -402,6 +408,37 @@ for(const mode of ['denied','empty','malformed'] as const)test('C06 notice resol
   await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   await expect(noticeSection(page)).toHaveCount(0);
   await expect(page.locator('cs-privacy-notice-resolver')).toBeHidden();
+});
+// Local page labels never express authority or a total of tenant records.
+for(const viewport of sizes)test('C06 notice pagination keyboard focus and compact cards '+viewport.width,async({page},info)=>{
+  await page.setViewportSize(viewport);const {writes,reads}=await setupNoticeResolver(page,'paged');
+  await openNoticeQueue(page);const s=noticeSection(page);
+  const heading=s.getByRole('heading',{name:'Avisos disponibles'});
+  await expect(s.getByText('Página 1 · 3 avisos disponibles',{exact:true})).toBeVisible();
+  await expect(s.getByRole('listitem')).toHaveCount(3);
+  const geometry=await s.getByRole('listitem').evaluateAll(cards=>cards.every(card=>{
+    const action=card.querySelector('button');if(!action)return false;
+    const b=card.getBoundingClientRect(),a=action.getBoundingClientRect();
+    return a.height>=43&&a.left>=b.left&&a.right<=b.right+1&&a.top>=b.top&&a.bottom<=b.bottom+1;
+  }));
+  expect(geometry).toBe(true);
+  await capture(page,info,'resolver-page1-three-cards-'+viewport.width);
+  const next=s.getByRole('button',{name:'Siguiente página'});
+  await next.focus();await page.keyboard.press('Enter');
+  await expect(heading).toBeFocused();
+  await expect(s.getByText('Página 2 · 1 aviso disponible',{exact:true})).toBeVisible();
+  await expect(s.getByRole('listitem')).toHaveCount(1);
+  await expect(next).toHaveCount(0);
+  expect(reads.some(x=>x.cursor===nextCursor)).toBe(true);
+  await capture(page,info,'resolver-page2-keyboard-'+viewport.width);
+  const restart=s.getByRole('button',{name:'Volver al inicio'});
+  await restart.focus();await page.keyboard.press('Enter');
+  await expect(heading).toBeFocused();
+  await expect(s.getByText('Página 1 · 3 avisos disponibles',{exact:true})).toBeVisible();
+  await expect(s.getByRole('listitem')).toHaveCount(3);
+  await expect(s.getByRole('button',{name:'Actualizar bandeja'})).toBeVisible();
+  expect(reads.filter(x=>x.cursor==='start').length).toBeGreaterThanOrEqual(3);
+  expect(writes).toHaveLength(0);
 });
 test('C06 notice resolver actual server cursor only and canceled proof cleared',async({page})=>{
   const {writes,reads,ids}=await setupNoticeResolver(page,'paged');

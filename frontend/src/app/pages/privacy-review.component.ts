@@ -32,6 +32,15 @@ export class PrivacyReviewComponent implements OnDestroy{
   readonly status=signal<'idle'|'loading'|'ready'|'error'>('idle');
   readonly items=signal<readonly PrivacyCandidate[]>([]);
   readonly cursor=signal<string|null>(null);
+  readonly pageNumber=signal(1);
+  // A local page label, never a total or a claim of authority.
+  readonly pageSummary=computed(()=>{
+    if(this.status()!=='ready')return '';
+    const count=this.items().length;
+    const noun=this.noticeMode()?(count===1?'aviso disponible':'avisos disponibles'):
+      (count===1?'evaluación disponible':'evaluaciones disponibles');
+    return `Página ${this.pageNumber()} · ${count} ${noun}`;
+  });
   readonly selected=signal<PrivacyCandidate|null>(null);
   readonly challenge=signal<DelegationChallenge|null>(null);
   readonly receipt=signal<PrivacyWriteReceipt|null>(null);
@@ -84,7 +93,7 @@ export class PrivacyReviewComponent implements OnDestroy{
     ++this.generation;
     this.refreshOnClose=false;
     this.available.set(false);this.opened.set(false);this.status.set('idle');
-    this.items.set([]);this.cursor.set(null);this.receipt.set(null);this.busy.set(false);
+    this.items.set([]);this.cursor.set(null);this.pageNumber.set(1);this.receipt.set(null);this.busy.set(false);
     this.clearReview();
   }
   private clearProof():void{
@@ -107,20 +116,24 @@ export class PrivacyReviewComponent implements OnDestroy{
     if(this.busy()||!this.available()||!this.current(this.generation))return;
     if(this.opened()){
       ++this.generation;this.opened.set(false);this.status.set('idle');
-      this.items.set([]);this.cursor.set(null);this.receipt.set(null);this.clearReview();
+      this.items.set([]);this.cursor.set(null);this.pageNumber.set(1);this.receipt.set(null);this.clearReview();
       return;
     }
     this.opened.set(true);await this.load();
   }
-  async load(cursor='start'):Promise<void>{
-    if(!this.opened()||this.busy()||!this.current(this.generation))return;
+  async load(cursor='start',moveFocus=false):Promise<void>{
+    if(!this.opened()||this.busy()||this.status()==='loading'||!this.current(this.generation)||
+       (cursor!=='start'&&cursor!==this.cursor()))return;
+    const targetPage=cursor==='start'?1:this.pageNumber()+1;
+    // Transfer focus before clearing the page, not after a delayed response.
+    if(moveFocus)this.heading()?.nativeElement.focus({preventScroll:false});
     const g=++this.generation;
-    this.items.set([]);this.cursor.set(null);this.status.set('loading');
+    this.clearReview();this.items.set([]);this.cursor.set(null);this.status.set('loading');
     try{
       const page=this.noticeMode()?await this.identity.privacyNoticeCatalog(cursor):await this.identity.privacyReviewCatalog(cursor);
       if(!this.current(g))return;
-      this.items.set(page.items);this.cursor.set(page.nextCursor);this.status.set('ready');
-    }catch{if(this.current(g)){this.receipt.set(null);this.status.set('error');}}
+      this.items.set(page.items);this.cursor.set(page.nextCursor);this.pageNumber.set(targetPage);this.status.set('ready');
+    }catch{if(this.current(g)){this.pageNumber.set(1);this.receipt.set(null);this.status.set('error');}}
   }
   date(value:string):string{return identityDateLabel(value,this.identity.profile()?.timeZone);}
   explanation(outcome:ReviewOutcome):string{
@@ -161,7 +174,7 @@ export class PrivacyReviewComponent implements OnDestroy{
     },{injector:this.injector});
   }
   private fail(message:string):void{
-    this.clearProof();this.selected.set(null);this.items.set([]);this.cursor.set(null);
+    this.clearProof();this.selected.set(null);this.items.set([]);this.cursor.set(null);this.pageNumber.set(1);
     this.receipt.set(null);this.status.set('error');this.error.set(message);
   }
   async prepare(event:Event):Promise<void>{
