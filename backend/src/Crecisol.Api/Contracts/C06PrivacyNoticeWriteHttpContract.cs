@@ -28,14 +28,20 @@ public static class C06PrivacyNoticeWriteHttpContract
         long.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out revision)&&
         revision>=minimum&&revision<=maximum&&value==revision.ToString(CultureInfo.InvariantCulture);
 
-    public static bool TryApply(string operation,IReadOnlyDictionary<string,string> intent,
-        OperationalIdentityResult result,out OperationalIdentityResult safe)
+    // The same strict parser is used before the backend call and again
+    // when projecting a receipt. Infrastructure independently revalidates.
+    public static bool IsValidIntent(string operation,IReadOnlyDictionary<string,string> intent)=>
+        TryValidateIntent(operation,intent,out _,out _);
+
+    private static bool TryValidateIntent(string operation,IReadOnlyDictionary<string,string> intent,
+        out Guid request,out long expected)
     {
-        safe=new(false);
+        request=Guid.Empty;
+        expected=0;
         if(!Fields.TryGetValue(operation,out var names)||intent.Count!=names.Length||
            names.Any(name=>!intent.ContainsKey(name))||
-           !Guid.TryParseExact(intent["requestId"],"D",out var request)||request==Guid.Empty||
-           !Revision(intent["expectedRevision"],0,long.MaxValue-1,out var expected)||
+           !Guid.TryParseExact(intent["requestId"],"D",out request)||request==Guid.Empty||
+           !Revision(intent["expectedRevision"],0,long.MaxValue-1,out expected)||
            !Revision(intent["planRevision"],1,long.MaxValue,out _)||
            !Revision(intent["recipientRevision"],1,long.MaxValue,out _)||
            !Revision(intent["authorityRevision"],1,long.MaxValue,out _)||
@@ -43,6 +49,14 @@ public static class C06PrivacyNoticeWriteHttpContract
         if(operation=="privacy/notice/confirm"&&
            (intent["challenge"] is not {Length:64} challenge||!challenge.All(Uri.IsHexDigit)||
             intent["code"] is not {Length:6} code||!code.All(char.IsAsciiDigit)))return false;
+        return true;
+    }
+
+    public static bool TryApply(string operation,IReadOnlyDictionary<string,string> intent,
+        OperationalIdentityResult result,out OperationalIdentityResult safe)
+    {
+        safe=new(false);
+        if(!TryValidateIntent(operation,intent,out var request,out var expected))return false;
         if(!result.Allowed)return true;
         var now=DateTimeOffset.UtcNow;
         if(result.SessionIdleMinutes is not (>=5 and <=120)||result.SessionExpiresAtUtc is not {} until||

@@ -310,9 +310,14 @@ public static class OperationalIdentityModule
                     // an HTML minlength control that an API caller can bypass.
                     if (operation == "memberships/decide" && name == "reason" &&
                         (value.Trim().Length < 8 || value.Length > 240)) return Results.BadRequest();
+                    // Publication revisions use the independent canonical Int64
+                    // parser below; preserve the historic limits for other routes.
+                    if (noticeWrite && name == "expectedRevision") continue;
                     if (name is "minutes" or "expectedRevision" &&
                         (value.Length > (review && name == "expectedRevision" ? 19 : 10) || !value.All(char.IsAsciiDigit))) return Results.BadRequest();
                 }
+                if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.IsValidIntent(operation, fields))
+                    return Results.BadRequest();
             }
             finally { CryptographicOperations.ZeroMemory(bytes); }
             var peer = context.Connection.RemoteIpAddress?.MapToIPv6().ToString();

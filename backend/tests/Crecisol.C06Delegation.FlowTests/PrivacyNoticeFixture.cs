@@ -268,6 +268,26 @@ internal static class PrivacyNoticeFixture
             await WriteDeny(prepare,Change(fields,"effect","erase"),HttpStatusCode.BadRequest,"notice publication denies category effect selector");
             await WriteDeny(prepare,fields,HttpStatusCode.BadRequest,"notice publication denies duplicate requestId",
                 raw:JsonSerializer.Serialize(fields).TrimEnd('}')+",\"requestId\":\""+requestId.ToString("D")+"\"}");
+            // Syntactically valid Int64 revisions reach authorization/CAS;
+            // malformed revisions never reach the transactional writer.
+            var validationCounter=await Counter();
+            var validationProofs=Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation"));
+            await WriteDeny(prepare,Change(fields,"expectedRevision","10000000000"),HttpStatusCode.Unauthorized,
+                "publication HTTP accepts canonical eleven-digit stale revision");
+            await WriteDeny(prepare,Change(fields,"expectedRevision","9223372036854775806"),HttpStatusCode.Unauthorized,
+                "publication HTTP accepts maximum incrementable stale revision");
+            foreach(var invalid in new[]{"00","-1","+1","9223372036854775807","9223372036854775808"})
+                await WriteDeny(prepare,Change(fields,"expectedRevision",invalid),HttpStatusCode.BadRequest,
+                    "publication HTTP rejects noncanonical or overflowing revision");
+            await WriteDeny(prepare,Change(fields,"requestId",Guid.Empty.ToString("D")),HttpStatusCode.BadRequest,
+                "publication HTTP rejects empty request reference");
+            await WriteDeny(prepare,Change(fields,"planRevision","0"),HttpStatusCode.BadRequest,
+                "publication HTTP rejects zero source revision");
+            await WriteDeny(prepare,Change(fields,"attestationRevision","1"),HttpStatusCode.BadRequest,
+                "publication HTTP rejects non-attestation revision");
+            Check(await Notices()==0&&await Consumed()==0&&await SuccessAudit()==0&&Equals(validationCounter,await Counter())&&
+                validationProofs==Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation")),
+                "publication invalid and stale intents preserve proof ledger factor and notice");
             var shapeNow=DateTimeOffset.UtcNow;
             var shapeProof=new C06PrivacyPreparation(new string('A',64),shapeNow.AddMinutes(1));
             var envelope=new OperationalIdentityResult(true,shapeProof){SessionIdleMinutes=30,SessionExpiresAtUtc=shapeNow.AddMinutes(2)};
