@@ -2039,14 +2039,26 @@ def main():
         need(invariant in admin_http,"closed ceiling catalogue projection missing "+invariant)
     for invariant in ("owner ceiling catalog disabled by default","owner ceiling catalog requires writer opt-in",
                       "owner ceiling ninth authorized choice proves continuation",
-                      "owner ceiling pagination returns ten unique ADMIN choices with narrower root flags",
+                      "owner ceiling pagination returns eighty-two unique ADMIN choices with narrower root flags",
+                      "every eligible synthetic ADMIN represented exactly once",
+                      "exact eight-plus-two final pagination","no repeated continuation",
+                      "owner root remains current during ambiguity scan",
+                      "exhausted scan is neutral and consumes no proof or MFA",
+                      "catalogue recovers only after independently resolving ambiguous source",
+                      "MEASURE C06-11 OWNER CEILING CATALOG synthetic_admins=82",
                       "owner ceiling discovery creates no proof event authority or MFA effect",
                       "ceiling catalog projection rejects malformed scope flags lifecycle and continuation",
                       "withdrawn root and grant leave only exact terminal owner revocation choice",
                       "old owner cursor cannot expose issuance after root withdrawal",
                       "terminal child is absent and catalog cannot revive withdrawn root or authority"):
         need(invariant in live_ceiling,"owner ceiling actual catalog oracle missing "+invariant)
+    need("if(rows.Count<9)return new(true,new C06OwnerCeilingCatalog(items,null));" in ceiling_catalog and
+         ceiling_catalog.rstrip().endswith("return new(false);\n    }") and
+         "if(rows.Count<9)break;" not in ceiling_catalog,
+         "owner ceiling bounded scan must prove completion or deny, never silently truncate")
     need("owner discovery never appends hidden confirmation" in live_sql and
+         "owner ambiguity witness withdrawn without changing original source" in live_sql and
+         "eighty-two synthetic eligible ADMIN rows retained" in live_sql and
          "owner discovery never mints independent authority" in live_sql,
          "durable owner ceiling catalog no-mutation oracle")
     need("this.catalogHeading()?.nativeElement.focus()" in owner_editor and
