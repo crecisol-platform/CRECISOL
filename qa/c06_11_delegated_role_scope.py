@@ -2089,6 +2089,10 @@ def main():
         need(invariant in owner_spec,"ceiling UI coverage missing "+invariant)
     for path in ("frontend/src/app/pages/owner-ceiling-editor.component.ts","frontend/src/app/pages/owner-ceiling-editor.component.html"):
         need(path in workflow,"owner ceiling editor changes must trigger CI")
+    need('name="assign" [disabled]' in ceiling_template and 'name="revoke" [disabled]' in ceiling_template and
+         '[checked]' not in ceiling_template and "Ninguna se activa por defecto." in ceiling_template and
+         "C06 owner ceiling does not preselect power and disables unapproved faculty" in owner_spec,
+         "owner ceiling editor requires deliberate least-privilege selection")
     print("PASS C06-11 DELEGATION 138 isolated paths; bounded owner role and ceiling discovery and secure editor; no normative activation")
 
 if __name__=="__main__":
