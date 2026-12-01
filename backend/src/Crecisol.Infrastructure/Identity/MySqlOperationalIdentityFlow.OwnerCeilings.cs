@@ -7,9 +7,9 @@ using Crecisol.Domain.Tenancy;
 
 namespace Crecisol.Infrastructure.Identity;
 
-// Internal writer: explicit laboratory dispatch only, default denied.
-// No HTTP registration or normative permission. Test-only SQL principals;
-// production runtime receives no privileges.
+// Laboratory writer: independent HTTP opt-in is separate from this gate.
+// No normative permission. Test-only SQL principals; production runtime
+// receives no privileges.
 public sealed partial class MySqlOperationalIdentityFlow
 {
     private sealed record OwnerCeilingSelection(C06OwnerAdminBinding Binding,C06CeilingAdminCommand Command,
@@ -18,14 +18,6 @@ public sealed partial class MySqlOperationalIdentityFlow
         Guid Source,long SourceRevision,Guid PriorIssue,string? Challenge,string? Code)
     {
         public override string ToString()=>"OwnerCeilingSelection[redacted]";
-    }
-    private sealed record OwnerCeilingPreparation(string Challenge,DateTimeOffset ExpiresAtUtc)
-    {
-        public override string ToString()=>"OwnerCeilingPreparation[redacted]";
-    }
-    private sealed record OwnerCeilingReceipt(Guid EventId,string Revision,string Status)
-    {
-        public override string ToString()=>"OwnerCeilingReceipt[redacted]";
     }
     private static OwnerCeilingSelection? ParseOwnerCeiling(OperationalIdentityRequest r,TenantId tenant)
     {
@@ -279,7 +271,7 @@ public sealed partial class MySqlOperationalIdentityFlow
                         ("assign",i.MayAssign),("revoke",i.MayRevoke),("ceilingUntil",i.UntilUtc is { } expiry?(object)expiry.UtcDateTime:DBNull.Value),
                         ("binding",binding),("now",now.UtcDateTime),("until",until.UtcDateTime))!=1)
                         throw new InvalidOperationException("Owner ceiling preparation not appended.");
-                    return new(true,new OwnerCeilingPreparation(challenge,until));
+                    return new(true,new C06OwnerAdminPreparation(challenge,until));
                 }
                 finally{CryptographicOperations.ZeroMemory(h);}
             }
@@ -332,7 +324,7 @@ public sealed partial class MySqlOperationalIdentityFlow
                 u.Subject=targetAccount;
                 // The existing ExecuteCoreAsync appends audit and commits once
                 // in the same identity transaction.
-                return new(true,new OwnerCeilingReceipt(eventId,decision.NextRevision.ToString(CultureInfo.InvariantCulture),
+                return new(true,new C06OwnerCeilingReceipt(eventId,decision.NextRevision.ToString(CultureInfo.InvariantCulture),
                     issuing?"issued":"revoked"));
             }
             finally{CryptographicOperations.ZeroMemory(hash);}
