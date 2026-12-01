@@ -215,6 +215,7 @@ internal static class OwnerCeilingFlowFixture
                 ["command"]="assign",["roleRevision"]="1",["membershipRevision"]="1",["ceilingRevision"]="1",
                 ["grantRevision"]="0",["expiresAtUtc"]=Expiry(5),["reason"]="Synthetic bounded subordinate grant"
             };
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_DELEGATION_LAB_ENABLED","true");
             await Deny(prepare,issue,"writer disabled by default");
@@ -229,10 +230,67 @@ internal static class OwnerCeilingFlowFixture
             await Deny(prepare,Change(issue,"sourceGrantId",Guid.NewGuid().ToString("D")),"substituted source denied");
             await Deny("delegation/inspect",inspect,"administrator own grant without child approval cannot delegate",who:3);
             await Deny("delegation/read",read,"recipient has no delegated access",who:2);
-            await using var wire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
-            using(var response=await wire.Send(prepare,issue,tokens[0],host:"owner-a.example.test"))
+            await using(var disabledWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+            {
+                using var response=await disabledWire.Send(prepare,issue,tokens[0],host:"owner-a.example.test");
                 Check(response.StatusCode==HttpStatusCode.NotFound,"owner writer not registered in HTTP");
-            var challenge=await Prepare(issue);
+            }
+            // Explicit transport opt-in is independent of writer authority.
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED","true");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED",null);
+            await using(var writerDisabled=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+            {
+                using var response=await writerDisabled.Send(prepare,issue,tokens[0],host:"owner-a.example.test");
+                Check(response.StatusCode==HttpStatusCode.NotFound,"HTTP opt-in alone cannot enable owner writer");
+            }
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED","true");
+            await using var ownerWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
+            async Task<OperationalIdentityResult> OwnerHttp(string operation,Dictionary<string,string> fields,int who=0,bool browser=true)
+            {
+                using var response=await ownerWire.Send(operation,fields,tokens[who],host:"owner-a.example.test",browser:browser);
+                Check(response.Headers.CacheControl is {NoStore:true,Private:true},"owner HTTP receipt never cacheable");
+                if(response.StatusCode==HttpStatusCode.Unauthorized)
+                {
+                    Check((await response.Content.ReadAsByteArrayAsync()).Length==0,"owner HTTP denial is neutral");
+                    return new(false);
+                }
+                Check(response.StatusCode==HttpStatusCode.OK,"actual owner HTTP "+operation);
+                if(browser)Check(response.Headers.Contains("X-Crecisol-Session-Expires-At"),"owner HTTP preserves authenticated browser session");
+                using var json=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
+                return new(true,json.RootElement.Clone());
+            }
+            async Task OwnerReject(Dictionary<string,string> fields,HttpStatusCode status,int who=0,
+                string host="owner-a.example.test",bool csrf=true,string? origin=null,string? raw=null,string? extraHeader=null,string operation=prepare)
+            {
+                using var response=await ownerWire.Send(operation,fields,tokens[who],host:host,browser:true,csrf:csrf,
+                    origin:origin,raw:raw,extraHeader:extraHeader);
+                Check(response.StatusCode==status&&(await response.Content.ReadAsByteArrayAsync()).Length==0&&
+                    response.Headers.CacheControl is {NoStore:true,Private:true},"closed owner HTTP rejection "+status);
+            }
+            // Registration is not enough: the per-operation gate is checked on
+            // every request, including after a live writer/transport shutdown.
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",null);
+            await OwnerReject(issue,HttpStatusCode.NotFound);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED","true");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED",null);
+            await OwnerReject(issue,HttpStatusCode.NotFound);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED","true");
+            await OwnerReject(issue,HttpStatusCode.BadRequest,csrf:false);
+            await OwnerReject(issue,HttpStatusCode.BadRequest,origin:"https://untrusted.example.test");
+            await OwnerReject(issue,HttpStatusCode.BadRequest,extraHeader:"X-Tenant-Id");
+            await OwnerReject(Change(issue,"tenantId",Id("22").ToString("D")),HttpStatusCode.BadRequest);
+            await OwnerReject(issue,HttpStatusCode.BadRequest,raw:"{\"command\":\"create\",\"command\":\"retire\"}");
+            await OwnerReject(issue,HttpStatusCode.Unauthorized,who:2);
+            await OwnerReject(issue,HttpStatusCode.Unauthorized,host:"owner-b.example.test");
+            var httpProof=await OwnerHttp(prepare,issue);
+            Check(httpProof.Allowed&&httpProof.Value is JsonElement,"owner browser prepare yields typed projected receipt");
+            var proofJson=(JsonElement)httpProof.Value!;
+            Check(proofJson.EnumerateObject().Select(x=>x.Name).ToHashSet(StringComparer.Ordinal)
+                .SetEquals(new[]{"challenge","expiresAtUtc"})&&proofJson.GetProperty("expiresAtUtc").GetDateTimeOffset()>DateTimeOffset.UtcNow,
+                "owner HTTP preparation exposes only exact challenge and expiry");
+            var challenge=proofJson.GetProperty("challenge").GetString()!;
+            Check(challenge.Length==64&&challenge.All(Uri.IsHexDigit),"owner HTTP challenge opaque");
+            await OwnerReject(Confirm(issue,challenge,new string('A',32)),HttpStatusCode.BadRequest,operation:confirm);
             var competingChallenge=await Prepare(issue,1);
             Check(challenge!=competingChallenge&&await Count("SELECT COUNT(*) FROM c06_owner_ceiling_confirmation WHERE consumed_at_utc IS NULL")==2,
                 "two independent owner sessions hold distinct pending issue proofs");
@@ -258,7 +316,7 @@ internal static class OwnerCeilingFlowFixture
             {
                 try
                 {
-                    var result=await Call(confirm,Confirm(issue,proof,first.Value),who);
+                    var result=await OwnerHttp(confirm,Confirm(issue,proof,first.Value),who,browser:false);
                     if(!result.Allowed)
                     {
                         Check(result.Value is null,"concurrent loser receives no ceiling receipt");
@@ -277,6 +335,7 @@ internal static class OwnerCeilingFlowFixture
             var winner=outcomes[0].HasValue?0:1;
             await Deny(confirm,Confirm(issue,winner==0?challenge:competingChallenge,first.Value),"one-use ceiling proof cannot replay",who:winner);
             await Deny(confirm,Confirm(issue,winner==0?competingChallenge:challenge,first.Value),"losing issue proof cannot mint another ceiling",who:1-winner);
+            var wire=ownerWire;
             async Task<JsonElement> HttpOk(string op,Dictionary<string,string> fields,int who)
             {
                 using var response=await wire.Send(op,fields,tokens[who],host:"owner-a.example.test");
@@ -371,7 +430,7 @@ internal static class OwnerCeilingFlowFixture
             var retirement=await Prepare(revoke);
             await Deny(confirm,Confirm(revoke,retirement,first.Value),"old successful step cannot revoke");
             var next=await FreshCode(seed,first.Step);
-            var retirementId=Receipt(await Call(confirm,Confirm(revoke,retirement,next.Value)),"2","revoked");
+            var retirementId=Receipt(await OwnerHttp(confirm,Confirm(revoke,retirement,next.Value)),"2","revoked");
             await Verify(retirementId,2,next.Step,2);
             await Deny(prepare,revoke,"terminal revocation cannot repeat");
             await Deny(prepare,issue,"terminal child cannot be revived");
@@ -381,6 +440,7 @@ internal static class OwnerCeilingFlowFixture
         }
         finally
         {
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_DELEGATION_LAB_ENABLED",null);
             foreach(var bytes in new[]{seed,employeeSeed,adminSeed,tokenKey,encryption,login,mailbox})
