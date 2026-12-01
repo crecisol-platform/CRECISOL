@@ -60,6 +60,25 @@ for n in $(seq 201 281); do
     INSERT INTO c05_identity_membership(tenant_id,membership_id,account_id,membership_state,role_code,granted_at_utc,expires_at_utc,created_at_utc)
     VALUES($T,UNHEX('$mid'),UNHEX('$aid'),1,'ADMIN',$PAST,UTC_TIMESTAMP(6)+INTERVAL 1 DAY,$PAST);"
 done
+# Measure the exact candidate query from the production source in this
+# disposable MySQL instance. EXPLAIN ANALYZE executes only the SELECT; no
+# added privileges for the HTTP runtime, no product identifiers in logs.
+owner_candidate_sql="$(python3 - "$ROOT/backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerCeilings.cs" <<'PY'
+import pathlib, re, sys
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+match = re.findall(r'Task<List<Dictionary<string,object>>> Candidates\(byte\[\] after,bool first\)=>u\.All\("""\s*(SELECT DISTINCT .*?)\s*""",', source, re.S)
+assert len(match) == 1, "exact owner candidate SQL extraction failed"
+query = match[0].strip()
+assert query.startswith("SELECT DISTINCT au.branch_id,au.resource_id,m.membership_id")
+assert query.endswith("LIMIT 9") and ";" not in query
+assert set(re.findall(r"@([a-zA-Z]+)", query)) == {"t","a","m","ar","mr","er","now","first","lb","lr","lm"}
+print(query)
+PY
+)"
+owner_candidate_plan="$(sql "SET @t=$T,@a=$A,@m=$MA,@ar=1,@mr=1,@er=1,@now=UTC_TIMESTAMP(6),@first=1,@lb=UNHEX(REPEAT('00',16)),@lr=UNHEX(REPEAT('00',16)),@lm=UNHEX(REPEAT('00',16));
+ EXPLAIN ANALYZE $owner_candidate_sql")"
+[[ "$owner_candidate_plan" == *"actual time="* && "$owner_candidate_plan" == *"rows="* && "$owner_candidate_plan" == *"loops="* ]]
+printf 'MEASURE C06-11 OWNER CEILING EXACT CANDIDATE PLAN synthetic_admins=82\n%s\n' "$owner_candidate_plan"
 ceiling_flow_password="$(openssl rand -hex 24)"
 ceiling_fixture_password="$(openssl rand -hex 24)"
 ceiling_rollback_password="$(openssl rand -hex 24)"
