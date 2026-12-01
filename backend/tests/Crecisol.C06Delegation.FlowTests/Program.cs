@@ -10,6 +10,11 @@ using Crecisol.CredentialSecurity;
 using Crecisol.Infrastructure.Identity;
 using MySqlConnector;
 
+if(Environment.GetEnvironmentVariable("C06_OWNER_CEILING_FLOW_TESTS")=="1")
+{
+    await OwnerCeilingFlowFixture.Run();
+    return;
+}
 if(Environment.GetEnvironmentVariable("C06_OWNER_ROLE_FLOW_TESTS")=="1")
 {
     await OwnerRoleFlowFixture.Run();
