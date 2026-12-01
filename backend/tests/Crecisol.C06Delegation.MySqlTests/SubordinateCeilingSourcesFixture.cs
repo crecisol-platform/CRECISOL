@@ -9,7 +9,7 @@ internal static class SubordinateCeilingSourcesFixture
     internal static async Task Run()
     {
         var phase=Environment.GetEnvironmentVariable("C06_SUBORDINATE_READER_PHASE");
-        if(phase is not ("missing" or "current" or "withdrawn" or "terminal" or "stale"))
+        if(phase is not ("missing" or "current" or "withdrawn" or "terminal" or "ambiguous" or "stale"))
             throw new InvalidOperationException("Unknown subordinate reader phase.");
         var config=new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("C06_SUBORDINATE_READER_DSN")
             ??throw new InvalidOperationException("Disposable subordinate reader DSN required."));
@@ -102,9 +102,26 @@ internal static class SubordinateCeilingSourcesFixture
             Check(a is null&&await Read(scope,adminA,revision:2) is null,"terminal child cannot authorize");
             Check(b is not null,"foreign child survives terminal revocation");
         }
+        else if(phase=="ambiguous")
+        {
+            Check(a is null&&b is null,"real matching source ambiguity invalidates active foreign child");
+        }
         else
         {
             Check(a is null&&b is null,"entitlement revision drift invalidates still-active foreign child");
+            var rawScope=scope with {Branch=TenantBranchId.From(Id("72")),Resource=TenantResourceId.From(Id("74"))};
+            await using var raw=new MySqlCommand("""
+                SELECT COUNT(*) FROM c06_delegation_ceiling
+                WHERE tenant_id=@t AND actor_membership_id=@m AND branch_id=@b AND resource_id=@r
+                  AND revision=1 AND revoked_at_utc IS NULL AND may_assign=1
+                  AND valid_from_utc<=UTC_TIMESTAMP(6) AND valid_until_utc>UTC_TIMESTAMP(6)
+                """,db,tx);
+            raw.Parameters.AddWithValue("@t",t.Value.ToByteArray(true));
+            raw.Parameters.AddWithValue("@m",member.ToByteArray(true));
+            raw.Parameters.AddWithValue("@b",rawScope.Branch.Value.ToByteArray(true));
+            raw.Parameters.AddWithValue("@r",rawScope.Resource.Value.ToByteArray(true));
+            Check(Convert.ToInt64(await raw.ExecuteScalarAsync(ct))==1,"raw administrator ceiling exists without issuance");
+            Check(await Read(rawScope,adminA) is null,"raw administrator ceiling cannot bypass provenance");
         }
         await tx.RollbackAsync(ct);
         try
