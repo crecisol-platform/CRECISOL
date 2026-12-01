@@ -92,7 +92,7 @@ internal static class OwnerRoleFlowFixture
         }
         var authority=Id("91");var approval=Id("96");var staleAuthority=Id("92");var staleApproval=Id("97");
         var role=Id("66");var staleRole=Id("67");
-        const string prepare="owner/roles/prepare",confirm="owner/roles/confirm";
+        const string prepare="owner/roles/prepare",confirm="owner/roles/confirm",catalog="owner/roles/catalog";
         var jsonOptions=new JsonSerializerOptions(JsonSerializerDefaults.Web);
         Dictionary<string,string> Intent(Guid id,string code,string command,string revision,Guid? au=null,Guid? ap=null)=>new(StringComparer.Ordinal)
         {
@@ -231,6 +231,8 @@ internal static class OwnerRoleFlowFixture
             {
                 using var response=await wire.Send(prepare,create,tokens[0],host:"owner-a.example.test");
                 Check(response.StatusCode==HttpStatusCode.NotFound,"owner role preparation not registered in HTTP");
+                using var catalogResponse=await wire.Send(catalog,new Dictionary<string,string>(),tokens[0],host:"owner-a.example.test");
+                Check(catalogResponse.StatusCode==HttpStatusCode.NotFound,"owner role catalog HTTP disabled by default");
             }
             // Explicit transport opt-in is independent of writer authority.
             Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED","true");
@@ -239,6 +241,8 @@ internal static class OwnerRoleFlowFixture
             {
                 using var response=await writerDisabled.Send(prepare,create,tokens[0],host:"owner-a.example.test");
                 Check(response.StatusCode==HttpStatusCode.NotFound,"HTTP opt-in alone cannot enable owner writer");
+                using var catalogResponse=await writerDisabled.Send(catalog,new Dictionary<string,string>(),tokens[0],host:"owner-a.example.test");
+                Check(catalogResponse.StatusCode==HttpStatusCode.NotFound,"catalog requires owner writer flag too");
             }
             Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED","true");
             await using var ownerWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
@@ -279,6 +283,34 @@ internal static class OwnerRoleFlowFixture
             await OwnerReject(create,HttpStatusCode.BadRequest,raw:"{\"command\":\"create\",\"command\":\"retire\"}");
             await OwnerReject(create,HttpStatusCode.Unauthorized,who:2);
             await OwnerReject(create,HttpStatusCode.Unauthorized,host:"owner-b.example.test");
+            var emptyFields=new Dictionary<string,string>(StringComparer.Ordinal);
+            await OwnerReject(emptyFields,HttpStatusCode.Unauthorized,who:2,operation:catalog);
+            await OwnerReject(emptyFields,HttpStatusCode.Unauthorized,host:"owner-b.example.test",operation:catalog);
+            await OwnerReject(emptyFields,HttpStatusCode.BadRequest,csrf:false,operation:catalog);
+            await OwnerReject(new Dictionary<string,string>{{"tenantId",Id("22").ToString("D")}},HttpStatusCode.BadRequest,operation:catalog);
+            async Task<Dictionary<string,string>[]> RoleChoices()
+            {
+                var result=await OwnerHttp(catalog,emptyFields);
+                Check(result.Allowed&&result.Value is JsonElement,"authorized owner role catalog receipt");
+                var value=(JsonElement)result.Value!;
+                Check(value.EnumerateObject().Select(p=>p.Name).SequenceEqual(new[]{"items"}),"catalog has only bounded choices");
+                var choices=value.GetProperty("items").EnumerateArray().Select(row=>row.EnumerateObject()
+                    .ToDictionary(p=>p.Name,p=>p.Value.GetString()!,StringComparer.Ordinal)).ToArray();
+                Check(choices.Length<=3&&choices.Select(x=>x["roleCode"]).Distinct(StringComparer.Ordinal).Count()==choices.Length&&
+                    choices.All(x=>x.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(create.Keys)),
+                    "catalog exposes only exact distinct role intents");
+                return choices;
+            }
+            var choicesBefore=await RoleChoices();
+            Check(choicesBefore.Length==3&&
+                choicesBefore.Single(x=>x["roleCode"]=="tenant-staff")["command"]=="retire"&&
+                choicesBefore.Single(x=>x["roleCode"]=="tenant-viewer")["command"]=="create"&&
+                choicesBefore.Single(x=>x["roleCode"]=="tenant-viewer")["roleId"]!=role.ToString("D")&&
+                choicesBefore.Single(x=>x["roleCode"]=="tenant-branch-manager")["command"]=="create",
+                "catalog offers authorized create and retire without foreign role selectors");
+            Check(await Events()==0&&await Consumed()==0&&await Accepted() is DBNull&&
+                Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_owner_role_confirmation"))==0,
+                "catalog never prepares or consumes MFA or appends role event");
             // Test closed projection separately from the real SQL writer.
             // A valid session envelope cannot launder an unexpected payload.
             var shapeNow=DateTimeOffset.UtcNow;
@@ -292,6 +324,15 @@ internal static class OwnerRoleFlowFixture
                 new C06OwnerAdminPreparation(new string('A',64),shapeNow.AddMinutes(3))})
                 Check(!C06OwnerAdminHttpContract.TryApply(prepare,create,envelope with {Value=value},out _),
                     "owner projection rejects untyped, malformed or out-of-window preparation");
+            var choice=new C06OwnerRoleChoice(authority,approval,"1","1",role,"tenant-viewer","create","0");
+            Check(C06OwnerAdminHttpContract.TryApply(catalog,emptyFields,envelope with {Value=new C06OwnerRoleCatalog([choice])},out var safeCatalog)&&safeCatalog.Allowed,
+                "catalog projection accepts a bounded typed intent");
+            foreach(var invalid in new object[]{new {items=new[]{new {roleId=role,privateDetail="not-public"}}},
+                new C06OwnerRoleCatalog([choice,choice]),new C06OwnerRoleCatalog([choice with {RoleCode="tenant-owner"}]),
+                new C06OwnerRoleCatalog([choice with {ExpectedRevision="1"}]),new C06OwnerRoleCatalog([choice with {EntitlementRevision="01"}]),
+                new C06OwnerRoleCatalog([choice with {AuthorityId=Guid.Empty}]),new C06OwnerRoleCatalog([choice with {ApprovalReference=authority}])})
+                Check(!C06OwnerAdminHttpContract.TryApply(catalog,emptyFields,envelope with {Value=invalid},out _),
+                    "catalog projection rejects duplicate privileged malformed and untyped intent");
             var projectedIntent=Confirm(create,new string('A',64),"123456");
             Check(C06OwnerAdminHttpContract.TryApply(confirm,projectedIntent,envelope with {Value=new C06OwnerRoleReceipt(role,"1","created")},out var safeCommit)&&safeCommit.Allowed,
                 "owner projection accepts exact typed committed receipt");
@@ -333,8 +374,11 @@ internal static class OwnerRoleFlowFixture
             await VerifyCommit(role,1,first.Step,1,beforeAudits+1,"role, proof, fresh MFA and audit commit atomically");
             await Deny(confirm,Confirm(create,challenge,firstCode),"role creation replay denied");
             await Deny(prepare,create,"existing role cannot be recreated");
-            var retire=Intent(role,"tenant-viewer","retire","1");
-            var retirement=await Prepare(retire);
+            var retire=(await RoleChoices()).Single(x=>x["roleCode"]=="tenant-viewer");
+            Check(retire["roleId"]==role.ToString("D")&&retire["command"]=="retire"&&retire["expectedRevision"]=="1"&&
+                retire["authorityId"]==authority.ToString("D")&&retire["approvalReference"]==approval.ToString("D"),
+                "catalog now offers exact authorized retirement");
+            var retirement=( (JsonElement)(await OwnerHttp(prepare,retire)).Value! ).GetProperty("challenge").GetString()!;
             await Deny(confirm,Confirm(retire,retirement,firstCode),"TOTP from previous successful operation cannot be reused");
             var second=await FreshCode(await AcceptedStep());
             Receipt(await OwnerHttp(confirm,Confirm(retire,retirement,second.Value),browser:false),"2","retired");
@@ -343,6 +387,7 @@ internal static class OwnerRoleFlowFixture
             await Deny(prepare,retire,"retirement cannot repeat");
             await Deny(prepare,create,"retired role id cannot revive");
             await Deny(prepare,Intent(Guid.NewGuid(),"tenant-viewer","create","0"),"retired role code cannot recycle");
+            Check((await RoleChoices()).All(x=>x["roleCode"]!="tenant-viewer"),"catalog omits terminal role permanently");
             var stale=Intent(staleRole,"tenant-branch-manager","create","0",staleAuthority,staleApproval);
             var staleChallenge=await Prepare(stale);
             Check(await Exec("""
@@ -351,6 +396,10 @@ internal static class OwnerRoleFlowFixture
                 """,("t",t),("id",Key(staleAuthority)))==1,"independent approval withdrawn after preparation");
             await Deny(confirm,Confirm(stale,staleChallenge,Code()),"withdrawn approval invalidates pending confirmation");
             Check(await Events()==2&&await Consumed()==2,"withdrawal cannot consume proof or create role");
+            var branchChoice=(await RoleChoices()).Single(x=>x["roleCode"]=="tenant-branch-manager");
+            Check(branchChoice["command"]=="create"&&branchChoice["authorityId"]==authority.ToString("D")&&
+                branchChoice["approvalReference"]==approval.ToString("D"),
+                "catalog excludes withdrawn authority and uses only live approval");
 
             // Two separately authenticated sessions prepare the same absent
             // key. The real C05 factor replay lock and role CAS must permit
@@ -390,6 +439,13 @@ internal static class OwnerRoleFlowFixture
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=@u AND role_id=@r AND revision=1",("u",foreign),("r",Key(role))))==1,
                 "colliding foreign role unchanged");
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_grant"))==0,"role administration grants no private access");
+            Check(await Exec("""
+                UPDATE c06_owner_admin_authority SET revision=2,revoked_at_utc=UTC_TIMESTAMP(6)
+                WHERE tenant_id=@t AND authority_id=@id AND revision=1
+                """,("t",t),("id",Key(authority)))==1,"fixture withdraws final independent role approval");
+            Check((await RoleChoices()).Length==0&&await Events()==3&&await Consumed()==3&&await AcceptedStep()==raceProof.Step,
+                "catalog without live approval returns no choices and changes no authority or MFA");
+            await OwnerReject(retire,HttpStatusCode.Unauthorized,operation:prepare);
             Console.WriteLine($"PASS C06-11 OWNER ROLE FLOW MYSQL checks={checks}; real C05 MFA; isolated browser/bearer create/retire, rollback and audit; no normative route");
         }
         finally
