@@ -48,9 +48,10 @@ for n in $(seq 101 108); do
     INSERT INTO c05_identity_membership(tenant_id,membership_id,account_id,membership_state,role_code,granted_at_utc,expires_at_utc,created_at_utc)
     VALUES($T,UNHEX('$mid'),UNHEX('$aid'),1,'MEMBER',$PAST,UTC_TIMESTAMP(6)+INTERVAL 1 DAY,$PAST);"
 done
-# Nine additional isolated ADMIN memberships prove owner discovery pagination.
+# Eighty-one synthetic ADMIN memberships plus the original ADMIN prove
+# complete multi-page discovery and a >72-candidate fail-closed scan.
 # They have no direct read grant, child ceiling, session or MFA factor.
-for n in $(seq 201 209); do
+for n in $(seq 201 281); do
   aid="$(printf '%032x' "$n")"
   mid="$(printf '%032x' "$((n+100))")"
   lookup="$(printf '%064x' "$n")"
@@ -134,7 +135,9 @@ assert "SELECT COUNT(*) FROM c06_owner_root_ceiling WHERE tenant_id=$T AND revis
 assert "SELECT COUNT(*) FROM c06_owner_root_ceiling WHERE tenant_id=$U AND revision=1 AND revoked_at_utc IS NULL" "1" "foreign root unchanged"
 assert "SELECT COUNT(*) FROM c06_delegation_grant" "1" "one historical subordinate grant"
 assert "SELECT COUNT(*) FROM c06_delegation_authority" "1" "one historical issuance provenance"
-assert "SELECT COUNT(*) FROM c05_identity_resource_grant" "4" "three original sources and one terminal synthetic ambiguity witness"
+assert "SELECT COUNT(*) FROM c05_identity_resource_grant" "5" "three original sources and two terminal synthetic ambiguity witnesses"
+assert "SELECT COUNT(*) FROM c05_identity_resource_grant WHERE tenant_id=$T AND account_id=$A AND grant_id<>$SOURCE AND revoked_at_utc IS NOT NULL" "1" "owner ambiguity witness withdrawn without changing original source"
+assert "SELECT COUNT(*) FROM c05_identity_membership WHERE tenant_id=$T AND role_code='ADMIN'" "82" "eighty-two synthetic eligible ADMIN rows retained"
 assert "SELECT COUNT(*) FROM c05_identity_resource_grant WHERE tenant_id=$T AND account_id=$E AND revoked_at_utc IS NULL" "1" "no additional active direct private grant"
 assert "SELECT COUNT(*) FROM c05_identity_resource_grant WHERE tenant_id=$T AND account_id=$D" "0" "employee never receives direct read grant"
 reject "UPDATE c06_owner_ceiling_event SET revision=1" "ceiling event immutable" 1644
