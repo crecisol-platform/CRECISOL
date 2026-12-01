@@ -41,7 +41,8 @@ public sealed record C06OwnerReadSource(
 /// No evidence here constitutes the current user's authenticated context.</summary>
 public sealed record C06LockedSubordinateCeilingEvidence(
     C06SubordinateCeilingIssuance Issuance,
-    C06DelegationScope VerifiedScope,TenantActorId CurrentResourceOwner,bool BranchActive,bool ResourceActive,
+    C06DelegationScope VerifiedScope,TenantActorId CurrentResourceOwner,bool TenantActive,long CurrentCatalogRevision,
+    bool BranchActive,bool ResourceActive,
     C06CeilingRecipient Owner,C06CeilingRecipient Administrator,
     C06OwnerAdminAuthority Authority,C06OwnerAdminEntitlement Entitlement,
     C06OwnerRootApproval Root,C06DelegationCeiling RawParent,C06OwnerReadSource OwnerRead,
@@ -96,12 +97,12 @@ public static class C06SubordinateCeilingUsePolicy
            i.Recipient is null||p.Actor is null||p.Actor==i.Recipient||p.MembershipId==i.RecipientMembershipId||
            i.UntilUtc is not { } until||!Window(issued,until,now)||(!i.MayAssign&&!i.MayRevoke)||
            issuance.ResourceOwner is null||issuance.ResourceOwner!=e.CurrentResourceOwner||
-           !e.BranchActive||!e.ResourceActive)return null;
+           !e.TenantActive||e.CurrentCatalogRevision<=0||!e.BranchActive||!e.ResourceActive)return null;
 
         // Consumed proof is historical and exact. Do not require the original
         // owner session to remain alive, but require its issuance revisions.
         if(p.Intent!=i||p.Tenant!=tenant||p.ConsumedAtUtc!=issued||p.SessionId==Guid.Empty||p.FactorId==Guid.Empty||
-           p.SessionRevision<=0||p.FactorRevision<=0||p.HostRevision<=0||p.CatalogRevision<=0||
+           p.SessionRevision<=0||p.FactorRevision<=0||p.HostRevision<=0||p.CatalogRevision!=e.CurrentCatalogRevision||
            !Membership(owner,tenant,p.Actor,p.MembershipId,p.AccountRevision,p.MembershipRevision,now)||
            owner.RoleCode is not ("OWNER" or "tenant-owner")||
            !Membership(admin,tenant,i.Recipient,i.RecipientMembershipId,i.RecipientAccountRevision,i.RecipientMembershipRevision,now)||
@@ -131,6 +132,8 @@ public static class C06SubordinateCeilingUsePolicy
            !Covers(parent.MayAssign,parent.MayRevoke,approved.MayAssign,approved.MayRevoke)||
            !Covers(approved.MayAssign,approved.MayRevoke,i.MayAssign,i.MayRevoke)||
            !Inside(parent.FromUtc,parent.UntilUtc,approved.FromUtc,approved.UntilUtc)||
+           !Inside(owner.FromUtc,owner.UntilUtc,approved.FromUtc,approved.UntilUtc)||
+           !Inside(ent.FromUtc,ent.UntilUtc,approved.FromUtc,approved.UntilUtc)||
            !Inside(approved.FromUtc,approved.UntilUtc,issued,until))return null;
 
         // Re-evaluate the original independent owner read, not a replacement.
