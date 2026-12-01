@@ -1,0 +1,66 @@
+using System.Globalization;
+using Crecisol.Application.Identity;
+
+namespace Crecisol.Api.Contracts;
+
+/// <summary>
+/// Default-off, isolated publication of structured notices. Separate from
+/// subject discovery, review authority and any category effect. Only the
+/// transactional backend may resolve current evidence and consume real MFA.
+/// </summary>
+public static class C06PrivacyNoticeWriteHttpContract
+{
+    private static readonly IReadOnlyDictionary<string,string[]> Fields=new Dictionary<string,string[]>(StringComparer.Ordinal)
+    {
+        ["privacy/notice/prepare"]=["requestId","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision"],
+        ["privacy/notice/confirm"]=["requestId","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision","challenge","code"]
+    };
+    public static bool Enabled=>Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED")=="true"&&
+        Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED")=="true";
+    public static IReadOnlyCollection<string> Operations=>Fields.Keys.ToArray();
+    public static bool TryFields(string operation,out string[]? fields)
+    {
+        fields=Fields.TryGetValue(operation,out var found)?found.ToArray():null;
+        return fields is not null;
+    }
+
+    private static bool Revision(string? value,long minimum,long maximum,out long revision)=>
+        long.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out revision)&&
+        revision>=minimum&&revision<=maximum&&value==revision.ToString(CultureInfo.InvariantCulture);
+
+    public static bool TryApply(string operation,IReadOnlyDictionary<string,string> intent,
+        OperationalIdentityResult result,out OperationalIdentityResult safe)
+    {
+        safe=new(false);
+        if(!Fields.TryGetValue(operation,out var names)||intent.Count!=names.Length||
+           names.Any(name=>!intent.ContainsKey(name))||
+           !Guid.TryParseExact(intent["requestId"],"D",out var request)||request==Guid.Empty||
+           !Revision(intent["expectedRevision"],0,long.MaxValue-1,out var expected)||
+           !Revision(intent["planRevision"],1,long.MaxValue,out _)||
+           !Revision(intent["recipientRevision"],1,long.MaxValue,out _)||
+           !Revision(intent["authorityRevision"],1,long.MaxValue,out _)||
+           !Revision(intent["attestationRevision"],2,long.MaxValue,out _))return false;
+        if(operation=="privacy/notice/confirm"&&
+           (intent["challenge"] is not {Length:64} challenge||!challenge.All(Uri.IsHexDigit)||
+            intent["code"] is not {Length:6} code||!code.All(char.IsAsciiDigit)))return false;
+        if(!result.Allowed)return true;
+        var now=DateTimeOffset.UtcNow;
+        if(result.SessionIdleMinutes is not (>=5 and <=120)||result.SessionExpiresAtUtc is not {} until||
+           until.Offset!=TimeSpan.Zero||until<=now)return false;
+        if(operation=="privacy/notice/prepare")
+        {
+            if(result.Value is not C06PrivacyPreparation p||p.Challenge is not {Length:64}||
+               !p.Challenge.All(Uri.IsHexDigit)||p.ExpiresAtUtc.Offset!=TimeSpan.Zero||
+               p.ExpiresAtUtc<=now||p.ExpiresAtUtc>now.AddMinutes(5)||p.ExpiresAtUtc>until)return false;
+            safe=new(true,new {challenge=p.Challenge,expiresAtUtc=p.ExpiresAtUtc})
+                {SessionIdleMinutes=result.SessionIdleMinutes,SessionExpiresAtUtc=until};
+            return true;
+        }
+        if(result.Value is not C06PrivacyNoticeReceipt receipt||receipt.RequestId!=request||
+           receipt.Revision!=expected+1||receipt.PublicationId==request)return false;
+        // Reuse the closed read projection, not an arbitrary serialization.
+        // The resolver receives the committed structured receipt, not subject
+        // identity, recipient evidence, private payload or legal fulfilment.
+        return C06PrivacyNoticeHttpContract.TryApply("privacy/notice/read",intent["requestId"],result,out safe);
+    }
+}
