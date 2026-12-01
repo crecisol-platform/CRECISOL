@@ -132,6 +132,21 @@ public static class OperationalIdentityModule
                 endpoints.MapPost("/api/v1/platform-identity/" + selected[9..],
                     (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
             }
+        // Owner administration is a separate, default-disabled laboratory
+        // surface. It neither registers a normative action nor confers authority.
+        if (C06OwnerAdminHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06OwnerAdminHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06OwnerAdminHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||
+            C06OwnerAdminHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||
+            C06OwnerAdminHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||
+            C06OwnerAdminHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Owner administration route inventory collision.");
+        foreach (var operation in C06OwnerAdminHttpContract.Operations.Where(C06OwnerAdminHttpContract.EnabledFor))
+        {
+            var selected = operation;
+            endpoints.MapPost("/api/v1/identity/" + selected,
+                (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+        }
         // Notice discovery is a separate read-only laboratory surface.
         if (C06PrivacyNoticeHttpContract.Operations.Any(Operations.ContainsKey) ||
             C06PrivacyNoticeHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
@@ -195,7 +210,8 @@ public static class OperationalIdentityModule
         var privacy = C06PrivacyRequestHttpContract.TryFields(operation, out var privacyFields);
         var review = C06PrivacyReviewHttpContract.TryFields(operation, out var reviewFields);
         var notice = C06PrivacyNoticeHttpContract.TryFields(operation, out var noticeFields);
-        var expectedFields = notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];
+        var ownerAdmin = C06OwnerAdminHttpContract.TryFields(operation, out var ownerFields);
+        var expectedFields = ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];
         // All identity responses, including denials and neutral receipts, are private.
         context.Response.Headers.CacheControl = "no-store, private";
         context.Response.Headers.Pragma = "no-cache";
@@ -203,6 +219,7 @@ public static class OperationalIdentityModule
         if (privacy && !C06PrivacyRequestHttpContract.Enabled) return Results.NotFound();
         if (review && !C06PrivacyReviewHttpContract.Enabled) return Results.NotFound();
         if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();
+        if (ownerAdmin && !C06OwnerAdminHttpContract.EnabledFor(operation)) return Results.NotFound();
         var browser = OperationalBrowserSessionTransport.IsBrowser(request);
         try
         {
@@ -259,7 +276,7 @@ public static class OperationalIdentityModule
                 foreach (var (name, value) in fields)
                 {
                     if ((name is "challenge" or "token") && (value.Length != 64 || !value.All(Uri.IsHexDigit))) return Results.BadRequest();
-                    if (review && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
+                    if ((review || ownerAdmin) && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
                         return Results.BadRequest();
                     if ((delegated || privacy) && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
                         return Results.BadRequest();
@@ -283,6 +300,13 @@ public static class OperationalIdentityModule
             if (operation is "assisted/request" or "platform/operator-recovery/request")
                 return Results.Accepted(value: C06IdentityResponseProjection.NeutralAssisted(result));
             if (operation == "platform/incidents/report") return Results.Accepted(value: new { accepted = true });
+            if (ownerAdmin)
+            {
+                if (!C06OwnerAdminHttpContract.TryApply(operation, fields, result, out var ownerSafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, ownerSafe, browserSession);
+                return ownerSafe.Allowed ? Results.Ok(ownerSafe.Value) : Results.Unauthorized();
+            }
             if (notice)
             {
                 if (!C06PrivacyNoticeHttpContract.TryApply(operation, fields["requestId"], result, out var noticeSafe))
