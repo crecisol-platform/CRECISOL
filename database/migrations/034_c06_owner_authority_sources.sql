@@ -170,7 +170,15 @@ BEGIN
      AND g.grant_revision=NEW.source_revision AND g.revoked_at_utc IS NULL
      AND g.granted_at_utc<=NEW.valid_from_utc AND g.expires_at_utc>=NEW.valid_until_utc
      AND ((g.scope_kind=2 AND g.resource_id IS NULL) OR
-          (g.scope_kind=1 AND g.resource_id=c.resource_id AND r.owner_account_id=m.account_id)))
+          (g.scope_kind=1 AND g.resource_id=c.resource_id AND r.owner_account_id=m.account_id))
+     AND NOT EXISTS(
+       SELECT 1 FROM c05_identity_resource_grant other
+       WHERE other.tenant_id=g.tenant_id AND other.account_id=g.account_id
+         AND other.branch_id=g.branch_id AND other.permission_code='RESOURCE_READ'
+         AND other.grant_id<>g.grant_id AND other.revoked_at_utc IS NULL
+         AND other.granted_at_utc<=NEW.recorded_at_utc AND other.expires_at_utc>NEW.recorded_at_utc
+         AND ((other.scope_kind=1 AND other.resource_id=c.resource_id)
+           OR (other.scope_kind=2 AND other.resource_id IS NULL))))
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 root ceiling provenance denied'; END IF;
 END$$
 CREATE TRIGGER trg_c06_orc_revoke BEFORE UPDATE ON c06_owner_root_ceiling FOR EACH ROW
