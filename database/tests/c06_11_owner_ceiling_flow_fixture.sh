@@ -48,6 +48,17 @@ for n in $(seq 101 108); do
     INSERT INTO c05_identity_membership(tenant_id,membership_id,account_id,membership_state,role_code,granted_at_utc,expires_at_utc,created_at_utc)
     VALUES($T,UNHEX('$mid'),UNHEX('$aid'),1,'MEMBER',$PAST,UTC_TIMESTAMP(6)+INTERVAL 1 DAY,$PAST);"
 done
+# Nine additional isolated ADMIN memberships prove owner discovery pagination.
+# They have no direct read grant, child ceiling, session or MFA factor.
+for n in $(seq 201 209); do
+  aid="$(printf '%032x' "$n")"
+  mid="$(printf '%032x' "$((n+100))")"
+  lookup="$(printf '%064x' "$n")"
+  sql "INSERT INTO c05_identity_account(account_id,login_lookup_hmac,mailbox_ciphertext,mailbox_nonce,mailbox_tag,mailbox_key_version,password_phc,mailbox_verified_at_utc,account_state,created_at_utc,updated_at_utc)
+    VALUES(UNHEX('$aid'),UNHEX('$lookup'),X'00',REPEAT(X'00',12),REPEAT(X'00',16),1,'synthetic',UTC_TIMESTAMP(6),1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6));
+    INSERT INTO c05_identity_membership(tenant_id,membership_id,account_id,membership_state,role_code,granted_at_utc,expires_at_utc,created_at_utc)
+    VALUES($T,UNHEX('$mid'),UNHEX('$aid'),1,'ADMIN',$PAST,UTC_TIMESTAMP(6)+INTERVAL 1 DAY,$PAST);"
+done
 ceiling_flow_password="$(openssl rand -hex 24)"
 ceiling_fixture_password="$(openssl rand -hex 24)"
 ceiling_rollback_password="$(openssl rand -hex 24)"
@@ -111,6 +122,8 @@ C06_OWNER_CEILING_ROLLBACK_DSN="Server=127.0.0.1;Port=$ceiling_flow_port;Databas
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_event" "2" "two immutable owner ceiling events"
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_confirmation WHERE consumed_at_utc IS NOT NULL" "2" "two separate consumed real MFA proofs"
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_confirmation WHERE consumed_at_utc IS NULL AND accepted_step IS NULL" "1" "concurrent losing ceiling proof never consumed"
+assert "SELECT COUNT(*) FROM c06_owner_ceiling_confirmation" "3" "owner discovery never appends hidden confirmation"
+assert "SELECT COUNT(*) FROM c06_owner_admin_authority" "3" "owner discovery never mints independent authority"
 assert "SELECT COUNT(*) FROM c06_delegation_confirmation WHERE consumed_at_utc IS NULL" "1" "withdrawn root leaves subordinate proof unconsumed"
 assert "SELECT COUNT(*) FROM c06_delegation_confirmation WHERE consumed_at_utc IS NOT NULL" "1" "only one delegated confirmation consumed"
 assert "SELECT COUNT(*) FROM c05_identity_resource_grant WHERE tenant_id=$T AND grant_id=$SOURCE AND revoked_at_utc IS NOT NULL" "1" "owner source withdrawal preserved"
