@@ -171,6 +171,8 @@ if [[ "${C06_DELEGATION_FLOW_TESTS:-0}" == 1 ]]; then
   assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='crecisol_c05' AND table_name='c06_delegation_authority'" "0" "empty provenance migration reversal"
   apply "$authority_up"
   apply "$ROOT/database/migrations/028_c06_delegation_cycle_head.sql"
+  apply "$ROOT/database/migrations/034_c06_owner_authority_sources.sql"
+  apply "$ROOT/database/migrations/036_c06_owner_ceiling_transition.sql"
   runtime_password="$(openssl rand -hex 24)"
   fixture_password="$(openssl rand -hex 24)"
   rollback_password="$(openssl rand -hex 24)"
@@ -182,6 +184,16 @@ if [[ "${C06_DELEGATION_FLOW_TESTS:-0}" == 1 ]]; then
        GRANT SELECT ON crecisol_c05.c06_delegation_role TO 'c06_delegation_flow_test'@'%';
        GRANT SELECT ON crecisol_c05.c06_delegation_ceiling TO 'c06_delegation_flow_test'@'%';
        GRANT SELECT ON crecisol_c05.c06_delegation_lab_entitlement TO 'c06_delegation_flow_test'@'%';
+       GRANT SELECT ON crecisol_c05.c06_owner_root_ceiling TO 'c06_delegation_flow_test'@'%';
+       GRANT SELECT ON crecisol_c05.c06_owner_admin_authority TO 'c06_delegation_flow_test'@'%';
+       GRANT SELECT(tenant_id,event_id,challenge_hmac,recipient_membership_id,branch_id,resource_id,action_id,revision,recorded_at_utc)
+         ON crecisol_c05.c06_owner_ceiling_event TO 'c06_delegation_flow_test'@'%';
+       GRANT SELECT(tenant_id,challenge_hmac,owner_account_id,owner_membership_id,session_id,session_revision,account_revision,membership_revision,
+         factor_id,factor_revision,host_revision,catalog_revision,authority_id,approval_ref,authority_revision,entitlement_revision,
+         recipient_account_id,recipient_membership_id,recipient_account_revision,recipient_membership_revision,branch_id,resource_id,action_id,
+         command_code,expected_revision,prior_issue_event_id,parent_revision,root_approval_ref,source_grant_id,source_revision,
+         resource_owner_account_id,may_assign,may_revoke,ceiling_until_utc,issued_at_utc,expires_at_utc,consumed_at_utc,accepted_step)
+         ON crecisol_c05.c06_owner_ceiling_confirmation TO 'c06_delegation_flow_test'@'%';
        GRANT SELECT,INSERT ON crecisol_c05.c06_delegation_grant TO 'c06_delegation_flow_test'@'%';
        GRANT SELECT ON crecisol_c05.c06_delegation_cycle_head TO 'c06_delegation_flow_test'@'%';
        GRANT SELECT,INSERT ON crecisol_c05.c06_delegation_revocation TO 'c06_delegation_flow_test'@'%';
@@ -198,6 +210,16 @@ if [[ "${C06_DELEGATION_FLOW_TESTS:-0}" == 1 ]]; then
        GRANT SELECT ON crecisol_c05.c06_delegation_role TO 'c06_delegation_rollback_test'@'%';
        GRANT SELECT ON crecisol_c05.c06_delegation_ceiling TO 'c06_delegation_rollback_test'@'%';
        GRANT SELECT ON crecisol_c05.c06_delegation_lab_entitlement TO 'c06_delegation_rollback_test'@'%';
+       GRANT SELECT ON crecisol_c05.c06_owner_root_ceiling TO 'c06_delegation_rollback_test'@'%';
+       GRANT SELECT ON crecisol_c05.c06_owner_admin_authority TO 'c06_delegation_rollback_test'@'%';
+       GRANT SELECT(tenant_id,event_id,challenge_hmac,recipient_membership_id,branch_id,resource_id,action_id,revision,recorded_at_utc)
+         ON crecisol_c05.c06_owner_ceiling_event TO 'c06_delegation_rollback_test'@'%';
+       GRANT SELECT(tenant_id,challenge_hmac,owner_account_id,owner_membership_id,session_id,session_revision,account_revision,membership_revision,
+         factor_id,factor_revision,host_revision,catalog_revision,authority_id,approval_ref,authority_revision,entitlement_revision,
+         recipient_account_id,recipient_membership_id,recipient_account_revision,recipient_membership_revision,branch_id,resource_id,action_id,
+         command_code,expected_revision,prior_issue_event_id,parent_revision,root_approval_ref,source_grant_id,source_revision,
+         resource_owner_account_id,may_assign,may_revoke,ceiling_until_utc,issued_at_utc,expires_at_utc,consumed_at_utc,accepted_step)
+         ON crecisol_c05.c06_owner_ceiling_confirmation TO 'c06_delegation_rollback_test'@'%';
        GRANT SELECT,INSERT ON crecisol_c05.c06_delegation_grant TO 'c06_delegation_rollback_test'@'%';
        GRANT SELECT ON crecisol_c05.c06_delegation_cycle_head TO 'c06_delegation_rollback_test'@'%';
        GRANT SELECT,INSERT ON crecisol_c05.c06_delegation_revocation TO 'c06_delegation_rollback_test'@'%';
@@ -219,6 +241,8 @@ if [[ "${C06_DELEGATION_FLOW_TESTS:-0}" == 1 ]]; then
        GRANT SELECT,INSERT ON crecisol_c05.c05_identity_terms_acceptance TO 'c06_delegation_fixture_test'@'%';
        GRANT SELECT,INSERT ON crecisol_c05.c05_identity_resource_grant TO 'c06_delegation_fixture_test'@'%';
        GRANT SELECT,INSERT,UPDATE ON crecisol_c05.c06_delegation_lab_entitlement TO 'c06_delegation_fixture_test'@'%';
+       GRANT SELECT ON crecisol_c05.c06_delegation_ceiling TO 'c06_delegation_fixture_test'@'%';
+       GRANT SELECT,INSERT ON crecisol_c05.c06_owner_root_ceiling TO 'c06_delegation_fixture_test'@'%';
        GRANT SELECT ON crecisol_c05.c06_delegation_grant TO 'c06_delegation_fixture_test'@'%';
        GRANT SELECT ON crecisol_c05.c06_delegation_cycle_head TO 'c06_delegation_fixture_test'@'%';
        GRANT SELECT ON crecisol_c05.c06_delegation_revocation TO 'c06_delegation_fixture_test'@'%';
@@ -237,6 +261,10 @@ if [[ "${C06_DELEGATION_FLOW_TESTS:-0}" == 1 ]]; then
   assert "SELECT COUNT(*) FROM c06_delegation_grant" "3" "all original and reissued grants retained"
   assert "SELECT COUNT(*) FROM c06_delegation_revocation" "2" "both generations revoked"
   assert "SELECT COUNT(*) FROM c06_delegation_cycle_head WHERE revision=4 AND terminal_at_utc IS NOT NULL" "1" "latest generation terminal"
+  assert "SELECT COUNT(*) FROM c06_owner_root_ceiling WHERE tenant_id=$T AND entitlement_revision=1 AND revision=1 AND revoked_at_utc IS NULL" "1" "independent root never rebound after entitlement drift"
+  assert "SELECT revision FROM c06_delegation_lab_entitlement WHERE tenant_id=$T AND enabled=1" "3" "commercial revision only advances"
+  assert "SELECT COUNT(*) FROM c06_owner_ceiling_event" "0" "owner ceiling writer remains inactive"
+  reject "UPDATE c06_owner_root_ceiling SET entitlement_revision=3 WHERE tenant_id=$T" "old root cannot be rebound to new entitlement" 1644
   reject "UPDATE c06_delegation_authority SET source_revision=source_revision+1" "provenance immutable" 1644
   reject "DELETE FROM c06_delegation_authority" "provenance history immutable" 1644
   if error="$(apply "$authority_down" 2>&1)"; then echo "FAIL C06-11 FLOW populated authority rollback succeeded" >&2; exit 1; fi
