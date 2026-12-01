@@ -69,12 +69,12 @@ C06_OWNER_ROLE_FIXTURE_DSN="Server=127.0.0.1;Port=$role_flow_port;Database=creci
 C06_OWNER_ROLE_FLOW_DSN="Server=127.0.0.1;Port=$role_flow_port;Database=crecisol_c05;User ID=c06_owner_role_flow;Password=$role_flow_password;SslMode=None;Pooling=False" \
 C06_OWNER_ROLE_ROLLBACK_DSN="Server=127.0.0.1;Port=$role_flow_port;Database=crecisol_c05;User ID=c06_owner_role_rollback;Password=$role_rollback_password;SslMode=None;Pooling=False" \
  dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj"
-assert "SELECT COUNT(*) FROM c06_owner_role_event" "2" "two exact immutable owner role events"
-assert "SELECT COUNT(*) FROM c06_owner_role_confirmation WHERE consumed_at_utc IS NOT NULL" "2" "two separate consumed MFA proofs"
-assert "SELECT COUNT(*) FROM c06_owner_role_confirmation WHERE consumed_at_utc IS NULL" "1" "withdrawn approval proof remains unconsumed"
+assert "SELECT COUNT(*) FROM c06_owner_role_event" "3" "three exact immutable owner role events"
+assert "SELECT COUNT(*) FROM c06_owner_role_confirmation WHERE consumed_at_utc IS NOT NULL" "3" "three separate consumed MFA proofs"
+assert "SELECT COUNT(*) FROM c06_owner_role_confirmation WHERE consumed_at_utc IS NULL" "2" "withdrawn and losing proofs remain unconsumed"
 assert "SELECT CONCAT(revision,':',retired_at_utc IS NOT NULL) FROM c06_delegation_role WHERE tenant_id=$T AND role_id=$VR" "2:1" "owner role terminal retirement"
 assert "SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=$U AND role_id=$VR AND revision=1 AND retired_at_utc IS NULL" "1" "foreign role untouched"
-assert "SELECT COUNT(*) FROM c06_delegation_role" "4" "no extra role mutation"
+assert "SELECT COUNT(*) FROM c06_delegation_role" "5" "no extra role mutation"
 assert "SELECT COUNT(*) FROM c06_delegation_ceiling" "2" "no ceiling issued by role flow"
 assert "SELECT COUNT(*) FROM c06_delegation_grant" "0" "no private read grant issued"
 reject "UPDATE c06_owner_role_event SET revision=1" "owner role event immutable" 1644
@@ -84,7 +84,7 @@ reject "DELETE FROM c06_owner_role_confirmation" "owner role proof history immut
 reject "INSERT INTO c06_owner_role_event(tenant_id,event_id,challenge_hmac,role_id,revision,recorded_at_utc) VALUES($T,UNHEX(REPEAT('88',16)),UNHEX(REPEAT('88',32)),$VR,2,UTC_TIMESTAMP(6))" "owner role event requires exact consumed proof" 1644
 if error="$(apply "$role_down" 2>&1)"; then echo "FAIL C06-11 populated owner role rollback" >&2; exit 1; fi
 [[ "$error" == *"ERROR 1644 "* ]]
-assert "SELECT COUNT(*) FROM c06_owner_role_event" "2" "populated down preserves owner role history"
+assert "SELECT COUNT(*) FROM c06_owner_role_event" "3" "populated down preserves owner role history"
 [[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
 sql "DROP USER 'c06_owner_role_flow'@'%','c06_owner_role_fixture'@'%','c06_owner_role_rollback'@'%';"
 echo "PASS C06-11 OWNER ROLE MYSQL actual C05 MFA, role CAS, immutable events, rollback and no runtime privilege changes"
