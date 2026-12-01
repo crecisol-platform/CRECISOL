@@ -18,6 +18,7 @@ public static class C06OwnerAdminHttpContract
         ["owner/roles/catalog"]=[],
         ["owner/roles/prepare"]=RoleIntent,
         ["owner/roles/confirm"]=[..RoleIntent,"challenge","code"],
+        ["owner/ceilings/catalog"]=["cursor"],
         ["owner/ceilings/prepare"]=CeilingIntent,
         ["owner/ceilings/confirm"]=[..CeilingIntent,"challenge","code"]
     };
@@ -27,7 +28,7 @@ public static class C06OwnerAdminHttpContract
         (operation switch
         {
             "owner/roles/catalog" or "owner/roles/prepare" or "owner/roles/confirm"=>Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED")=="true",
-            "owner/ceilings/prepare" or "owner/ceilings/confirm"=>Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED")=="true",
+            "owner/ceilings/catalog" or "owner/ceilings/prepare" or "owner/ceilings/confirm"=>Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED")=="true",
             _=>false
         });
     public static bool TryFields(string operation,out string[]? fields)
@@ -40,6 +41,18 @@ public static class C06OwnerAdminHttpContract
         value is not null&&long.TryParse(value,System.Globalization.NumberStyles.None,
             System.Globalization.CultureInfo.InvariantCulture,out var parsed)&&parsed>0&&
             value==parsed.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static bool NonEmptyKey(string? value)=>Guid.TryParseExact(value,"D",out var id)&&id!=Guid.Empty;
+    private static bool CeilingCursor(string value)
+    {
+        if(value.Length!=112)return false;
+        try
+        {
+            var envelope=Convert.FromBase64String(value);
+            return envelope.Length==84&&Convert.ToBase64String(envelope)==value;
+        }
+        catch(FormatException){return false;}
+    }
 
     public static bool TryApply(string operation,IReadOnlyDictionary<string,string> intent,
         OperationalIdentityResult result,out OperationalIdentityResult safe)
@@ -69,6 +82,43 @@ public static class C06OwnerAdminHttpContract
                     roleId=item.RoleId,roleCode=item.RoleCode,command=item.Command,expectedRevision=item.ExpectedRevision});
             }
             safe=new(true,new {items}){SessionExpiresAtUtc=sessionUntil,SessionIdleMinutes=result.SessionIdleMinutes};
+            return true;
+        }
+        if(operation=="owner/ceilings/catalog")
+        {
+            if(result.Value is not C06OwnerCeilingCatalog catalog||catalog.Items is null||catalog.Items.Count>8||
+               (catalog.NextCursor is not null&&(catalog.Items.Count!=8||!CeilingCursor(catalog.NextCursor))))return false;
+            var seen=new HashSet<(Guid,Guid,Guid)>();
+            var items=new List<object>(catalog.Items.Count);
+            foreach(var item in catalog.Items)
+            {
+                if(item is null||item.AuthorityId==Guid.Empty||item.ApprovalReference==Guid.Empty||
+                   item.AuthorityId==item.ApprovalReference||item.BranchId==Guid.Empty||item.ResourceId==Guid.Empty||
+                   item.MembershipId==Guid.Empty||!seen.Add((item.BranchId,item.ResourceId,item.MembershipId))||
+                   item.AuthorityRevision!="1"||!PositiveRevision(item.EntitlementRevision)||
+                   !PositiveRevision(item.MembershipRevision)||!PositiveRevision(item.AccountRevision)||
+                   item.MayAssign is not ("true" or "false")||item.MayRevoke is not ("true" or "false"))return false;
+                if(item.Command=="issue")
+                {
+                    if(item.ExpectedRevision!="0"||(item.MayAssign=="false"&&item.MayRevoke=="false")||
+                       !NonEmptyKey(item.RootApprovalReference)||!NonEmptyKey(item.SourceGrantId)||
+                       !PositiveRevision(item.SourceRevision)||item.PriorIssueEventId!="none"||
+                       !DateTimeOffset.TryParseExact(item.ExpiresAtUtc,"O",System.Globalization.CultureInfo.InvariantCulture,
+                           System.Globalization.DateTimeStyles.None,out var expiry)||expiry.Offset!=TimeSpan.Zero||
+                       expiry.Ticks%10!=0||expiry<=DateTimeOffset.UtcNow)return false;
+                }
+                else if(item.Command!="revoke"||item.ExpectedRevision!="1"||item.MayAssign!="false"||item.MayRevoke!="false"||
+                    item.ExpiresAtUtc!="none"||item.RootApprovalReference!="none"||item.SourceGrantId!="none"||
+                    item.SourceRevision!="0"||!NonEmptyKey(item.PriorIssueEventId))return false;
+                items.Add(new {authorityId=item.AuthorityId,approvalReference=item.ApprovalReference,
+                    authorityRevision=item.AuthorityRevision,entitlementRevision=item.EntitlementRevision,
+                    command=item.Command,expectedRevision=item.ExpectedRevision,branchId=item.BranchId,resourceId=item.ResourceId,
+                    membershipId=item.MembershipId,membershipRevision=item.MembershipRevision,accountRevision=item.AccountRevision,
+                    mayAssign=item.MayAssign,mayRevoke=item.MayRevoke,expiresAtUtc=item.ExpiresAtUtc,
+                    rootApprovalReference=item.RootApprovalReference,sourceGrantId=item.SourceGrantId,sourceRevision=item.SourceRevision,
+                    priorIssueEventId=item.PriorIssueEventId});
+            }
+            safe=new(true,new {items,nextCursor=catalog.NextCursor}){SessionExpiresAtUtc=sessionUntil,SessionIdleMinutes=result.SessionIdleMinutes};
             return true;
         }
         object value;
