@@ -10,6 +10,7 @@ PATHS=frozenset(["backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegat
 PATHS=PATHS | {"backend/tests/Crecisol.C06Delegation.FlowTests/OwnerCeilingFlowFixture.cs","database/tests/c06_11_owner_ceiling_flow_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Application/Identity/C06OwnerAdministrationContracts.cs","backend/src/Crecisol.Api/Contracts/C06OwnerAdminHttpContract.cs","docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json"}
 PATHS=PATHS | {"frontend/src/app/pages/owner-role-editor.component.ts","frontend/src/app/pages/owner-role-editor.component.html","frontend/src/app/pages/owner-ceiling-editor.component.ts","frontend/src/app/pages/owner-ceiling-editor.component.html"}
+PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeWriteHttpContract.cs","docs/c06/C06_11_CATALOGO_PUBLICACION_AVISOS_V1.json"}
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -414,6 +415,8 @@ HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalI
 HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].extend([["import { decodeOwnerRoleCatalog, decodeOwnerRoleReceipt, exactOwnerRoleChoice, type OwnerRoleChoice } from './delegation-client.model';","import { decodeOwnerRoleCatalog, decodeOwnerRoleReceipt, exactOwnerRoleChoice, type OwnerRoleChoice, decodeOwnerCeilingPage, decodeOwnerCeilingReceipt, exactOwnerCeilingChoice, type OwnerCeilingChoice, type OwnerCeilingPage } from './delegation-client.model';"],["  private async privacyPost(operation:'list'|'prepare'|'confirm',body:object):Promise<unknown>{","  private async ownerCeilingPost(operation:'catalog'|'prepare'|'confirm',body:object):Promise<unknown>{\n    const revision=this.sessionRevision,context=this.delegationContext();\n    if(this.state()!=='authenticated')throw new Error('identity_unavailable');\n    const response=await this.post<unknown>('owner/ceilings/'+operation,body);\n    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')\n      throw new Error('identity_unavailable');\n    return response;\n  }\n  async ownerCeilingCatalog(cursor='start'):Promise<OwnerCeilingPage>{\n    return decodeOwnerCeilingPage(await this.ownerCeilingPost('catalog',{cursor}));\n  }\n  async ownerCeilingPrepare(choice:OwnerCeilingChoice):Promise<DelegationChallenge>{\n    return decodeDelegationChallenge(await this.ownerCeilingPost('prepare',exactOwnerCeilingChoice(choice)));\n  }\n  async ownerCeilingConfirm(choice:OwnerCeilingChoice,challenge:string,code:string):Promise<void>{\n    decodeOwnerCeilingReceipt(await this.ownerCeilingPost('confirm',{...exactOwnerCeilingChoice(choice),challenge,code}),choice);\n  }\n\n  private async privacyPost(operation:'list'|'prepare'|'confirm',body:object):Promise<unknown>{"]])
 HISTORICAL_EDITS["frontend/src/app/pages/identity-flow-views.component.ts"].extend([["import { OwnerRoleEditorComponent } from './owner-role-editor.component';","import { OwnerRoleEditorComponent } from './owner-role-editor.component';\nimport { OwnerCeilingEditorComponent } from './owner-ceiling-editor.component';"],["PrivacyReviewComponent, OwnerRoleEditorComponent],","PrivacyReviewComponent, OwnerRoleEditorComponent, OwnerCeilingEditorComponent],"]])
 HISTORICAL_EDITS["frontend/src/app/pages/identity-workspace.component.html"].extend([["  <cs-owner-role-editor />\n  <cs-delegation-editor />","  <cs-owner-role-editor />\n  <cs-owner-ceiling-editor />\n  <cs-delegation-editor />"]])
+# Independent, default-off structured publication transport; preserve the read overlay.
+HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].extend([["        // Notice discovery is a separate read-only laboratory surface.","        // Structured publication has its own independent HTTP gate. The\n        // subject's read surface and the review overlay confer no resolver authority.\n        if (C06PrivacyNoticeWriteHttpContract.Operations.Any(Operations.ContainsKey) ||\n            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||\n            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||\n            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||\n            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||\n            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||\n            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains))\n            throw new InvalidOperationException(\"Privacy notice publication route inventory collision.\");\n        if (C06PrivacyNoticeWriteHttpContract.Enabled)\n            foreach (var operation in C06PrivacyNoticeWriteHttpContract.Operations)\n            {\n                var selected = operation;\n                endpoints.MapPost(\"/api/v1/identity/\" + selected,\n                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));\n            }\n        // Notice discovery is a separate read-only laboratory surface."],["        var ownerAdmin = C06OwnerAdminHttpContract.TryFields(operation, out var ownerFields);\n        var expectedFields = ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];","        var ownerAdmin = C06OwnerAdminHttpContract.TryFields(operation, out var ownerFields);\n        var noticeWrite = C06PrivacyNoticeWriteHttpContract.TryFields(operation, out var noticeWriteFields);\n        var expectedFields = noticeWrite ? noticeWriteFields! : ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];"],["        if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();","        if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();\n        if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.Enabled) return Results.NotFound();"],["                    if (ownerAdmin && name == \"code\" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))\n                        return Results.BadRequest();","                    if (ownerAdmin && name == \"code\" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))\n                        return Results.BadRequest();\n                    if (noticeWrite && name == \"code\" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))\n                        return Results.BadRequest();"],["            if (notice)\n            {\n                if (!C06PrivacyNoticeHttpContract.TryApply","            if (noticeWrite)\n            {\n                if (!C06PrivacyNoticeWriteHttpContract.TryApply(operation, fields, result, out var publicationSafe))\n                    return Results.Unauthorized();\n                if (browser) return browserTransport.Receipt(context, operation, publicationSafe, browserSession);\n                return publicationSafe.Allowed ? Results.Ok(publicationSafe.Value) : Results.Unauthorized();\n            }\n            if (notice)\n            {\n                if (!C06PrivacyNoticeHttpContract.TryApply"]])
 HISTORICAL_MODS=frozenset(HISTORICAL_EDITS) | {"qa/c06_02_role_model_audit.py"}
 
 def historical_product_end():
@@ -947,10 +950,28 @@ def main():
          ceiling_catalog_row["continuation"]=="ninth_fully_authorized_scope_only" and
          ceiling_catalog_row["cursor"]=="opaque_session_bound_5_minutes",
          "owner ceiling discovery must remain bounded and read-only")
-    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,3] and
-         len(set().union(*expected_routes))==98,"reviewed identity route inventory collision")
+    publication=load_catalog("docs/c06/C06_11_CATALOGO_PUBLICACION_AVISOS_V1.json")
+    publication_routes={"/api/v1/identity/privacy/notice/prepare","/api/v1/identity/privacy/notice/confirm"}
+    need(publication["schema_version"]==1 and publication["authority"]=="LAB_ONLY_NOT_GRANTABLE" and
+         publication["scope"]=="structured_notice_publication_only" and publication["activated_normative"]==[] and
+         publication["default_enabled"] is False and publication["writer_flag"]=="CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED" and
+         publication["http_flag"]=="CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED" and
+         len(publication["actions"])==2 and {r["http_route"] for r in publication["actions"]}==publication_routes,
+         "notice publication authority or inventory drift")
+    for row in publication["actions"]:
+        confirming=row["operation_code"]=="privacy/notice/confirm"
+        need(row["operation_code"] in ("privacy/notice/prepare","privacy/notice/confirm") and
+             row["http_route"]=="/api/v1/identity/"+row["operation_code"] and row["method"]=="POST" and
+             row["requires_independent_resolver"] is True and row["requires_fresh_mfa"]==confirming and
+             row["normative_grantable"] is False and row["cache_control"]=="no-store, private" and row["denied_payload"]=="empty" and
+             row["required_fields"]==["requestId","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision"]+(["challenge","code"] if confirming else []) and
+             row["response_fields"]==(["requestId","publicationId","revision","status","recordedAtUtc","disposition"] if confirming else ["challenge","expiresAtUtc"]),
+             "notice publication metadata drift")
+    expected_routes.append(publication_routes)
+    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,3,2] and
+         len(set().union(*expected_routes))==100,"reviewed identity route inventory collision")
     wire_fixture=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs").read_text(encoding="utf-8")
-    for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice","OwnerRole","OwnerCeiling"),expected_routes):
+    for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice","OwnerRole","OwnerCeiling","NoticeWrite"),expected_routes):
         matches=re.findall(r"private static readonly string\[\] "+label+r"Routes\s*=\s*\[([\s\S]*?)\];",wire_fixture)
         need(len(matches)==1,"missing route oracle "+label)
         routes=re.findall(r'"([^"]+)"',matches[0])
@@ -1133,8 +1154,26 @@ def main():
          "Notice history provenance inconsistent." in notice_flow and
          "no notice HTTP mapping even with internal flag" in notice_test,
          "notice read/history provenance and real disabled HTTP oracle missing")
-    need(all(op not in transport and op not in wire_fixture for op in ("privacy/notice/prepare","privacy/notice/confirm")),
-         "notice write routes must remain internal")
+    publication_contract=(ROOT/"backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeWriteHttpContract.cs").read_text(encoding="utf-8")
+    pairs=re.findall(r'\["([^"]+)"\]\s*=\s*\[([^\]]*)\]',publication_contract)
+    need({op:re.findall(r'"([^"]+)"',fields) for op,fields in pairs}=={
+         row["operation_code"]:row["required_fields"] for row in publication["actions"]} and len(pairs)==2,
+         "publication contract fields drift")
+    for invariant in ('GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED")=="true"&&',
+                      'GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED")=="true"',
+                      'intent.Count!=names.Length','Guid.TryParseExact(intent["requestId"],"D",out var request)',
+                      'Revision(intent["expectedRevision"],0,long.MaxValue-1,out var expected)',
+                      'code.All(char.IsAsciiDigit)','if(!result.Allowed)return true','p.ExpiresAtUtc>now.AddMinutes(5)',
+                      'p.ExpiresAtUtc>until','receipt.RequestId!=request','receipt.Revision!=expected+1',
+                      'C06PrivacyNoticeHttpContract.TryApply("privacy/notice/read",intent["requestId"],result,out safe)'):
+        need(invariant in publication_contract,"notice publication closed projection missing "+invariant)
+    need("JsonSerializer.Serialize" not in publication_contract and "CategoryExecutionId" not in publication_contract and
+         "AuthorityEvidenceId" not in publication_contract and
+         'if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.Enabled) return Results.NotFound();' in transport and
+         'if (noticeWrite && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))' in transport and
+         'C06PrivacyNoticeWriteHttpContract.TryApply(operation, fields, result, out var publicationSafe)' in transport and
+         'Include("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",NoticeWriteRoutes)' in wire_fixture,
+         "publication transport gate, exact MFA or minimal response drift")
     need('Include("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED",NoticeRoutes)' in wire_fixture and
          'GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED")=="true"' in wire_fixture,
          "notice inventory requires both independent flags")
@@ -2116,7 +2155,7 @@ def main():
          "locator('.delegation-review__summary')).toHaveCount(1)" in owner_spec and
          owner_spec.count("locator('#owner-ceiling-selection-error')).toBeFocused()")==2,
          "ceiling editor must show focused local validation and a single compact MFA summary")
-    print("PASS C06-11 DELEGATION 138 isolated paths; bounded owner role and ceiling discovery and secure editor; no normative activation")
+    print("PASS C06-11 DELEGATION 140 isolated paths; bounded owner administration and independent structured notice publication; no normative activation")
 
 if __name__=="__main__":
     main()
