@@ -1323,6 +1323,30 @@ def main():
     need("c06_privacy_res_source_test" in principal_names and
          "c06_privacy_res_source_test" in source_tests and all(0<len(name)<=32 for name in principal_names),
          "invalid disposable MySQL principal name")
+    for invariant in ("catalog genuine MFA intake receipt","catalog genuine independent assessment MFA",
+                      "catalog genuine independent attestation MFA","catalog exact real review provenance",
+                      "catalog actual fourth authorized choice yields opaque continuation",
+                      "catalog real cursor rejects another session of same resolver","catalog real cursor rejects another actor",
+                      "catalog real cursor rejects authenticated ciphertext tampering",
+                      "catalog real continuation exhaustive without duplicates or foreign choices",
+                      "catalog existing cursor rechecks revoked continuation and reveals nothing",
+                      "catalog restart excludes revoked choice and has no phantom continuation",
+                      "catalog multipage and revocation preserve publication proof factor and audit",
+                      'MEASURE C06-11 NOTICE CATALOG eligible=4','await FreshStep(accounts[0],factorIds[0])',
+                      'await FreshStep(accounts[1],factorIds[1])'):
+        need(invariant in notice_test,"missing genuine multipage catalog oracle "+invariant)
+    need('C06_PRIVACY_NOTICE_INTAKE_DSN=' in notice_fixture and
+         'User ID=c06_delegation_flow_test' in notice_fixture and
+         '"12" "four original plus eight genuine catalog review MFA transitions"' in notice_fixture and
+         '"8" "four original plus four genuine catalog requests remain pending"' in notice_fixture,
+         "catalog fixture must preserve source/receipt/provenance separation")
+    for protected in ("c06_privacy_request_intent","c06_privacy_request","c06_privacy_review_event",
+                      "c06_privacy_review_confirmation","c06_privacy_review_provenance","c06_privacy_notice_event",
+                      "c06_privacy_notice_confirmation"):
+        for grant in re.findall(r"(?i)GRANT\s+([^;]+?)\s+ON\s+crecisol_c05\."+protected+
+                                r"\s+TO\s+'c06_delegation_fixture_test'",notice_fixture):
+            need(not re.search(r"(?i)\b(INSERT|UPDATE|DELETE|ALL)\b",grant),
+                 "catalog fixture must never write protected evidence "+protected)
     notice_model=(ROOT/"frontend/src/app/identity/privacy-notice-client.model.ts").read_text(encoding="utf-8")
     notice_portal=(ROOT/"frontend/src/app/pages/privacy-requests.component.ts").read_text(encoding="utf-8")
     notice_template=(ROOT/"frontend/src/app/pages/privacy-requests.component.html").read_text(encoding="utf-8")

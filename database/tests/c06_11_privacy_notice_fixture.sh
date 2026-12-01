@@ -30,6 +30,15 @@ sql "INSERT INTO c05_identity_account(account_id,login_lookup_hmac,mailbox_ciphe
  $(basis_sql "$T" "$Q_access" "$notice_basis" 2 "$queue_policy_access" 1 NULL 1 0 NULL 0);
  $(authority_sql "$T" "$Q_access" "$notice_authority_a" 1 "$notice_reviewer_a" "$notice_member_a");
  $(authority_sql "$T" "$Q_access" "$notice_authority_b" 1 "$notice_reviewer_b" "$notice_member_b");"
+# Independent, disposable catalog subject; real intake via the existing intake
+# principal, never through the notice principal or the source fixture.
+notice_catalog_subject="$(openssl rand -hex 16)"
+notice_catalog_member="$(openssl rand -hex 16)"
+notice_catalog_login="$(openssl rand -hex 32)"
+sql "INSERT INTO c05_identity_account(account_id,login_lookup_hmac,mailbox_ciphertext,mailbox_nonce,mailbox_tag,mailbox_key_version,password_phc,mailbox_verified_at_utc,account_state,created_at_utc,updated_at_utc)
+ VALUES(UNHEX('$notice_catalog_subject'),UNHEX('$notice_catalog_login'),X'00',REPEAT(X'00',12),REPEAT(X'00',16),1,'synthetic',UTC_TIMESTAMP(6),1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6));
+ INSERT INTO c05_identity_membership(tenant_id,membership_id,account_id,membership_state,role_code,granted_at_utc,expires_at_utc,created_at_utc)
+ VALUES($T,UNHEX('$notice_catalog_member'),UNHEX('$notice_catalog_subject'),1,'MEMBER',UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,UTC_TIMESTAMP(6)+INTERVAL 1 DAY,UTC_TIMESTAMP(6));"
 notice_runtime_password="$(openssl rand -hex 24)"
 notice_rollback_password="$(openssl rand -hex 24)"
 sql "CREATE USER 'c06_privacy_notice_test'@'%' IDENTIFIED BY '$notice_runtime_password';
@@ -58,18 +67,26 @@ sql "GRANT INSERT ON crecisol_c05.c06_privacy_notice_event TO 'c06_privacy_notic
      GRANT UPDATE(withdrawn_at_utc) ON crecisol_c05.c06_privacy_resolution_recipient TO 'c06_delegation_fixture_test'@'%';
      GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_resolution_plan TO 'c06_delegation_fixture_test'@'%';
      GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_resolution_authority TO 'c06_delegation_fixture_test'@'%';
+     GRANT UPDATE(revoked_at_utc) ON crecisol_c05.c06_privacy_resolution_authority TO 'c06_delegation_fixture_test'@'%';
+     GRANT INSERT ON crecisol_c05.c06_privacy_review_basis TO 'c06_delegation_fixture_test'@'%';
+     GRANT INSERT ON crecisol_c05.c06_privacy_review_authority TO 'c06_delegation_fixture_test'@'%';
      GRANT SELECT ON crecisol_c05.c06_privacy_notice_confirmation TO 'c06_delegation_fixture_test'@'%';
      GRANT SELECT ON crecisol_c05.c06_privacy_notice_event TO 'c06_delegation_fixture_test'@'%';"
 # The fixture principal CANNOT write confirmations, provenance or notices.
 C06_PRIVACY_NOTICE_TESTS=1 \
+C06_NOTICE_CATALOG_SUBJECT="$notice_catalog_subject" \
+C06_NOTICE_CATALOG_MEMBER="$notice_catalog_member" \
+C06_PRIVACY_NOTICE_INTAKE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_delegation_flow_test;Password=$runtime_password;SslMode=None;Pooling=False" \
 C06_DELEGATION_FIXTURE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_delegation_fixture_test;Password=$fixture_password;SslMode=None;Pooling=False" \
 C06_PRIVACY_NOTICE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_privacy_notice_test;Password=$notice_runtime_password;SslMode=None;Pooling=False" \
 C06_PRIVACY_NOTICE_ROLLBACK_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_privacy_notice_rollback_test;Password=$notice_rollback_password;SslMode=None;Pooling=False" \
   dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj"
 assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "1" "exact one protected notice"
 assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL" "1" "exact one consumed notice proof"
-assert "SELECT COUNT(*) FROM c06_privacy_review_provenance" "4" "two previous and two notice review MFA transitions"
-assert "SELECT COUNT(*) FROM c06_privacy_request WHERE disposition_state='pending'" "4" "notice does not fulfil original request"
+assert "SELECT COUNT(*) FROM c06_privacy_review_provenance" "12" "four original plus eight genuine catalog review MFA transitions"
+assert "SELECT COUNT(*) FROM c06_privacy_request WHERE disposition_state='pending'" "8" "four original plus four genuine catalog requests remain pending"
+assert "SELECT COUNT(*) FROM c06_privacy_request WHERE account_id=UNHEX('$notice_catalog_subject') AND right_code='access' AND category_code='identity'" "4" "exact four extra real catalog receipts"
+assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority WHERE resolver_account_id=UNHEX(REPEAT('37',16)) AND effect_code=1 AND revoked_at_utc IS NOT NULL" "1" "exact catalog authority revoked"
 assert "SELECT COUNT(*) FROM c05_identity_private_resource" "3" "notice never mutates private category records"
 reject "UPDATE c06_privacy_notice_event SET status_code=2" "notice status immutable" 1644
 reject "DELETE FROM c06_privacy_notice_event" "notice history immutable" 1644

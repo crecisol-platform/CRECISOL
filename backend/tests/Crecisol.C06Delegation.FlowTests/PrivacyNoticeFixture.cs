@@ -27,17 +27,29 @@ internal static class PrivacyNoticeFixture
         var fixture=Isolated("C06_DELEGATION_FIXTURE_DSN","c06_delegation_fixture_test");
         var runtime=Isolated("C06_PRIVACY_NOTICE_DSN","c06_privacy_notice_test");
         var rollback=Isolated("C06_PRIVACY_NOTICE_ROLLBACK_DSN","c06_privacy_notice_rollback_test");
-        if(fixture.Port!=runtime.Port||fixture.Port!=rollback.Port)throw new InvalidOperationException("Notice fixture port mismatch.");
+        var intake=Isolated("C06_PRIVACY_NOTICE_INTAKE_DSN","c06_delegation_flow_test");
+        if(fixture.Port!=runtime.Port||fixture.Port!=rollback.Port||fixture.Port!=intake.Port)
+            throw new InvalidOperationException("Notice fixture port mismatch.");
         await using var db=new MySqlConnection(fixture.ConnectionString);await db.OpenAsync();
         static Guid Id(string hex)=>new(Convert.FromHexString(string.Concat(Enumerable.Repeat(hex,16))),true);
         static byte[] Key(Guid id)=>id.ToByteArray(true);
         static string Hex(byte[] bytes)=>Convert.ToHexString(bytes);
         var t=Key(Id("11"));var subject=Key(Id("31"));var qPolicy=Key(Id("94"));var qBasis=Key(Id("b7"));
-        var accounts=new[]{Key(Id("38")),Key(Id("39")),Key(Id("37")),subject};
-        var members=new[]{Key(Id("48")),Key(Id("49")),Key(Id("47")),Key(Id("41"))};
-        var factorIds=new[]{Key(Guid.NewGuid()),Key(Guid.NewGuid()),Key(Guid.NewGuid())};
-        var seeds=new[]{TotpSha1Verifier.GenerateSeed(),TotpSha1Verifier.GenerateSeed(),TotpSha1Verifier.GenerateSeed()};
-        var tokens=Enumerable.Range(0,5).Select(_=>Hex(RandomNumberGenerator.GetBytes(32))).ToArray();
+        static byte[] FixtureId(string variable)
+        {
+            var value=Environment.GetEnvironmentVariable(variable);
+            if(value is not {Length:32}||!value.All(Uri.IsHexDigit))throw new InvalidOperationException("Synthetic catalog identity required.");
+            var bytes=Convert.FromHexString(value);
+            if(new Guid(bytes,true)==Guid.Empty)throw new InvalidOperationException("Empty synthetic catalog identity.");
+            return bytes;
+        }
+        var catalogSubject=FixtureId("C06_NOTICE_CATALOG_SUBJECT");
+        var catalogMember=FixtureId("C06_NOTICE_CATALOG_MEMBER");
+        var accounts=new[]{Key(Id("38")),Key(Id("39")),Key(Id("37")),subject,catalogSubject};
+        var members=new[]{Key(Id("48")),Key(Id("49")),Key(Id("47")),Key(Id("41")),catalogMember};
+        var factorIds=Enumerable.Range(0,4).Select(_=>Key(Guid.NewGuid())).ToArray();
+        var seeds=Enumerable.Range(0,4).Select(_=>TotpSha1Verifier.GenerateSeed()).ToArray();
+        var tokens=Enumerable.Range(0,6).Select(_=>Hex(RandomNumberGenerator.GetBytes(32))).ToArray();
         var tokenKey=RandomNumberGenerator.GetBytes(32);var encryption=RandomNumberGenerator.GetBytes(32);
         var login=RandomNumberGenerator.GetBytes(32);var mailbox=RandomNumberGenerator.GetBytes(32);
         var ct=CancellationToken.None;int checks=0;
@@ -554,10 +566,185 @@ internal static class PrivacyNoticeFixture
             await WireDeny(read,discovery,HttpStatusCode.Unauthorized,"notice HTTP withdrawal fails closed");
             Check(await Notices()==1&&await Consumed()==1&&await SuccessAudit()==1,
                 "denials preserve immutable publication and exact proof");
+            // Four genuinely received extra requests, not SQL-invented intake,
+            // assessment, attestation, confirmations or provenance.
+            using var intakeFlow=new MySqlOperationalIdentityFlow(intake.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox);
+            var extraNonce=RandomNumberGenerator.GetBytes(12);var extraCipher=new byte[seeds[3].Length];var extraTag=new byte[16];
+            try
+            {
+                using(var aes=new AesGcm(encryption,16))
+                    aes.Encrypt(extraNonce,seeds[3],extraCipher,extraTag,Encoding.UTF8.GetBytes(
+                        "C05/operational/v1/factor:"+Hex(catalogSubject)+Hex(factorIds[3])));
+                Check(await Exec("""
+                    INSERT INTO c05_identity_mfa_factor
+                    (account_id,factor_id,factor_kind,protected_secret,secret_nonce,secret_tag,key_version,factor_state,enrolled_at_utc)
+                    VALUES(@a,@f,1,@cipher,@nonce,@tag,1,1,UTC_TIMESTAMP(6)-INTERVAL 2 MINUTE)
+                    """,("a",catalogSubject),("f",factorIds[3]),("cipher",extraCipher),("nonce",extraNonce),("tag",extraTag))==1,
+                    "catalog synthetic subject independent factor");
+            }
+            finally{CryptographicOperations.ZeroMemory(extraCipher);}
+            await Session(4,factorIds[3],tokens[5]);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED","true");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED","true");
+            async Task FreshStep(byte[] a,byte[] f)
+            {
+                var raw=await Scalar("SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f",("a",a),("f",f));
+                var accepted=raw is null or DBNull?-1:Convert.ToInt64(raw,CultureInfo.InvariantCulture);
+                var deadline=DateTimeOffset.UtcNow.AddSeconds(65);
+                while(TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow)<=accepted)
+                {
+                    if(DateTimeOffset.UtcNow>=deadline)throw new InvalidOperationException("Fresh real TOTP window unavailable.");
+                    await Task.Delay(250,ct);
+                }
+            }
+            var extraRequests=new HashSet<Guid>();
+            var extraAuthorities=new Dictionary<Guid,byte[]>();
+            for(int n=0;n<4;n++)
+            {
+                await FreshStep(catalogSubject,factorIds[3]);
+                var intakeFields=new Dictionary<string,string>(StringComparer.Ordinal)
+                {
+                    ["requestKey"]=Guid.NewGuid().ToString("D"),["right"]="access",["category"]="identity",
+                    ["reason"]="Synthetic catalog pagination request "+n.ToString(CultureInfo.InvariantCulture)
+                };
+                var intakeProofResult=await intakeFlow.ExecuteAsync(new("delegation-a.example.test","::ffff:127.0.0.5",
+                    "privacy/requests/prepare",intakeFields,tokens[5]),ct);
+                Check(intakeProofResult.Allowed&&intakeProofResult.Value is C06PrivacyPreparation,"catalog genuine intake preparation");
+                var intakeProof=(C06PrivacyPreparation)intakeProofResult.Value!;
+                var intakeResult=await intakeFlow.ExecuteAsync(new("delegation-a.example.test","::ffff:127.0.0.5",
+                    "privacy/requests/confirm",Confirm(intakeFields,intakeProof,Code(3)),tokens[5]),ct);
+                Check(intakeResult.Allowed&&intakeResult.Value is C06PrivacyReceipt,"catalog genuine MFA intake receipt");
+                var intakeReceipt=(C06PrivacyReceipt)intakeResult.Value!;
+                Check(extraRequests.Add(intakeReceipt.RequestId)&&intakeReceipt.Right=="access"&&intakeReceipt.Category=="identity",
+                    "catalog distinct real receipt");
+                var extraQ=Key(intakeReceipt.RequestId);var extraBasis=Key(Guid.NewGuid());
+                Check(await Exec("""
+                    INSERT INTO c06_privacy_review_basis
+                    (tenant_id,request_id,basis_id,revision,policy_id,policy_revision,identity_ref,purpose_ref,legal_ref,
+                     retention_ref,hold_ref,verification_ref,applicability,retention_state,retain_until_utc,hold_state,evaluated_at_utc)
+                    VALUES(@t,@q,@id,1,@policy,1,@ref,@ref,NULL,@ref,@ref,@ref,1,0,NULL,0,UTC_TIMESTAMP(6))
+                    """,("t",t),("q",extraQ),("id",extraBasis),("policy",qPolicy),("ref",Key(Guid.NewGuid())))==1,
+                    "catalog independent missing-evidence basis");
+                for(int reviewer=0;reviewer<2;reviewer++)
+                {
+                    Check(await Exec("""
+                        INSERT INTO c06_privacy_review_authority
+                        (tenant_id,request_id,authority_id,revision,reviewer_account_id,reviewer_membership_id,
+                         account_revision,membership_revision,authority_ref,may_assess,may_attest,valid_from_utc,valid_until_utc)
+                        SELECT @t,@q,@id,1,a.account_id,m.membership_id,a.security_revision,m.approval_revision,
+                          @ref,@assess,@attest,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 20 MINUTE
+                        FROM c05_identity_account a JOIN c05_identity_membership m ON m.account_id=a.account_id
+                        WHERE a.account_id=@a AND m.tenant_id=@t AND m.membership_id=@m
+                        """,("t",t),("q",extraQ),("id",Key(Guid.NewGuid())),("ref",Key(Guid.NewGuid())),
+                        ("assess",reviewer==0?1:0),("attest",reviewer==1?1:0),("a",accounts[reviewer]),("m",members[reviewer]))==1,
+                        "catalog separate exact reviewer authority");
+                }
+                var reviewFields=new Dictionary<string,string>(StringComparer.Ordinal)
+                {
+                    ["requestId"]=intakeReceipt.RequestId.ToString("D"),["command"]="assess",["expectedRevision"]="0",
+                    ["policyRevision"]="1",["basisRevision"]="1",["authorityRevision"]="1",["outcome"]="needs-evidence"
+                };
+                await FreshStep(accounts[0],factorIds[0]);
+                var assessProof=await Prepare("privacy/review/prepare",reviewFields,0);
+                var assessed=await Call("privacy/review/confirm",Confirm(reviewFields,assessProof,Code(0)),0);
+                Check(assessed.Allowed&&assessed.Value is C06PrivacyReviewReceipt {Revision:1,Outcome:C06PrivacyReviewOutcome.NeedsEvidence},
+                    "catalog genuine independent assessment MFA");
+                var attestFields=Change(Change(reviewFields,"command","attest"),"expectedRevision","1");
+                await FreshStep(accounts[1],factorIds[1]);
+                var attestProof=await Prepare("privacy/review/prepare",attestFields,1);
+                var attested=await Call("privacy/review/confirm",Confirm(attestFields,attestProof,Code(1)),1);
+                Check(attested.Allowed&&attested.Value is C06PrivacyReviewReceipt {Revision:2,Outcome:C06PrivacyReviewOutcome.NeedsEvidence},
+                    "catalog genuine independent attestation MFA");
+                var extraAttestation=(C06PrivacyReviewReceipt)attested.Value!;
+                Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_review_provenance WHERE tenant_id=@t AND request_id=@q",
+                    ("t",t),("q",extraQ)))==2,"catalog exact real review provenance");
+                Check(await Exec("""
+                    INSERT INTO c06_privacy_resolution_recipient
+                    (tenant_id,request_id,recipient_id,revision,subject_account_id,verification_ref,valid_from_utc,valid_until_utc)
+                    VALUES(@t,@q,@id,1,@subject,@ref,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 20 MINUTE)
+                    """,("t",t),("q",extraQ),("id",Key(Guid.NewGuid())),("subject",catalogSubject),("ref",Key(Guid.NewGuid())))==1,
+                    "catalog exact verified recipient source");
+                Check(await Exec("""
+                    INSERT INTO c06_privacy_resolution_plan
+                    (tenant_id,request_id,plan_id,revision,attestation_id,attestation_revision,policy_id,policy_revision,
+                     basis_id,basis_revision,response_template_id,response_template_revision,effect_code,approval_ref,
+                     protected_records_excluded,valid_from_utc,valid_until_utc)
+                    VALUES(@t,@q,@id,1,@att,2,@policy,1,@basis,1,@template,1,1,@ref,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE)
+                    """,("t",t),("q",extraQ),("id",Key(Guid.NewGuid())),("att",Key(extraAttestation.EventId)),("policy",qPolicy),
+                    ("basis",extraBasis),("template",Key(Guid.NewGuid())),("ref",Key(Guid.NewGuid())))==1,
+                    "catalog notice-only plan backed by real reviews");
+                var extraAuthority=Key(Guid.NewGuid());extraAuthorities.Add(intakeReceipt.RequestId,extraAuthority);
+                Check(await Exec("""
+                    INSERT INTO c06_privacy_resolution_authority
+                    (tenant_id,request_id,authority_id,revision,resolver_account_id,resolver_membership_id,account_revision,
+                     membership_revision,approval_ref,effect_code,valid_from_utc,valid_until_utc)
+                    SELECT @t,@q,@id,1,a.account_id,m.membership_id,a.security_revision,m.approval_revision,
+                      @ref,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE
+                    FROM c05_identity_account a JOIN c05_identity_membership m ON m.account_id=a.account_id
+                    WHERE a.account_id=@a AND m.tenant_id=@t AND m.membership_id=@m
+                    """,("t",t),("q",extraQ),("id",extraAuthority),("ref",Key(Guid.NewGuid())),("a",accounts[2]),("m",members[2]))==1,
+                    "catalog independent resolution authority");
+            }
+            var catalogCounter=await Counter();
+            var catalogProofs=Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation"));
+            async Task<(Guid[] Ids,string? Next,double Ms)> RealPage(string cursor)
+            {
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                using var response=await writeWire.Send(catalog,Change(firstPage,"cursor",cursor),tokens[2],browser:true);
+                timer.Stop();
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                    "catalog real multi-request HTTP page");
+                using var json=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
+                var page=json.RootElement;
+                var rows=page.GetProperty("items").EnumerateArray().ToArray();
+                Check(page.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(new[]{"items","nextCursor"})&&
+                    rows.Length<=3&&rows.All(row=>row.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(
+                        new[]{"requestId","right","category","submittedAtUtc","expectedRevision","planRevision","recipientRevision",
+                            "authorityRevision","attestationRevision","outcome","disposition"})&&
+                        row.GetProperty("right").GetString()=="access"&&row.GetProperty("category").GetString()=="identity"&&
+                        row.GetProperty("expectedRevision").GetString()=="0"&&row.GetProperty("planRevision").GetString()=="1"&&
+                        row.GetProperty("recipientRevision").GetString()=="1"&&row.GetProperty("authorityRevision").GetString()=="1"&&
+                        row.GetProperty("attestationRevision").GetString()=="2"&&row.GetProperty("outcome").GetString()=="needs-evidence"&&
+                        row.GetProperty("disposition").GetString()=="pending"),"catalog real page closed projection");
+                return (rows.Select(row=>row.GetProperty("requestId").GetGuid()).ToArray(),page.GetProperty("nextCursor").GetString(),timer.Elapsed.TotalMilliseconds);
+            }
+            var page1=await RealPage("start");
+            Check(page1.Ids.Length==3&&page1.Ids.Distinct().Count()==3&&page1.Ids.All(extraRequests.Contains)&&
+                page1.Next is {Length:72},"catalog actual fourth authorized choice yields opaque continuation");
+            var continuation=page1.Next!;
+            await WriteDeny(catalog,Change(firstPage,"cursor",continuation),HttpStatusCode.Unauthorized,
+                "catalog real cursor rejects another session of same resolver",who:4);
+            await WriteDeny(catalog,Change(firstPage,"cursor",continuation),HttpStatusCode.Unauthorized,
+                "catalog real cursor rejects another actor",who:0);
+            var damaged=Convert.FromBase64String(continuation);damaged[0]^=1;
+            await WriteDeny(catalog,Change(firstPage,"cursor",Convert.ToBase64String(damaged)),HttpStatusCode.Unauthorized,
+                "catalog real cursor rejects authenticated ciphertext tampering");
+            var page2=await RealPage(continuation);
+            Check(page2.Ids.Length==1&&page2.Next is null&&page1.Ids.Concat(page2.Ids).ToHashSet().SetEquals(extraRequests)&&
+                !page1.Ids.Intersect(page2.Ids).Any(),"catalog real continuation exhaustive without duplicates or foreign choices");
+            var revokedRequest=page2.Ids.Single();
+            Check(await Exec("""
+                UPDATE c06_privacy_resolution_authority SET revoked_at_utc=UTC_TIMESTAMP(6)
+                WHERE tenant_id=@t AND request_id=@q AND authority_id=@id AND revision=1
+                """,("t",t),("q",Key(revokedRequest)),("id",extraAuthorities[revokedRequest]))==1,
+                "catalog independent authority revoked one way");
+            var afterRevocation=await RealPage(continuation);
+            Check(afterRevocation.Ids.Length==0&&afterRevocation.Next is null,
+                "catalog existing cursor rechecks revoked continuation and reveals nothing");
+            await WriteDeny(inspect,Change(discovery,"requestId",revokedRequest.ToString("D")),HttpStatusCode.Unauthorized,
+                "catalog revoked choice cannot be inspected");
+            var restarted=await RealPage("start");
+            Check(restarted.Ids.ToHashSet().SetEquals(page1.Ids)&&restarted.Next is null,
+                "catalog restart excludes revoked choice and has no phantom continuation");
+            Check(await Notices()==1&&await Consumed()==1&&await SuccessAudit()==1&&Equals(catalogCounter,await Counter())&&
+                catalogProofs==Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation")),
+                "catalog multipage and revocation preserve publication proof factor and audit");
+            Console.WriteLine(FormattableString.Invariant($"MEASURE C06-11 NOTICE CATALOG eligible=4 first_ms={page1.Ms:F2} next_ms={page2.Ms:F2} revoked_ms={afterRevocation.Ms:F2} restart_ms={restarted.Ms:F2}"));
             Console.WriteLine($"PASS C06-11 PRIVACY NOTICE MFA MYSQL checks={checks}; structured internal publication only, no legal fulfilment");
         }
         finally
         {
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED",null);
