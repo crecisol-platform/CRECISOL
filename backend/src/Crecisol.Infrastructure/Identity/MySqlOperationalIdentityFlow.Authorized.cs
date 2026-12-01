@@ -73,6 +73,9 @@ public sealed partial class MySqlOperationalIdentityFlow
         // Internal role administration: no HTTP route or normative grant.
         if (r.Operation is "owner/roles/prepare" or "owner/roles/confirm")
             return await C06OwnerRoleTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        // Internal ceiling administration: default-denied laboratory only, no HTTP route.
+        if (r.Operation is "owner/ceilings/prepare" or "owner/ceilings/confirm")
+            return await C06OwnerCeilingTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         // Explicit C06-11 laboratory overlay; historical HTTP operations remain unchanged.
         if (r.Operation == "delegation/catalog")
             return await C06DelegationCatalogPage(u, tenant, actor, account, member, session, factor, idle, r, ct);
