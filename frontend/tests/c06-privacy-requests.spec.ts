@@ -72,6 +72,12 @@ for(const viewport of sizes)test('C06 privacy portal receipt and secure review '
   const dialog=page.getByRole('dialog',{name:'Nueva solicitud de privacidad'});
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Detalle de la solicitud')).toHaveAccessibleDescription(/No incluyas contraseñas/);
+  const reviewRegion=dialog.getByRole('region',{name:'Contenido de la operación'});
+  const prepareAction=dialog.getByRole('button',{name:'Preparar verificación'});
+  await expect.poll(async()=>{
+    const frame=await reviewRegion.boundingBox(),action=await prepareAction.boundingBox();
+    return !!frame&&!!action&&action.y>=frame.y-1&&action.y+action.height<=frame.y+frame.height+1&&action.height>=43;
+  }).toBe(true);
   await capture(page,info,'privacy-review-'+viewport.width);
   await dialog.getByLabel('Categoría de datos').selectOption('profile');
   await dialog.getByLabel('Detalle de la solicitud').fill('Evaluación sintética de mis datos');
