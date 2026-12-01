@@ -4,7 +4,8 @@ import { decodeDelegationPage, decodeInspection, decodeDelegationChallenge, deco
   type DelegationInspection, type DelegationChallenge } from './delegation-client.model';
 import { decodeOwnerRoleCatalog, decodeOwnerRoleReceipt, exactOwnerRoleChoice, type OwnerRoleChoice, decodeOwnerCeilingPage, decodeOwnerCeilingReceipt, exactOwnerCeilingChoice, type OwnerCeilingChoice, type OwnerCeilingPage } from './delegation-client.model';
 import { decodePrivacyPage, decodePrivacyReceipt, type PrivacyIntent, type PrivacyPage, type PrivacyReceipt } from './privacy-request-client.model';
-import { decodePrivacyNotice, type PrivacyNoticeReceipt } from './privacy-notice-client.model';
+import { decodePrivacyNotice, decodeNoticePage, decodeNoticeCandidate, decodeNoticePublicationReceipt,
+  type PrivacyNoticeReceipt, type NoticePage, type NoticeCandidate, type NoticePublicationIntent, type NoticeOutcome } from './privacy-notice-client.model';
 import { decodeReviewPage, decodeReviewCandidate, decodeReviewReceipt, type ReviewIntent, type ReviewCandidate,
   type ReviewPage, type ReviewReceipt } from './privacy-review-client.model';
 import { createTotpQr } from './totp-setup-qr';
@@ -557,25 +558,42 @@ export class IdentityApiService {
     return decodePrivacyNotice(response,requestId);
   }
 
-  private async privacyReviewPost(operation:'catalog'|'inspect'|'prepare'|'confirm',body:object):Promise<unknown>{
+  // The review and notice resolver share transport/session lifecycle only.
+  // Their API contracts and independent backend authority remain separate.
+  private async privacyDecisionPost(scope:'review'|'notice',operation:'catalog'|'inspect'|'prepare'|'confirm',body:object):Promise<unknown>{
     const revision=this.sessionRevision,context=this.delegationContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
-    const response=await this.post<unknown>('privacy/review/'+operation,body);
+    const response=await this.post<unknown>('privacy/'+scope+'/'+operation,body);
     if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return response;
   }
   async privacyReviewCatalog(cursor:string):Promise<ReviewPage>{
-    return decodeReviewPage(await this.privacyReviewPost('catalog',{cursor}));
+    return decodeReviewPage(await this.privacyDecisionPost('review','catalog',{cursor}));
   }
   async privacyReviewInspect(requestId:string):Promise<ReviewCandidate>{
-    return decodeReviewCandidate(await this.privacyReviewPost('inspect',{requestId}));
+    return decodeReviewCandidate(await this.privacyDecisionPost('review','inspect',{requestId}));
   }
   async privacyReviewPrepare(intent:ReviewIntent):Promise<DelegationChallenge>{
-    return decodeDelegationChallenge(await this.privacyReviewPost('prepare',intent));
+    return decodeDelegationChallenge(await this.privacyDecisionPost('review','prepare',intent));
   }
   async privacyReviewConfirm(intent:ReviewIntent,challenge:string,code:string):Promise<ReviewReceipt>{
-    return decodeReviewReceipt(await this.privacyReviewPost('confirm',{...intent,challenge,code}),intent);
+    return decodeReviewReceipt(await this.privacyDecisionPost('review','confirm',{...intent,challenge,code}),intent);
+  }
+
+  async privacyNoticeCatalog(cursor:string):Promise<NoticePage>{
+    return decodeNoticePage(await this.privacyDecisionPost('notice','catalog',{cursor}),cursor);
+  }
+  async privacyNoticeInspect(requestId:string):Promise<NoticeCandidate>{
+    const result=decodeNoticeCandidate(await this.privacyDecisionPost('notice','inspect',{requestId}));
+    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('notice_publication_invalid');
+    return result;
+  }
+  async privacyNoticePrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyDecisionPost('notice','prepare',intent));
+  }
+  async privacyNoticeConfirm(intent:NoticePublicationIntent,outcome:NoticeOutcome,challenge:string,code:string):Promise<PrivacyNoticeReceipt>{
+    return decodeNoticePublicationReceipt(await this.privacyDecisionPost('notice','confirm',{...intent,challenge,code}),intent,outcome);
   }
 
   async readPrivate(branchId: string, resourceId: string): Promise<void> {

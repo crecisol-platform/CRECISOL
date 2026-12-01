@@ -425,6 +425,9 @@ HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalI
 # Bounded resolver catalog: only isolated routing and serializable transaction additions.
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].append(["\"privacy/notice/inspect\" or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\"","\"privacy/notice/catalog\" or \"privacy/notice/inspect\" or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\""])
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["\"privacy/notice/inspect\" or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\"","\"privacy/notice/catalog\" or \"privacy/notice/inspect\" or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\""])
+# Two independent API contracts share only the session-safe transport and institutional UI.
+HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].extend([["import { decodePrivacyNotice, type PrivacyNoticeReceipt } from './privacy-notice-client.model';","import { decodePrivacyNotice, decodeNoticePage, decodeNoticeCandidate, decodeNoticePublicationReceipt,\n  type PrivacyNoticeReceipt, type NoticePage, type NoticeCandidate, type NoticePublicationIntent, type NoticeOutcome } from './privacy-notice-client.model';"],["  private async privacyReviewPost(operation:'catalog'|'inspect'|'prepare'|'confirm',body:object):Promise<unknown>{\n    const revision=this.sessionRevision,context=this.delegationContext();\n    if(this.state()!=='authenticated')throw new Error('identity_unavailable');\n    const response=await this.post<unknown>('privacy/review/'+operation,body);\n    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')\n      throw new Error('identity_unavailable');\n    return response;\n  }\n  async privacyReviewCatalog(cursor:string):Promise<ReviewPage>{\n    return decodeReviewPage(await this.privacyReviewPost('catalog',{cursor}));\n  }\n  async privacyReviewInspect(requestId:string):Promise<ReviewCandidate>{\n    return decodeReviewCandidate(await this.privacyReviewPost('inspect',{requestId}));\n  }\n  async privacyReviewPrepare(intent:ReviewIntent):Promise<DelegationChallenge>{\n    return decodeDelegationChallenge(await this.privacyReviewPost('prepare',intent));\n  }\n  async privacyReviewConfirm(intent:ReviewIntent,challenge:string,code:string):Promise<ReviewReceipt>{\n    return decodeReviewReceipt(await this.privacyReviewPost('confirm',{...intent,challenge,code}),intent);\n  }\n\n","  // The review and notice resolver share transport/session lifecycle only.\n  // Their API contracts and independent backend authority remain separate.\n  private async privacyDecisionPost(scope:'review'|'notice',operation:'catalog'|'inspect'|'prepare'|'confirm',body:object):Promise<unknown>{\n    const revision=this.sessionRevision,context=this.delegationContext();\n    if(this.state()!=='authenticated')throw new Error('identity_unavailable');\n    const response=await this.post<unknown>('privacy/'+scope+'/'+operation,body);\n    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')\n      throw new Error('identity_unavailable');\n    return response;\n  }\n  async privacyReviewCatalog(cursor:string):Promise<ReviewPage>{\n    return decodeReviewPage(await this.privacyDecisionPost('review','catalog',{cursor}));\n  }\n  async privacyReviewInspect(requestId:string):Promise<ReviewCandidate>{\n    return decodeReviewCandidate(await this.privacyDecisionPost('review','inspect',{requestId}));\n  }\n  async privacyReviewPrepare(intent:ReviewIntent):Promise<DelegationChallenge>{\n    return decodeDelegationChallenge(await this.privacyDecisionPost('review','prepare',intent));\n  }\n  async privacyReviewConfirm(intent:ReviewIntent,challenge:string,code:string):Promise<ReviewReceipt>{\n    return decodeReviewReceipt(await this.privacyDecisionPost('review','confirm',{...intent,challenge,code}),intent);\n  }\n\n  async privacyNoticeCatalog(cursor:string):Promise<NoticePage>{\n    return decodeNoticePage(await this.privacyDecisionPost('notice','catalog',{cursor}),cursor);\n  }\n  async privacyNoticeInspect(requestId:string):Promise<NoticeCandidate>{\n    const result=decodeNoticeCandidate(await this.privacyDecisionPost('notice','inspect',{requestId}));\n    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('notice_publication_invalid');\n    return result;\n  }\n  async privacyNoticePrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{\n    return decodeDelegationChallenge(await this.privacyDecisionPost('notice','prepare',intent));\n  }\n  async privacyNoticeConfirm(intent:NoticePublicationIntent,outcome:NoticeOutcome,challenge:string,code:string):Promise<PrivacyNoticeReceipt>{\n    return decodeNoticePublicationReceipt(await this.privacyDecisionPost('notice','confirm',{...intent,challenge,code}),intent,outcome);\n  }\n\n"]])
+HISTORICAL_EDITS["frontend/src/app/pages/identity-workspace.component.html"].append(["  <cs-privacy-review />","  <cs-privacy-review />\n  <cs-privacy-notice-resolver mode=\"notice\" />"])
 HISTORICAL_MODS=frozenset(HISTORICAL_EDITS) | {"qa/c06_02_role_model_audit.py"}
 
 def historical_product_end():
@@ -1348,6 +1351,38 @@ def main():
             need(not re.search(r"(?i)\b(INSERT|UPDATE|DELETE|ALL)\b",grant),
                  "catalog fixture must never write protected evidence "+protected)
     notice_model=(ROOT/"frontend/src/app/identity/privacy-notice-client.model.ts").read_text(encoding="utf-8")
+    resolver_api=(ROOT/"frontend/src/app/identity/identity-api.service.ts").read_text(encoding="utf-8")
+    resolver_workspace=(ROOT/"frontend/src/app/pages/identity-workspace.component.html").read_text(encoding="utf-8")
+    for invariant in ("decodeNoticeCandidate","decodeNoticePage","noticePublicationIntent","decodeNoticePublicationReceipt",
+                      "r['items'].length!==3","r['nextCursor']===requestedCursor","row.requestId.toLowerCase()",
+                      "revision(r['expectedRevision'],0n,maximum-1n)","revision(r['attestationRevision'],2n)",
+                      "BigInt(r.revision)!==BigInt(intent.expectedRevision)+1n","r.status!==noticeStatusByOutcome[outcome]"):
+        need(invariant in notice_model,"closed notice resolver contract missing "+invariant)
+    for invariant in ("privacyDecisionPost(scope:", "privacyDecisionPost('notice','catalog',{cursor})",
+                      "privacyDecisionPost('notice','inspect',{requestId})",
+                      "privacyDecisionPost('notice','prepare',intent)",
+                      "privacyDecisionPost('notice','confirm',{...intent,challenge,code})",
+                      "context!==this.delegationContext()"):
+        need(invariant in resolver_api,"resolver session/transport guard missing "+invariant)
+    for invariant in ("this.workflowMode===this.mode()","privacyNoticeCatalog('start')",
+                      "privacyNoticeInspect(row.requestId)","noticePublicationIntent(selected)",
+                      "privacyNoticePrepare(intent)","privacyNoticeConfirm(intent,row.outcome,proof.challenge,code)",
+                      "this.clearProof()","this.items.set([]);this.cursor.set(null)"):
+        need(invariant in review_ui,"shared resolver lifecycle guard missing "+invariant)
+    need('cs-privacy-review,cs-privacy-notice-resolver' in review_ui and
+         review_ui.count("async confirm(event:Event)")==1 and review_ui.count("async prepare(event:Event)")==1 and
+         '<cs-privacy-notice-resolver mode="notice" />' in resolver_workspace and
+         "prefix()+'-heading'" in review_template and "prefix()+'-content'" in review_template and
+         "No acredita lectura, entrega externa ni cumplimiento del derecho." in review_template and
+         "No acredita entrega ni autoriza modificar datos." in review_template,
+         "resolver UI must share institutional lifecycle, keep unique IDs and distinguish legal fulfilment")
+    for invariant in ("C06 resolver decoder enforces closed notice scope",
+                      "C06 notice resolver protected publication ","C06 notice resolver hidden for ",
+                      "C06 notice resolver actual server cursor only and canceled proof cleared",
+                      "C06 notice resolver denied inspection discards previous candidates",
+                      "C06 notice resolver uncertain ","noticeActionInsideContent(page,'Confirmar publicación',true)",
+                      "resolver-mfa-","resolver-receipt-","resolver-catalog-","resolver-inspect-"):
+        need(invariant in review_spec,"missing resolver UI oracle "+invariant)
     notice_portal=(ROOT/"frontend/src/app/pages/privacy-requests.component.ts").read_text(encoding="utf-8")
     notice_template=(ROOT/"frontend/src/app/pages/privacy-requests.component.html").read_text(encoding="utf-8")
     notice_browser=(ROOT/"frontend/tests/c06-privacy-requests.spec.ts").read_text(encoding="utf-8")

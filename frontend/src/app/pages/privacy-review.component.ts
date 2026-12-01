@@ -1,15 +1,20 @@
-import {afterNextRender,ChangeDetectionStrategy,Component,effect,ElementRef,inject,Injector,OnDestroy,signal,untracked,viewChild} from '@angular/core';
+import {afterNextRender,ChangeDetectionStrategy,Component,computed,effect,ElementRef,inject,Injector,input,OnDestroy,signal,untracked,viewChild} from '@angular/core';
 import {IdentityApiService} from '../identity/identity-api.service';
 import {identityDateLabel,identityReferenceLabel} from '../identity/identity-presentation';
 import {privacyCategoryLabel,type PrivacyCategory} from '../identity/privacy-request-client.model';
 import {reviewRightLabel,reviewCommandLabel,reviewOutcomeLabel,reviewIntent,type ReviewCandidate,type ReviewIntent,type ReviewReceipt,type ReviewOutcome} from '../identity/privacy-review-client.model';
+import {noticePublicationIntent,privacyNoticeLabel,type NoticeCandidate,type NoticePublicationIntent,type PrivacyNoticeReceipt} from '../identity/privacy-notice-client.model';
 import type {DelegationChallenge} from '../identity/delegation-client.model';
+
+type PrivacyCandidate=ReviewCandidate|NoticeCandidate;
+type PrivacyWriteIntent=ReviewIntent|NoticePublicationIntent;
+type PrivacyWriteReceipt=ReviewReceipt|PrivacyNoticeReceipt;
 import {InstitutionalModalComponent} from '../ui/institutional-modal/institutional-modal.component';
 import {InstitutionalStateComponent} from '../ui/institutional-system';
 import {OperationFeedbackComponent} from '../ui/feedback/operation-feedback.component';
 
 @Component({
-  selector:'cs-privacy-review',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,
+  selector:'cs-privacy-review,cs-privacy-notice-resolver',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,
   imports:[InstitutionalModalComponent,InstitutionalStateComponent,OperationFeedbackComponent],
   host:{'[class.review-host-visible]':'available()'},
   templateUrl:'./privacy-review.component.html',styleUrl:'./privacy-review.component.css'
@@ -19,25 +24,41 @@ export class PrivacyReviewComponent implements OnDestroy{
   private readonly injector=inject(Injector);
   private readonly dialog=viewChild<InstitutionalModalComponent>('review');
   private readonly heading=viewChild<ElementRef<HTMLElement>>('queueHeading');
+  readonly mode=input<'review'|'notice'>('review');
+  readonly noticeMode=computed(()=>this.mode()==='notice');
+  readonly prefix=computed(()=>this.noticeMode()?'notice-resolver':'review');
   readonly available=signal(false);
   readonly opened=signal(false);
   readonly status=signal<'idle'|'loading'|'ready'|'error'>('idle');
-  readonly items=signal<readonly ReviewCandidate[]>([]);
+  readonly items=signal<readonly PrivacyCandidate[]>([]);
   readonly cursor=signal<string|null>(null);
-  readonly selected=signal<ReviewCandidate|null>(null);
+  readonly selected=signal<PrivacyCandidate|null>(null);
   readonly challenge=signal<DelegationChallenge|null>(null);
-  readonly receipt=signal<ReviewReceipt|null>(null);
+  readonly receipt=signal<PrivacyWriteReceipt|null>(null);
   readonly busy=signal(false);
   readonly error=signal('');
   readonly step=signal(1);
   readonly rightLabel=reviewRightLabel;
   readonly categoryLabel=(category:PrivacyCategory):string=>category==='case-records'
     ?'Expedientes de la persona solicitante':privacyCategoryLabel(category);
-  readonly commandLabel=reviewCommandLabel;
+  commandLabel(row:PrivacyCandidate):string{
+    return 'command' in row?reviewCommandLabel(row.command):'Publicar aviso estructurado';
+  }
+  receiptLabel(row:PrivacyWriteReceipt):string{
+    return 'outcome' in row?reviewOutcomeLabel(row.outcome):privacyNoticeLabel(row.status);
+  }
+  receiptReference(row:PrivacyWriteReceipt):string{return 'eventId' in row?row.eventId:row.publicationId;}
+  versions(row:PrivacyCandidate):readonly {label:string;value:string}[]{
+    return 'command' in row?
+      [{label:'Política',value:row.policyRevision},{label:'Evidencia',value:row.basisRevision},{label:'Autoridad',value:row.authorityRevision}]:
+      [{label:'Plan',value:row.planRevision},{label:'Destinatario verificado',value:row.recipientRevision},
+       {label:'Autoridad',value:row.authorityRevision},{label:'Ratificación',value:row.attestationRevision}];
+  }
   readonly outcomeLabel=reviewOutcomeLabel;
   readonly reference=identityReferenceLabel;
-  readonly steps=['Revisar evaluación','Confirmar con MFA'];
-  private intent:ReviewIntent|null=null;
+  readonly steps=computed(()=>[this.noticeMode()?'Revisar aviso':'Revisar evaluación','Confirmar con MFA']);
+  private intent:PrivacyWriteIntent|null=null;
+  private workflowMode:'review'|'notice'='review';
   private generation=0;
   private context=-1;
   private expiryTimer:ReturnType<typeof setTimeout>|undefined;
@@ -46,10 +67,10 @@ export class PrivacyReviewComponent implements OnDestroy{
 
   constructor(){
     effect(()=>{
-      const state=this.identity.state(),context=this.identity.delegationContext();
+      const state=this.identity.state(),context=this.identity.delegationContext(),mode=this.mode();
       untracked(()=>{
         this.reset();
-        this.context=context;
+        this.context=context;this.workflowMode=mode;
         if(state==='authenticated')void this.probe();
       });
     });
@@ -57,7 +78,7 @@ export class PrivacyReviewComponent implements OnDestroy{
   ngOnDestroy():void{this.destroyed=true;this.reset();}
   private current(g:number):boolean{
     return !this.destroyed&&g===this.generation&&this.identity.state()==='authenticated'&&
-      this.context===this.identity.delegationContext();
+      this.context===this.identity.delegationContext()&&this.workflowMode===this.mode();
   }
   private reset():void{
     ++this.generation;
@@ -76,7 +97,7 @@ export class PrivacyReviewComponent implements OnDestroy{
   private async probe():Promise<void>{
     const g=this.generation;
     try{
-      const page=await this.identity.privacyReviewCatalog('start');
+      const page=this.noticeMode()?await this.identity.privacyNoticeCatalog('start'):await this.identity.privacyReviewCatalog('start');
       // An empty successful catalog is not evidence of reviewer authority.
       // Discard the probe; the visible panel must fetch again when opened.
       if(this.current(g)&&(page.items.length>0||page.nextCursor!==null))this.available.set(true);
@@ -96,7 +117,7 @@ export class PrivacyReviewComponent implements OnDestroy{
     const g=++this.generation;
     this.items.set([]);this.cursor.set(null);this.status.set('loading');
     try{
-      const page=await this.identity.privacyReviewCatalog(cursor);
+      const page=this.noticeMode()?await this.identity.privacyNoticeCatalog(cursor):await this.identity.privacyReviewCatalog(cursor);
       if(!this.current(g))return;
       this.items.set(page.items);this.cursor.set(page.nextCursor);this.status.set('ready');
     }catch{if(this.current(g)){this.receipt.set(null);this.status.set('error');}}
@@ -110,12 +131,12 @@ export class PrivacyReviewComponent implements OnDestroy{
       case 'further-review':return 'La solicitud puede continuar a revisión adicional; no se autoriza ejecutar cambios.';
     }
   }
-  async choose(row:ReviewCandidate):Promise<void>{
+  async choose(row:PrivacyCandidate):Promise<void>{
     if(this.busy()||this.status()!=='ready'||!this.items().includes(row)||!this.current(this.generation))return;
     const g=++this.generation;
     this.clearReview();this.receipt.set(null);this.busy.set(true);
     try{
-      const current=await this.identity.privacyReviewInspect(row.requestId);
+      const current=this.noticeMode()?await this.identity.privacyNoticeInspect(row.requestId):await this.identity.privacyReviewInspect(row.requestId);
       if(!this.current(g))return;
       if(current.requestId.toLowerCase()!==row.requestId.toLowerCase())throw new Error('privacy_review_invalid');
       this.selected.set(current);this.busy.set(false);
@@ -148,22 +169,22 @@ export class PrivacyReviewComponent implements OnDestroy{
     const selected=this.selected(),form=event.target;
     if(!selected||!(form instanceof HTMLFormElement)||!form.reportValidity()||this.busy()||
        this.status()!=='ready'||this.step()!==1||!this.current(this.generation))return;
-    const intent=reviewIntent(selected),g=this.generation;
+    const intent='command' in selected?reviewIntent(selected):noticePublicationIntent(selected),g=this.generation;
     this.busy.set(true);this.error.set('');
     try{
-      const proof=await this.identity.privacyReviewPrepare(intent);
+      const proof='command' in intent?await this.identity.privacyReviewPrepare(intent):await this.identity.privacyNoticePrepare(intent);
       if(!this.current(g))return;
       this.intent=intent;this.challenge.set(proof);this.step.set(2);
       this.expiryTimer=setTimeout(()=>{
         if(this.current(g))this.fail('La verificación caducó. Cierra y actualiza la bandeja antes de continuar.');
       },Math.max(0,Date.parse(proof.expiresAtUtc)-Date.now()));
-    }catch{if(this.current(g))this.fail('La evaluación ya no está disponible. Cierra y actualiza la bandeja.');}
+    }catch{if(this.current(g))this.fail(this.noticeMode()?'El aviso ya no está disponible. Cierra y actualiza la bandeja.':'La evaluación ya no está disponible. Cierra y actualiza la bandeja.');}
     finally{if(this.current(g))this.busy.set(false);}
   }
   async confirm(event:Event):Promise<void>{
     event.preventDefault();
-    const form=event.target,intent=this.intent,proof=this.challenge();
-    if(!(form instanceof HTMLFormElement)||!intent||!proof||this.busy()||
+    const form=event.target,intent=this.intent,proof=this.challenge(),row=this.selected();
+    if(!(form instanceof HTMLFormElement)||!intent||!proof||!row||this.busy()||
        !form.reportValidity()||!this.current(this.generation))return;
     const code=String(new FormData(form).get('code')??'');form.reset();
     if(!/^[0-9]{6}$/.test(code)||Date.parse(proof.expiresAtUtc)<=Date.now()){
@@ -173,12 +194,17 @@ export class PrivacyReviewComponent implements OnDestroy{
     this.busy.set(true);this.error.set('');this.clearProof();
     try{
       // A lost response may follow a commit. Never automatically retry MFA.
-      const result=await this.identity.privacyReviewConfirm(intent,proof.challenge,code);
+      let result:PrivacyWriteReceipt;
+      if('command' in intent)result=await this.identity.privacyReviewConfirm(intent,proof.challenge,code);
+      else{
+        if('command' in row)throw new Error('notice_publication_invalid');
+        result=await this.identity.privacyNoticeConfirm(intent,row.outcome,proof.challenge,code);
+      }
       if(!this.current(g))return;
       this.receipt.set(result);this.selected.set(null);this.items.set([]);this.cursor.set(null);
       this.status.set('idle');this.busy.set(false);this.refreshOnClose=true;
       afterNextRender(()=>{if(this.current(g))this.dialog()?.close();},{injector:this.injector});
-    }catch{if(this.current(g))this.fail('No se pudo confirmar el resultado. Cierra y actualiza la bandeja antes de repetir una evaluación.');}
+    }catch{if(this.current(g))this.fail(this.noticeMode()?'No se pudo confirmar el resultado. Cierra y actualiza la bandeja antes de repetir la publicación.':'No se pudo confirmar el resultado. Cierra y actualiza la bandeja antes de repetir una evaluación.');}
     finally{if(this.current(g))this.busy.set(false);}
   }
 }

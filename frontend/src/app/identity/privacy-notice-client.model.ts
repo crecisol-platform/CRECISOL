@@ -1,3 +1,5 @@
+import {isPrivacyRight,isPrivacyCategory,type PrivacyRight,type PrivacyCategory} from './privacy-request-client.model';
+
 /** Subject-only structured notice. Never an effect, legal fulfilment or
  * authority to inspect the underlying private record. */
 export const privacyNoticeStatuses=['evidence-requested','deferred','non-applicability-recorded'] as const;
@@ -30,4 +32,67 @@ export function privacyNoticeLabel(status:PrivacyNoticeStatus):string{
     case 'deferred':return 'Revisión aplazada';
     case 'non-applicability-recorded':return 'Aviso de no aplicabilidad registrado';
   }
+}
+
+/** Resolver metadata is independently authorized, never a grant or fulfilment. */
+export type NoticeOutcome='needs-evidence'|'deferred'|'not-applicable';
+export interface NoticePublicationIntent{
+  readonly requestId:string;readonly expectedRevision:string;readonly planRevision:string;
+  readonly recipientRevision:string;readonly authorityRevision:string;readonly attestationRevision:string;
+}
+export interface NoticeCandidate extends NoticePublicationIntent{
+  readonly right:PrivacyRight;readonly category:PrivacyCategory;readonly submittedAtUtc:string;
+  readonly outcome:NoticeOutcome;readonly disposition:'pending';
+}
+export interface NoticePage{readonly items:readonly NoticeCandidate[];readonly nextCursor:string|null}
+const maximum=9223372036854775807n;
+const noticeStatusByOutcome:Readonly<Record<NoticeOutcome,PrivacyNoticeStatus>>=Object.freeze({
+  'needs-evidence':'evidence-requested','deferred':'deferred','not-applicable':'non-applicability-recorded'
+});
+function invalid():never{throw new Error('notice_publication_invalid');}
+function exact(v:unknown,keys:readonly string[]):Record<string,unknown>{
+  if(!v||typeof v!=='object'||Array.isArray(v))return invalid();
+  const r=v as Record<string,unknown>;
+  if(Object.keys(r).length!==keys.length||!keys.every(k=>Object.hasOwn(r,k)))return invalid();
+  return r;
+}
+function revision(v:unknown,min=1n,max=maximum):v is string{
+  return typeof v==='string'&&/^(?:0|[1-9][0-9]{0,18})$/.test(v)&&BigInt(v)>=min&&BigInt(v)<=max;
+}
+function utc(v:unknown):v is string{
+  return typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(v)&&
+    Number.isFinite(Date.parse(v))&&Date.parse(v)>0&&Date.parse(v)<=Date.now()+1000&&
+    new Date(Date.parse(v)).toISOString().slice(0,19)===v.slice(0,19);
+}
+function cursor(v:unknown):v is string{return typeof v==='string'&&/^[A-Za-z0-9+/]{69}[AQgw]==$/.test(v);}
+export function decodeNoticeCandidate(value:unknown):NoticeCandidate{
+  const r=exact(value,['requestId','right','category','submittedAtUtc','expectedRevision','planRevision',
+    'recipientRevision','authorityRevision','attestationRevision','outcome','disposition']);
+  const outcome=r['outcome'];
+  if(!validId(r['requestId'])||!isPrivacyRight(r['right'])||!isPrivacyCategory(r['category'])||
+     !utc(r['submittedAtUtc'])||!revision(r['expectedRevision'],0n,maximum-1n)||!revision(r['planRevision'])||
+     !revision(r['recipientRevision'])||!revision(r['authorityRevision'])||!revision(r['attestationRevision'],2n)||
+     (outcome!=='needs-evidence'&&outcome!=='deferred'&&outcome!=='not-applicable')||r['disposition']!=='pending')
+    return invalid();
+  return Object.freeze({...r}) as unknown as NoticeCandidate;
+}
+export function decodeNoticePage(value:unknown,requestedCursor:string):NoticePage{
+  const r=exact(value,['items','nextCursor']);
+  if(!Array.isArray(r['items'])||r['items'].length>3||
+     (r['nextCursor']!==null&&(!cursor(r['nextCursor'])||r['items'].length!==3||r['nextCursor']===requestedCursor)))return invalid();
+  const items=r['items'].map(decodeNoticeCandidate);
+  if(new Set(items.map(row=>row.requestId.toLowerCase())).size!==items.length)return invalid();
+  return Object.freeze({items:Object.freeze(items),nextCursor:r['nextCursor'] as string|null});
+}
+export function noticePublicationIntent(row:NoticeCandidate):NoticePublicationIntent{
+  const c=decodeNoticeCandidate(row);
+  return Object.freeze({requestId:c.requestId,expectedRevision:c.expectedRevision,planRevision:c.planRevision,
+    recipientRevision:c.recipientRevision,authorityRevision:c.authorityRevision,attestationRevision:c.attestationRevision});
+}
+export function decodeNoticePublicationReceipt(value:unknown,intent:NoticePublicationIntent,outcome:NoticeOutcome):PrivacyNoticeReceipt{
+  const r=decodePrivacyNotice(value,intent.requestId);
+  if(!revision(intent.expectedRevision,0n,maximum-1n)||
+     r.publicationId.toLowerCase()===r.requestId.toLowerCase()||
+     BigInt(r.revision)!==BigInt(intent.expectedRevision)+1n||r.status!==noticeStatusByOutcome[outcome])return invalid();
+  return r;
 }

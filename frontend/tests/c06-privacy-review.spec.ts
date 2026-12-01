@@ -3,6 +3,7 @@
 import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {decodeReviewCandidate,decodeReviewPage,decodeReviewReceipt,reviewIntent} from '../src/app/identity/privacy-review-client.model';
+import {decodeNoticeCandidate,decodeNoticePage,decodeNoticePublicationReceipt,noticePublicationIntent} from '../src/app/identity/privacy-notice-client.model';
 
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const requestId='11111111-2222-4333-8444-555555555555';
@@ -266,4 +267,180 @@ test('C06 delayed catalog cannot restore a discarded page after reopening',async
     await expect(s.getByRole('button',{name:/Revisar Eliminación/})).toHaveCount(0);
     await expect(s.getByRole('listitem')).toHaveCount(1);
   }finally{release();}
+});
+
+function noticeCandidate(id=requestId){
+  return {requestId:id,right:'access',category:'identity',submittedAtUtc:new Date(Date.now()-1000).toISOString(),
+    expectedRevision:'9007199254740993',planRevision:'2',recipientRevision:'3',authorityRevision:'4',attestationRevision:'5',
+    outcome:'needs-evidence',disposition:'pending'};
+}
+function noticeReceipt(id=requestId){
+  return {requestId:id,publicationId:eventId,revision:'9007199254740994',status:'evidence-requested',
+    recordedAtUtc:new Date().toISOString(),disposition:'pending'};
+}
+test('C06 resolver decoder enforces closed notice scope, continuation and exact revision',()=>{
+  const candidate=noticeCandidate(),row=decodeNoticeCandidate(candidate),intent=noticePublicationIntent(row);
+  expect(Object.keys(intent).sort()).toEqual(['requestId','expectedRevision','planRevision','recipientRevision','authorityRevision','attestationRevision'].sort());
+  expect(intent.expectedRevision).toBe('9007199254740993');
+  expect(decodeNoticePublicationReceipt(noticeReceipt(),intent,row.outcome).revision).toBe('9007199254740994');
+  for(const extra of [{subjectId:requestId},{outcome:'further-review'},{disposition:'complete'},
+    {expectedRevision:'9223372036854775807'},{expectedRevision:9007199254740992},{expectedRevision:'01'},
+    {planRevision:'0'},{recipientRevision:'0'},{authorityRevision:'0'},{attestationRevision:'1'},
+    {submittedAtUtc:'2026-02-30T00:00:00Z'}])
+    expect(()=>decodeNoticeCandidate({...candidate,...extra})).toThrow();
+  const others=[noticeCandidate('33333333-4444-4555-8666-777777777777'),noticeCandidate('44444444-5555-4666-8777-888888888888')];
+  expect(decodeNoticePage({items:[candidate,...others],nextCursor},'start').nextCursor).toBe(nextCursor);
+  for(const bad of [{items:[candidate],nextCursor},{items:[candidate,...others],nextCursor:'bad'},
+    {items:[candidate,...others],nextCursor,extra:'not-public'},{items:[candidate,candidate],nextCursor:null}])
+    expect(()=>decodeNoticePage(bad,'start')).toThrow();
+  expect(()=>decodeNoticePage({items:[candidate,...others],nextCursor},nextCursor)).toThrow();
+  for(const extra of [{requestId:eventId},{publicationId:requestId},{status:'deferred'},{revision:'9007199254740995'},
+    {disposition:'complete'},{subjectId:eventId}])
+    expect(()=>decodeNoticePublicationReceipt({...noticeReceipt(),...extra},intent,row.outcome)).toThrow();
+});
+type NoticeTestMode='ok'|'denied'|'malformed'|'empty'|'paged'|'inspect-denied'|'confirm-denied'|'wrong-receipt';
+async function setupNoticeResolver(page:Page,mode:NoticeTestMode='ok'){
+  const ids=[requestId,'33333333-4444-4555-8666-777777777777','44444444-5555-4666-8777-888888888888','55555555-6666-4777-8888-999999999999'];
+  const rows=ids.map(noticeCandidate),writes:Record<string,string>[]=[],reads:Record<string,string>[]=[];
+  let committed=false;
+  await page.route('**/api/v1/**',route=>route.fulfill({status:404,body:''}));
+  await page.route('**/api/v1/identity/browser/restore',route=>route.fulfill({json:{
+    csrfToken:'a'.repeat(64),expiresAtUtc:new Date(Date.now()+30*60_000).toISOString(),idleMinutes:30}}));
+  await page.route('**/api/v1/identity/sessions/keepalive',route=>route.fulfill({json:{accepted:true}}));
+  await page.route('**/api/v1/identity/privacy/notice/catalog',route=>{
+    const body=route.request().postDataJSON();reads.push(body);
+    expect(Object.keys(body)).toEqual(['cursor']);
+    if(mode==='denied')return route.fulfill({status:401,body:''});
+    if(mode==='malformed')return route.fulfill({json:{items:[{...rows[0],subjectId:eventId}],nextCursor:null}});
+    if(mode==='empty'||committed)return route.fulfill({json:{items:[],nextCursor:null}});
+    if(mode==='paged'){
+      if(body.cursor==='start')return route.fulfill({json:{items:rows.slice(0,3),nextCursor}});
+      expect(body.cursor).toBe(nextCursor);
+      return route.fulfill({json:{items:[rows[3]],nextCursor:null}});
+    }
+    return route.fulfill({json:{items:[rows[0]],nextCursor:null}});
+  });
+  await page.route('**/api/v1/identity/privacy/notice/inspect',route=>{
+    const body=route.request().postDataJSON();reads.push(body);
+    expect(Object.keys(body)).toEqual(['requestId']);
+    const selected=rows.find(r=>r.requestId===body.requestId);
+    expect(selected).toBeTruthy();
+    return mode==='inspect-denied'?route.fulfill({status:401,body:''}):route.fulfill({json:selected});
+  });
+  await page.route('**/api/v1/identity/privacy/notice/prepare',route=>{
+    const body=route.request().postDataJSON();writes.push(body);
+    expect(body).toEqual(noticePublicationIntent(decodeNoticeCandidate(rows.find(r=>r.requestId===body.requestId))));
+    expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
+    return route.fulfill({json:{challenge:'c'.repeat(64),expiresAtUtc:new Date(Date.now()+240_000).toISOString()}});
+  });
+  await page.route('**/api/v1/identity/privacy/notice/confirm',route=>{
+    const body=route.request().postDataJSON();writes.push(body);
+    expect(body).toEqual({...writes[0],challenge:'c'.repeat(64),code:'123456'});
+    expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
+    if(mode==='confirm-denied')return route.fulfill({status:401,body:''});
+    committed=true;
+    return route.fulfill({json:mode==='wrong-receipt'?{...noticeReceipt(body.requestId),disposition:'complete'}:noticeReceipt(body.requestId)});
+  });
+  await page.goto('/cuenta?vista=administracion');
+  await expect(page.getByRole('navigation',{name:'Mi cuenta'})).toBeVisible();
+  return {writes,reads,ids};
+}
+function noticeSection(page:Page){return page.getByRole('region',{name:'Publicación de avisos de privacidad'});}
+function noticeDialog(page:Page){return page.getByRole('dialog',{name:'Publicación de aviso'});}
+async function openNoticeQueue(page:Page){
+  const s=noticeSection(page);await expect(s).toBeVisible();
+  await s.getByRole('button',{name:'Abrir bandeja de avisos'}).click();
+  await expect(s.getByRole('heading',{name:'Avisos disponibles'})).toBeVisible();
+}
+async function selectNotice(page:Page){
+  await noticeSection(page).getByRole('button',{name:/Revisar aviso de Acceso a datos personales/}).first().click();
+  await expect(noticeDialog(page)).toBeVisible();
+}
+async function noticeActionInsideContent(page:Page,action:string,withCode=false){
+  const d=noticeDialog(page),region=d.getByRole('region',{name:'Contenido de la operación'});
+  await expect.poll(async()=>{
+    const frame=await region.boundingBox(),button=await d.getByRole('button',{name:action,exact:true}).boundingBox();
+    if(!frame||!button||button.height<43)return false;
+    const inside=(b:typeof button)=>b.x>=frame.x-1&&b.y>=frame.y-1&&b.x+b.width<=frame.x+frame.width+1&&b.y+b.height<=frame.y+frame.height+1;
+    if(!inside(button))return false;
+    if(!withCode)return true;
+    const field=await d.getByLabel('Código de seis dígitos').boundingBox();
+    return !!field&&inside(field);
+  }).toBe(true);
+}
+for(const viewport of sizes)test('C06 notice resolver protected publication '+viewport.width,async({page},info)=>{
+  await page.setViewportSize(viewport);const {writes,reads}=await setupNoticeResolver(page);
+  await openNoticeQueue(page);const s=noticeSection(page);
+  await expect(s.getByRole('list',{name:'Avisos autorizados'}).getByRole('listitem')).toHaveCount(1);
+  expect(reads.filter(x=>x.cursor==='start').length).toBeGreaterThanOrEqual(2);
+  await capture(page,info,'resolver-catalog-'+viewport.width);
+  await selectNotice(page);const d=noticeDialog(page);
+  await expect(d.getByText(requestId,{exact:true})).toBeVisible();
+  await expect(d.getByText('No acredita entrega ni autoriza modificar datos.',{exact:true})).toBeVisible();
+  await expect(d.locator('textarea,select')).toHaveCount(0);
+  await noticeActionInsideContent(page,'Preparar verificación');
+  await capture(page,info,'resolver-inspect-'+viewport.width);
+  await d.getByRole('button',{name:'Preparar verificación'}).click();
+  await expect(d.getByLabel('Código de seis dígitos')).toBeVisible();
+  await noticeActionInsideContent(page,'Confirmar publicación',true);
+  await capture(page,info,'resolver-mfa-'+viewport.width);
+  await d.getByLabel('Código de seis dígitos').fill('123456');
+  await d.getByRole('button',{name:'Confirmar publicación'}).click();
+  await expect(d).not.toBeVisible();
+  await expect(s.getByText('Aviso registrado',{exact:true})).toBeVisible();
+  await expect(s.getByText('La disposición de datos sigue pendiente.',{exact:true})).toBeVisible();
+  await expect(s.getByRole('heading',{name:'Avisos disponibles'})).toBeFocused();
+  await expect(s.getByText('No hay avisos elegibles en esta página')).toBeVisible();
+  expect(writes).toHaveLength(2);
+  expect(await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}))).not.toMatch(/123456|c{64}|11111111-2222-4333-8444-555555555555/);
+  await capture(page,info,'resolver-receipt-'+viewport.width);
+});
+for(const mode of ['denied','empty','malformed'] as const)test('C06 notice resolver hidden for '+mode,async({page})=>{
+  const {reads}=await setupNoticeResolver(page,mode);
+  await expect.poll(()=>reads.filter(r=>r.cursor==='start').length).toBeGreaterThanOrEqual(1);
+  await expect.poll(async()=>page.evaluate(()=>performance.getEntriesByType('resource').some(e=>e.name.includes('/privacy/notice/catalog')))).toBe(true);
+  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  await expect(noticeSection(page)).toHaveCount(0);
+  await expect(page.locator('cs-privacy-notice-resolver')).toBeHidden();
+});
+test('C06 notice resolver actual server cursor only and canceled proof cleared',async({page})=>{
+  const {writes,reads,ids}=await setupNoticeResolver(page,'paged');
+  await openNoticeQueue(page);const s=noticeSection(page);
+  await expect(s.getByRole('listitem')).toHaveCount(3);
+  await s.getByRole('button',{name:'Siguiente página'}).click();
+  await expect(s.getByRole('listitem')).toHaveCount(1);
+  expect(reads.some(x=>x.cursor===nextCursor)).toBe(true);
+  await selectNotice(page);
+  const d=noticeDialog(page);
+  await expect(d.getByText(ids[3],{exact:true})).toBeVisible();
+  await d.getByRole('button',{name:'Preparar verificación'}).click();
+  await d.getByLabel('Código de seis dígitos').fill('654321');
+  await d.getByRole('button',{name:'Cerrar ventana'}).click();
+  await selectNotice(page);
+  await d.getByRole('button',{name:'Preparar verificación'}).click();
+  await expect(d.getByLabel('Código de seis dígitos')).toHaveValue('');
+  expect(writes).toHaveLength(2);expect(writes.every(x=>!Object.hasOwn(x,'code'))).toBe(true);
+});
+test('C06 notice resolver denied inspection discards previous candidates',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844});const {writes}=await setupNoticeResolver(page,'inspect-denied');
+  await openNoticeQueue(page);
+  await noticeSection(page).getByRole('button',{name:/Revisar aviso de/}).click();
+  await expect(noticeSection(page).getByText('Consulta no disponible')).toBeVisible();
+  await expect(noticeDialog(page)).not.toBeVisible();
+  await expect(noticeSection(page).getByRole('listitem')).toHaveCount(0);
+  expect(writes).toHaveLength(0);
+  await capture(page,info,'resolver-revoked-390');
+});
+for(const mode of ['confirm-denied','wrong-receipt'] as const)test('C06 notice resolver uncertain '+mode+' never retries',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844});const {writes}=await setupNoticeResolver(page,mode);
+  await openNoticeQueue(page);await selectNotice(page);const d=noticeDialog(page);
+  await d.getByRole('button',{name:'Preparar verificación'}).click();
+  await d.getByLabel('Código de seis dígitos').fill('123456');
+  await d.getByRole('button',{name:'Confirmar publicación'}).click();
+  await expect(d.getByText('No se pudo confirmar el resultado.',{exact:false})).toHaveCount(1);
+  await expect(d.getByLabel('Código de seis dígitos')).toHaveCount(0);
+  expect(writes).toHaveLength(2);
+  await capture(page,info,'resolver-'+mode+'-390');
+  await d.getByRole('button',{name:'Cerrar ventana'}).click();
+  await expect(noticeSection(page).getByText('Aviso registrado',{exact:true})).toHaveCount(0);
 });
