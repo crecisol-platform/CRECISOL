@@ -277,6 +277,7 @@ for(const viewport of sizes)test('C06 owner roles accessible secure workflow '+v
   await expect(dialog).not.toBeVisible();
   await expect(section.getByText('Rol registrado por el servidor.',{exact:true})).toBeVisible();
   await expect(section.getByRole('button',{name:'Revisar retiro de Consulta'})).toBeVisible();
+  await expect(section.getByText('Acciones disponibles',{exact:true})).toBeFocused();
   expect(writes).toEqual([ownerChoice,{...ownerChoice,challenge:'c'.repeat(64),code:'123456'}]);
   const stored=await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}));
   expect(stored).not.toContain(ownerChoice.approvalReference);expect(stored).not.toContain('c'.repeat(64));
@@ -301,6 +302,7 @@ test('C06 owner retirement warns about terminal change and clears failed MFA',as
   await dialog.getByRole('button',{name:'Cerrar ventana'}).click();
   await expect(section.getByRole('list',{name:'Roles autorizados'})).toHaveCount(0);
   await expect(section.getByText('Roles no disponibles',{exact:true})).toBeVisible();
+  await expect(section.getByText('Acciones disponibles',{exact:true})).toBeFocused();
   expect(writes).toEqual([ownerRetire,{...ownerRetire,challenge:'c'.repeat(64),code:'123456'}]);
 });
 for(const mode of ['denied','malformed'] as const)test('C06 owner role feature is hidden when '+mode,async({page})=>{
@@ -321,4 +323,22 @@ test('C06 canceling role confirmation never repeats MFA or retains the challenge
   await section.getByRole('button',{name:'Revisar retiro de Colaborador'}).click();
   await expect(dialog.getByLabel('Código de seis dígitos')).toHaveCount(0);
   expect(writes).toEqual([ownerChoice]);
+});
+
+test('C06 successful terminal role retirement restores focus and never offers the retired role',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844});const writes=await setupOwner(page);
+  const section=page.getByRole('region',{name:'Administración de roles'});
+  await section.getByRole('button',{name:'Gestionar roles'}).click();
+  await section.getByRole('button',{name:'Revisar retiro de Colaborador'}).click();
+  const dialog=page.getByRole('dialog',{name:'Revisión de rol'});
+  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await dialog.getByLabel('Código de seis dígitos').fill('123456');
+  await dialog.getByRole('button',{name:'Confirmar retiro'}).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(section.getByText('Retiro registrado por el servidor.',{exact:true})).toBeVisible();
+  await expect(section.getByRole('list',{name:'Roles autorizados'}).getByRole('listitem')).toHaveCount(1);
+  await expect(section.getByRole('button',{name:'Revisar retiro de Colaborador'})).toHaveCount(0);
+  await expect(section.getByText('Acciones disponibles',{exact:true})).toBeFocused();
+  expect(writes).toEqual([ownerRetire,{...ownerRetire,challenge:'c'.repeat(64),code:'123456'}]);
+  await capture(page,info,'owner-role-retire-success-390');
 });
