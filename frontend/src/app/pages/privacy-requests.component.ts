@@ -4,6 +4,7 @@ import { identityDateLabel, identityReferenceLabel } from '../identity/identity-
 import { privacyRightOptions,privacyCategoryOptions,privacyRightLabel,privacyCategoryLabel,isPrivacyRight,isPrivacyCategory,
   type PrivacyIntent,type PrivacyReceipt,type PrivacyRight } from '../identity/privacy-request-client.model';
 import type { DelegationChallenge } from '../identity/delegation-client.model';
+import { privacyNoticeLabel,type PrivacyNoticeReceipt } from '../identity/privacy-notice-client.model';
 import { InstitutionalModalComponent } from '../ui/institutional-modal/institutional-modal.component';
 import { InstitutionalStateComponent } from '../ui/institutional-system';
 
@@ -27,6 +28,11 @@ export class PrivacyRequestsComponent implements OnDestroy {
   readonly step=signal(1);
   readonly error=signal('');
   readonly receipt=signal<PrivacyReceipt|null>(null);
+  readonly noticeRequestId=signal<string|null>(null);
+  readonly notice=signal<PrivacyNoticeReceipt|null>(null);
+  readonly noticeStatus=signal<'idle'|'loading'|'ready'|'unavailable'>('idle');
+  readonly noticeLabel=privacyNoticeLabel;
+  private noticeEpoch=0;
   readonly rights=privacyRightOptions;readonly categories=privacyCategoryOptions;
   readonly rightLabel=privacyRightLabel;readonly categoryLabel=privacyCategoryLabel;readonly reference=identityReferenceLabel;
   readonly steps=['Detalle de solicitud','Verificar identidad'];
@@ -46,7 +52,7 @@ export class PrivacyRequestsComponent implements OnDestroy {
   private current(g:number):boolean{return g===this.generation&&this.identity.state()==='authenticated';}
   private reset():void{
     ++this.generation;this.available.set(false);this.opened.set(false);this.status.set('idle');
-    this.items.set([]);this.cursor.set(null);this.receipt.set(null);this.busy.set(false);this.dismiss();
+    this.items.set([]);this.cursor.set(null);this.receipt.set(null);this.busy.set(false);this.clearNotice();this.dismiss();
   }
   private async probe():Promise<void>{
     const g=this.generation;
@@ -57,24 +63,41 @@ export class PrivacyRequestsComponent implements OnDestroy {
     if(this.busy()||!this.available())return;
     if(this.opened()){
       ++this.generation;this.opened.set(false);this.items.set([]);this.cursor.set(null);this.receipt.set(null);
-      this.status.set('idle');this.dismiss();return;
+      this.status.set('idle');this.clearNotice();this.dismiss();return;
     }
     this.opened.set(true);await this.load();
   }
   async load(cursor='start'):Promise<void>{
     if(!this.opened()||this.busy())return;
     const g=++this.generation;
-    this.items.set([]);this.cursor.set(null);this.status.set('loading');
+    this.clearNotice();this.items.set([]);this.cursor.set(null);this.status.set('loading');
     try{
       const page=await this.identity.privacyRequests(cursor);
       if(!this.current(g))return;
       this.items.set(page.items);this.cursor.set(page.nextCursor);this.status.set('ready');
     }catch{if(this.current(g)){this.receipt.set(null);this.status.set('error');}}
   }
+  private clearNotice():void{
+    ++this.noticeEpoch;this.noticeRequestId.set(null);this.notice.set(null);this.noticeStatus.set('idle');
+  }
+  async toggleNotice(requestId:string):Promise<void>{
+    if(!this.opened()||this.status()!=='ready'||this.busy()||
+       !this.items().some(item=>item.requestId===requestId))return;
+    if(this.noticeRequestId()===requestId){this.clearNotice();return;}
+    this.clearNotice();
+    const epoch=this.noticeEpoch,g=this.generation;
+    const current=()=>this.current(g)&&this.opened()&&epoch===this.noticeEpoch&&this.noticeRequestId()===requestId;
+    this.noticeRequestId.set(requestId);this.noticeStatus.set('loading');
+    try{
+      const result=await this.identity.privacyNotice(requestId);
+      if(!current())return;
+      this.notice.set(result);this.noticeStatus.set('ready');
+    }catch{if(current()){this.notice.set(null);this.noticeStatus.set('unavailable');}}
+  }
   date(v:string):string{return identityDateLabel(v,this.identity.profile()?.timeZone);}
   choose(right:PrivacyRight):void{
     if(this.busy()||this.status()!=='ready'||!isPrivacyRight(right))return;
-    this.dismiss();this.receipt.set(null);this.chosen.set(right);
+    this.clearNotice();this.dismiss();this.receipt.set(null);this.chosen.set(right);
     const g=this.generation;
     afterNextRender(()=>{
       if(this.current(g)&&this.chosen()===right&&!this.busy())this.review()?.open();
