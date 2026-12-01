@@ -1365,7 +1365,10 @@ def main():
                       "role, proof, fresh MFA and audit commit atomically",
                       "TOTP from previous successful operation cannot be reused","retirement cannot repeat",
                       "retired role code cannot recycle","withdrawn approval invalidates pending confirmation",
-                      "colliding foreign role unchanged","role administration grants no private access"):
+                      "colliding foreign role unchanged","role administration grants no private access",
+                      "concurrent owner sessions have exactly one winner",
+                      "concurrent role CAS commits exactly one proof event and audit",
+                      "concurrent role CAS creates exactly one active role"):
         need(invariant in role_tests,"missing real owner role oracle "+invariant)
     need("OwnerRoleFlowFixture.Run()" in role_runner and
          'source "$ROOT/database/tests/c06_11_owner_role_flow_fixture.sh"' in harness and
