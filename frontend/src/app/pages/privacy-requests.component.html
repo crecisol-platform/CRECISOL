@@ -67,7 +67,7 @@
                             @if(notice(); as ownNotice) {
                               <p class="privacy-kicker">AVISO REGISTRADO</p>
                               <strong class="privacy-notice-title">{{ noticeLabel(ownNotice.status) }}</strong>
-                              <p>Registrado el <time [attr.datetime]="ownNotice.recordedAtUtc">{{ date(ownNotice.recordedAtUtc) }}</time>.</p>
+                              <p>Registrado el <time [attr.datetime]="ownNotice.recordedAtUtc">{{ date(ownNotice.recordedAtUtc) }}</time></p>
                               <p>Este aviso no implica que se hayan modificado, entregado o eliminado datos. La disposición de tu solicitud sigue pendiente.</p>
                               <details><summary>Ver referencia del aviso</summary><dl>
                                 <div><dt>Publicación</dt><dd class="privacy-id">{{ ownNotice.publicationId }}</dd></div>
@@ -108,7 +108,7 @@
             </form>
           } @else if(challenge(); as proof) {
             <form class="privacy-form" (submit)="confirm($event)">
-              <p class="privacy-help">Verificación válida hasta {{ date(proof.expiresAtUtc) }}.</p>
+              <p class="privacy-help">Verificación válida hasta {{ date(proof.expiresAtUtc) }}</p>
               <label for="privacy-code">Código de seis dígitos</label>
               <input class="cs-ui-control" id="privacy-code" name="code" type="password" inputmode="numeric" pattern="[0-9]{6}"
                 minlength="6" maxlength="6" required autocomplete="one-time-code">

@@ -149,6 +149,10 @@ for(const viewport of sizes)test('C06 own protected notice and pending dispositi
   await section.getByRole('button',{name:'Consultar aviso',exact:true}).click();
   const panel=section.getByRole('status').filter({hasText:'Se requiere evidencia adicional'});
   await expect(panel).toBeVisible();
+  const recordedTime=panel.locator('time');
+  await expect(recordedTime).toBeVisible();
+  const dateText=(await recordedTime.innerText()).trim();
+  await expect(recordedTime.locator('..')).toHaveText('Registrado el '+dateText);
   await expect(panel.getByText('La disposición de tu solicitud sigue pendiente.',{exact:false})).toBeVisible();
   await panel.getByText('Ver referencia del aviso').click();
   await expect(panel.getByText(publicationId,{exact:true})).toBeVisible();

@@ -98,7 +98,7 @@
             </details>
           } @else if (challenge(); as proof) {
             <form class="review-form" (submit)="confirm($event)">
-              <p class="review-help">@if (noticeMode()) {Usa un código nuevo antes de {{ date(proof.expiresAtUtc) }}} @else {Verificación válida hasta {{ date(proof.expiresAtUtc) }}.}</p>
+              <p class="review-help">@if (noticeMode()) {Usa un código nuevo antes de {{ date(proof.expiresAtUtc) }}} @else {Verificación válida hasta {{ date(proof.expiresAtUtc) }}}</p>
               <label [for]="'privacy-'+prefix()+'-code'">Código de seis dígitos</label>
               <input class="cs-ui-control" [id]="'privacy-'+prefix()+'-code'" name="code" type="password"
                 inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required>
