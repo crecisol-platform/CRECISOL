@@ -291,6 +291,30 @@ internal static class OwnerCeilingFlowFixture
                     (await response.Content.ReadAsByteArrayAsync()).Length==0&&response.Headers.CacheControl is {NoStore:true,Private:true},
                     "neutral HTTP denial "+op);
             }
+            var catalogFields=new Dictionary<string,string>{{"cursor","start"}};
+            var page=await HttpOk("delegation/catalog",catalogFields,3);
+            Check(page.GetProperty("items").GetArrayLength()==8&&
+                page.GetProperty("nextCursor").ValueKind==JsonValueKind.String,
+                "authorized ninth candidate proves continuation");
+            var tail=await HttpOk("delegation/catalog",Change(catalogFields,"cursor",page.GetProperty("nextCursor").GetString()!),3);
+            var firstIds=page.GetProperty("items").EnumerateArray().Select(x=>x.GetProperty("membershipId").GetGuid()).ToArray();
+            var tailIds=tail.GetProperty("items").EnumerateArray().Select(x=>x.GetProperty("membershipId").GetGuid()).ToArray();
+            Check(tailIds.Length==2&&tail.GetProperty("nextCursor").ValueKind==JsonValueKind.Null&&
+                firstIds.Concat(tailIds).Distinct().Count()==10,"authorized ADMIN pagination returns ten unique recipients");
+            // A second matching source is deliberately inconsistent with
+            // the unique direct-read requirement. This is an isolated
+            // negative fixture; the original grant is never modified.
+            var ambiguity=Key(Guid.NewGuid());
+            Check(await Exec("""
+                INSERT INTO c05_identity_resource_grant VALUES(@t,@g,@a,@b,@r,1,'RESOURCE_READ',@owner,
+                    UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE,NULL,1)
+                """,("t",t),("g",ambiguity),("a",administrator),("b",Key(Id("71"))),
+                ("r",Key(Id("73"))),("owner",owner))==1,"fixture creates second matching direct source");
+            var ambiguous=await HttpOk("delegation/catalog",catalogFields,3);
+            Check(ambiguous.GetProperty("items").GetArrayLength()==0&&ambiguous.GetProperty("nextCursor").ValueKind==JsonValueKind.Null,
+                "ten denied candidates expose neither selectors nor continuation");
+            Check(await Exec("UPDATE c05_identity_resource_grant SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=@t AND grant_id=@g AND revoked_at_utc IS NULL",
+                ("t",t),("g",ambiguity))==1,"synthetic ambiguity witness terminally withdrawn");
             var offer=await HttpOk("delegation/inspect",inspect,3);
             Check(offer.GetProperty("canAssign").GetBoolean(),"issued child permits exact subordinate assignment");
             var prepared=await HttpOk("delegation/prepare",assign,3);
@@ -307,12 +331,22 @@ internal static class OwnerCeilingFlowFixture
             // Test the invalidated confirmation against a fresh, otherwise
             // acceptable admin code, not against an already used or bad code.
             var pendingIntent=Change(Change(assign,"membershipId",Id("42").ToString("D")),"expiresAtUtc",Expiry(5));
+            var livePage=await HttpOk("delegation/catalog",catalogFields,3);
+            Check(livePage.GetProperty("items").GetArrayLength()==8&&livePage.GetProperty("nextCursor").ValueKind==JsonValueKind.String,
+                "fresh authorized continuation before root withdrawal");
+            var liveCursor=livePage.GetProperty("nextCursor").GetString()!;
             var pending=await HttpOk("delegation/prepare",pendingIntent,3);
             var pendingChallenge=pending.GetProperty("challenge").GetString()!;
             var pendingCode=await FreshCode(adminSeed,adminProof.Step);
             Check(pending.GetProperty("expiresAtUtc").GetDateTimeOffset()>DateTimeOffset.UtcNow.AddSeconds(15),
                 "root withdrawal tested against fresh pending subordinate proof");
             Check(await Exec("UPDATE c06_owner_root_ceiling SET revision=2,revoked_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=@t AND root_approval_ref=@r AND revision=1",("t",t),("r",Key(Id("9a"))))==1,"fixture withdraws independent root");
+            foreach(var selection in new[]{catalogFields,Change(catalogFields,"cursor",liveCursor)})
+            {
+                var withdrawn=await HttpOk("delegation/catalog",selection,3);
+                Check(withdrawn.GetProperty("items").GetArrayLength()==0&&withdrawn.GetProperty("nextCursor").ValueKind==JsonValueKind.Null,
+                    "withdrawn root exposes no selectors or continuation even with old cursor");
+            }
             await HttpDenied("delegation/read",read,2);
             await HttpDenied("delegation/inspect",inspect,3);
             await HttpDenied("delegation/prepare",pendingIntent,3);
