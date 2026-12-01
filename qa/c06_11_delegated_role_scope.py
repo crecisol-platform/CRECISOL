@@ -1179,6 +1179,19 @@ def main():
          "notice inventory requires both independent flags")
     for invariant in ["HTTP notice flag alone cannot register discovery","notice preparation remains unregistered","notice confirmation remains unregistered","notice HTTP requires authenticated subject","notice HTTP denies resolver","notice HTTP denies same-tenant reviewer","notice HTTP denies foreign tenant","notice HTTP denies unknown request","notice HTTP accepts only requestId","notice HTTP denies subject selector","notice HTTP denies tenant header","notice HTTP denies duplicate requestId","notice HTTP browser requires CSRF","notice HTTP successful private response","notice HTTP exact minimal projection","notice HTTP disabled after registration","notice HTTP withdrawal fails closed"]:
         need(invariant in notice_test,"missing real notice HTTP oracle "+invariant)
+    for invariant in ("HTTP publication flag alone cannot register writer",
+                      "publication flag cannot register subject discovery","notice publication disabled after registration",
+                      "notice HTTP requires authenticated resolver","notice HTTP denies assessor","notice HTTP denies attester",
+                      "notice HTTP denies self-resolution","notice HTTP denies foreign host","notice publication browser requires CSRF",
+                      "notice publication denies tenant header","notice publication denies subject selector",
+                      "notice publication denies category effect selector","notice publication denies duplicate requestId",
+                      "publication projection rejects malformed untyped or out-of-session proof",
+                      "publication projection rejects wrong request revision effect or receipt type","publication projection strips denied payload",
+                      "notice HTTP prepare exact minimal projection","notice publication requires six ASCII digits",
+                      "notice HTTP proof bound to exact session","notice HTTP proof bound to exact recipient revision",
+                      "actual notice HTTP MFA commits protected structured publication",
+                      "notice HTTP confirm exact committed receipt without category fulfilment","notice HTTP committed proof cannot replay"):
+        need(invariant in notice_test,"missing real publication oracle "+invariant)
     notice_read=notice_flow.split("private async Task<OperationalIdentityResult> C06ReadOwnNotice",1)[1].split(
         "private async Task<OperationalIdentityResult> C06NoticeTransition",1)[0]
     for invariant in ('r.Fields.Count is not (1 or 2)','bool latest=r.Fields.Count==1',
