@@ -111,6 +111,16 @@ INSERT INTO c06_delegation_role VALUES($T,$ROLE,'tenant-staff',1,$PAST,NULL),($U
 INSERT INTO c06_delegation_ceiling VALUES($T,$MA,$BR,$RES,$ACTION,1,1,1,$PAST,UTC_TIMESTAMP(6)+INTERVAL 2 HOUR,NULL),($U,$MC,$BR,$RES,$ACTION,1,1,1,$PAST,UTC_TIMESTAMP(6)+INTERVAL 2 HOUR,NULL);"
 assert "SELECT COUNT(*) FROM c06_delegation_ceiling" "2" "colliding tenant scope remains separate"
 
+# Separate SQL-only ceiling transition fixture. Synthetic steps do not verify
+# MFA. No operational reader or writer is enabled by this mode.
+if [[ "${C06_OWNER_CEILING_STORAGE_TESTS:-0}" == 1 ]]; then
+  [[ "${C06_OWNER_ROLE_FLOW_TESTS:-0}" == 0 && "${C06_OWNER_ADMIN_SOURCE_TESTS:-0}" == 0 &&
+     "${C06_DELEGATION_WRITER_TESTS:-0}" == 0 && "${C06_DELEGATION_FLOW_TESTS:-0}" == 0 &&
+     "${C06_DELEGATION_LIFECYCLE_TESTS:-0}" == 0 && "${C06_DELEGATION_CYCLE_WRITER_TESTS:-0}" == 0 ]]
+  source "$ROOT/database/tests/c06_11_owner_ceiling_storage_fixture.sh"
+  exit 0
+fi
+
 # Separate real owner role transition mode. Never mix fixture modes.
 if [[ "${C06_OWNER_ROLE_FLOW_TESTS:-0}" == 1 ]]; then
   [[ "${C06_OWNER_ADMIN_SOURCE_TESTS:-0}" == 0 && "${C06_DELEGATION_WRITER_TESTS:-0}" == 0 &&
