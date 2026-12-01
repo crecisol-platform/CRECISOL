@@ -1,17 +1,18 @@
 using Crecisol.Application.Identity;
+using Crecisol.Domain.Authorization;
 using Crecisol.Domain.Tenancy;
 
 namespace Crecisol.Infrastructure.Identity;
 
 public sealed partial class MySqlOperationalIdentityFlow
 {
-    // Internal candidate path only. No HTTP registration and no fallback to
-    // delegated authority in historical private/read. Every read reconstructs
+    // Opt-in laboratory path only. No fallback to delegated authority in
+    // historical private/read. Every read reconstructs
     // authority under locks; a cache, a role label or an old token is not a grant.
     private async Task<OperationalIdentityResult> C06ReadDelegatedCase(
         Unit u,byte[] tenant,byte[] actor,Dictionary<string,object> account,
         Dictionary<string,object> member,Dictionary<string,object> session,
-        Dictionary<string,object> sessionFactor,int idle,OperationalIdentityRequest request)
+        Dictionary<string,object> sessionFactor,int idle,OperationalIdentityRequest request,CancellationToken ct)
     {
         if(Environment.GetEnvironmentVariable("CRECISOL_C06_DELEGATION_LAB_ENABLED")!="true" ||
            !request.Host.EndsWith(".example.test",StringComparison.Ordinal) ||
@@ -34,6 +35,7 @@ public sealed partial class MySqlOperationalIdentityFlow
                    g.issued_at_utc,g.expires_at_utc,g.subject_membership_id,
                    x.owner_account_id,b.active AS branch_active,x.resource_state,
                    im.account_id AS issuer_account_id,a.source_grant_id,
+                   g.issuer_membership_id,g.issuer_revision,g.ceiling_revision,a.issuer_account_revision,
                    LEAST(g.expires_at_utc,im.expires_at_utc,sm.expires_at_utc,
                          c.valid_until_utc,src.expires_at_utc,ent.valid_until_utc) AS effective_until_utc
             FROM c06_delegation_cycle_head h
@@ -109,7 +111,18 @@ public sealed partial class MySqlOperationalIdentityFlow
         var scopeBranch=DbBranch(Bytes(row,"branch_id"));
         var scopeResource=DbResource(Bytes(row,"resource_id"));
         var action=TenantRequiredAction.FromServerPolicy(Text(row,"action_id"));
-        var until=Utc(row,"effective_until_utc");
+        var delegationScope=new C06DelegationScope(scopeTenant,scopeBranch,scopeResource,action);
+        // A historical grant may not predate its independent approval or
+        // extend beyond that approval. Revalidate the issuer, not the
+        // recipient, without inventing a live issuer session.
+        var effectiveCeiling=await u.EffectiveCeilingSources().ReadEffectiveAsync(delegationScope,DbActor(issuer),
+            DbId(Bytes(row,"issuer_membership_id")),Number(row,"ceiling_revision"),
+            Number(row,"issuer_account_revision"),Number(row,"issuer_revision"),
+            identity.TenantCatalogRevision,now,ct);
+        if(effectiveCeiling is null || !effectiveCeiling.MayAssign ||
+           Utc(row,"issued_at_utc")<effectiveCeiling.FromUtc ||
+           Utc(row,"expires_at_utc")>effectiveCeiling.UntilUtc) return new(false);
+        var until=new[]{Utc(row,"effective_until_utc"),effectiveCeiling.UntilUtc}.Min();
         // Translate only the fully verified exact delegation into the
         // existing ABAC branch-context + exact case assignment model.
         // This is not a legacy branch grant, and no such row is ever created.
