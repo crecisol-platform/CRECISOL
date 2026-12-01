@@ -395,3 +395,7 @@ Console.WriteLine($"PASS C06-11 PRIVACY RESOLUTION DOMAIN contracts={count-resol
 var ownerAdminStart=count;
 OwnerAdministrationContracts.Run(Check,identity,scope,OwnRead());
 Console.WriteLine($"PASS C06-11 OWNER ADMINISTRATION DOMAIN contracts={count-ownerAdminStart}; bounded decisions only, no persisted administrative authority");
+
+var childUseStart=count;
+SubordinateCeilingUseContracts.Run(Check);
+Console.WriteLine($"PASS C06-11 SUBORDINATE CEILING USE DOMAIN contracts={count-childUseStart}; live provenance contracts only, no runtime activation");
