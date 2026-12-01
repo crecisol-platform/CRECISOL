@@ -10,9 +10,10 @@ internal static class OwnerAdministrationContracts
         var otherTenant=TenantId.From(Guid.NewGuid());var admin=TenantActorId.From(Guid.NewGuid());
         var adminMembership=Guid.NewGuid();var roleId=Guid.NewGuid();var authorityId=Guid.NewGuid();
         var source=Guid.NewGuid();var session=Guid.NewGuid();var factor=Guid.NewGuid();
-        var binding=new C06OwnerAdminBinding(tenant,authorityId,2,3);
+        var approval=Guid.NewGuid();var rootApproval=Guid.NewGuid();
+        var binding=new C06OwnerAdminBinding(tenant,authorityId,2,approval,3);
         var roleAuthority=new C06OwnerAdminAuthority(tenant,actor,identity.MembershipId,identity.AccountRevision,
-            identity.MembershipRevision,authorityId,2,Guid.NewGuid(),
+            identity.MembershipRevision,authorityId,2,approval,
             C06OwnerAdminActions.CreateRole|C06OwnerAdminActions.RetireRole,null,false,false,
             now.AddHours(-1),now.AddHours(2),null);
         var ceilingAuthority=roleAuthority with
@@ -35,12 +36,12 @@ internal static class OwnerAdministrationContracts
             now.AddDays(-1),now.AddHours(2));
         var parent=new C06DelegationCeiling(scope,actor,identity.MembershipId,1,true,true,now.AddHours(-1),now.AddHours(2),null);
         var issue=new C06CeilingAdminIntent(binding,0,C06CeilingAdminCommand.Issue,scope,admin,adminMembership,
-            4,5,true,true,now.AddHours(1),1,source,own.GrantRevision);
+            4,5,true,true,now.AddHours(1),1,rootApproval,source,own.GrantRevision);
         var revoke=issue with {Command=C06CeilingAdminCommand.Revoke,ExpectedRevision=1,MayAssign=false,MayRevoke=false,
-            UntilUtc=null,ParentCeilingRevision=0,SourceGrantId=Guid.Empty,SourceGrantRevision=0};
+            UntilUtc=null,ParentCeilingRevision=0,ParentRootApprovalReference=Guid.Empty,SourceGrantId=Guid.Empty,SourceGrantRevision=0};
         var existing=new C06DelegationCeiling(scope,admin,adminMembership,1,true,true,now.AddMinutes(-20),now.AddMinutes(40),null);
-        var ic=new C06LockedCeilingAdminEvidence(Context(ceilingAuthority,issue),issue,scope,true,true,recipient,null,parent,own,source);
-        var rc=new C06LockedCeilingAdminEvidence(Context(ceilingAuthority,revoke),revoke,scope,true,true,recipient,existing,null,null,Guid.Empty);
+        var ic=new C06LockedCeilingAdminEvidence(Context(ceilingAuthority,issue),issue,scope,true,true,recipient,null,parent,own,rootApproval,source);
+        var rc=new C06LockedCeilingAdminEvidence(Context(ceilingAuthority,revoke),revoke,scope,true,true,recipient,existing,null,null,Guid.Empty,Guid.Empty);
         C06LockedRoleAdminEvidence RoleIntent(C06LockedRoleAdminEvidence e,C06RoleAdminIntent i)=>
             e with {Intent=i,Context=e.Context with {Proof=Proof(i)}};
         C06LockedCeilingAdminEvidence CeilingIntent(C06LockedCeilingAdminEvidence e,C06CeilingAdminIntent i)=>
@@ -85,6 +86,7 @@ internal static class OwnerAdministrationContracts
             (x=>x with {Authority=x.Authority with {AuthorityId=Guid.NewGuid()}},"wrong approval identifier"),
             (x=>x with {Authority=x.Authority with {Revision=3}},"stale management revision"),
             (x=>x with {Authority=x.Authority with {ApprovalReference=Guid.Empty}},"missing independent approval provenance"),
+            (x=>x with {Authority=x.Authority with {ApprovalReference=Guid.NewGuid()}},"replaced independent approval provenance"),
             (x=>x with {Authority=x.Authority with {Actions=0}},"owner label is not authority"),
             (x=>x with {Authority=x.Authority with {Actions=x.Authority.Actions|(C06OwnerAdminActions)16}},"unknown management action"),
             (x=>x with {Authority=x.Authority with {RevokedAtUtc=now}},"withdrawn management approval"),
@@ -178,6 +180,10 @@ internal static class OwnerAdministrationContracts
         RejectCeiling(ic with {Context=ic.Context with {Authority=ceilingAuthority with {MayAssign=false}}},"cannot amplify administrative assign flag");
         RejectCeiling(ic with {Context=ic.Context with {Authority=ceilingAuthority with {MayRevoke=false}}},"cannot amplify administrative revoke flag");
         RejectCeiling(ic with {ParentCeiling=null},"explicit parent ceiling required");
+        RejectCeiling(ic with {ParentRootApprovalReference=Guid.Empty},"parent must have trusted root approval");
+        RejectCeiling(ic with {ParentRootApprovalReference=Guid.NewGuid()},"parent approval changed after preparation");
+        RejectCeiling(CeilingIntent(ic,issue with {ParentRootApprovalReference=Guid.Empty}),"intent must bind root approval");
+        RejectCeiling(CeilingIntent(ic,issue with {ParentCeilingRevision=2}) with {ParentCeiling=parent with {Revision=2}},"terminal parent generation cannot issue");
         RejectCeiling(ic with {ParentCeiling=parent with {MayAssign=false}},"cannot amplify parent assign flag");
         RejectCeiling(ic with {ParentCeiling=parent with {MayRevoke=false}},"cannot amplify parent revoke flag");
         RejectCeiling(ic with {ParentCeiling=parent with {Actor=admin}},"cannot borrow parent ceiling");
@@ -210,6 +216,7 @@ internal static class OwnerAdministrationContracts
         RejectCeiling(CeilingIntent(rc,revoke with {MayAssign=true}),"revocation cannot alter flags");
         RejectCeiling(CeilingIntent(rc,revoke with {UntilUtc=now.AddHours(1)}),"revocation cannot extend expiry");
         RejectCeiling(CeilingIntent(rc,revoke with {SourceGrantId=source}),"revocation cannot mint source authority");
+        RejectCeiling(CeilingIntent(rc,revoke with {ParentRootApprovalReference=rootApproval}),"revocation cannot mint root authority");
         check(!ic.ToString().Contains(adminMembership.ToString(),StringComparison.OrdinalIgnoreCase)&&
             !ceilingAuthority.ToString().Contains(authorityId.ToString(),StringComparison.OrdinalIgnoreCase)&&
             !issue.ToString().Contains(source.ToString(),StringComparison.OrdinalIgnoreCase),"owner administration evidence redacted");
