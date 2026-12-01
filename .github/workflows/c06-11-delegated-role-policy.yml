@@ -53,6 +53,9 @@ on:
       - 'database/migrations/034_c06_owner_authority_sources.down.sql'
       - 'database/migrations/035_c06_owner_role_transition.sql'
       - 'database/migrations/035_c06_owner_role_transition.down.sql'
+      - 'database/migrations/036_c06_owner_ceiling_transition.sql'
+      - 'database/migrations/036_c06_owner_ceiling_transition.down.sql'
+      - 'database/tests/c06_11_owner_ceiling_storage_fixture.sh'
       - 'database/tests/c06_11_owner_role_flow_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerRoles.cs'
       - 'backend/tests/Crecisol.C06Delegation.FlowTests/OwnerRoleFlowFixture.cs'
@@ -203,6 +206,7 @@ jobs:
       - run: bash database/tests/c06_11_delegated_role_mysql.sh
       - run: C06_DELEGATION_LIFECYCLE_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: C06_OWNER_ADMIN_SOURCE_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
+      - run: C06_OWNER_CEILING_STORAGE_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
   e-writer:
     name: E | Real MySQL .NET isolated transaction writer and rollback
     runs-on: ubuntu-24.04
