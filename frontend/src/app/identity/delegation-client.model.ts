@@ -141,3 +141,80 @@ export function decodeOwnerRoleReceipt(value:unknown,choice:OwnerRoleChoice):voi
      r['revision']!==(choice.command==='create'?'1':'2')||
      r['status']!==(choice.command==='create'?'created':'retired'))throw new Error('delegation_invalid');
 }
+
+
+/** Ceiling choices are maximum authorized intentions, not a direct grant.
+ * A user may narrow issue flags and expiry, never broaden the server offer. */
+export interface OwnerCeilingChoice {
+  readonly authorityId:string; readonly approvalReference:string;
+  readonly authorityRevision:'1'; readonly entitlementRevision:string;
+  readonly command:'issue'|'revoke'; readonly expectedRevision:'0'|'1';
+  readonly branchId:string; readonly resourceId:string; readonly membershipId:string;
+  readonly membershipRevision:string; readonly accountRevision:string;
+  readonly mayAssign:'true'|'false'; readonly mayRevoke:'true'|'false';
+  readonly expiresAtUtc:string; readonly rootApprovalReference:string; readonly sourceGrantId:string;
+  readonly sourceRevision:string; readonly priorIssueEventId:string;
+}
+export interface OwnerCeilingPage {
+  readonly items:readonly OwnerCeilingChoice[]; readonly nextCursor:string|null;
+}
+const ceilingKeys=['authorityId','approvalReference','authorityRevision','entitlementRevision','command','expectedRevision',
+  'branchId','resourceId','membershipId','membershipRevision','accountRevision','mayAssign','mayRevoke',
+  'expiresAtUtc','rootApprovalReference','sourceGrantId','sourceRevision','priorIssueEventId'] as const;
+const ownerRevision=(v:unknown):v is string=>typeof v==='string'&&/^[1-9][0-9]{0,18}$/.test(v)&&BigInt(v)<=9223372036854775807n;
+const ownerCeilingExpiry=(v:unknown):v is string=>typeof v==='string'&&
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}0\+00:00$/.test(v)&&Number.isFinite(Date.parse(v))&&Date.parse(v)>Date.now();
+export function ownerCeilingKey(choice:OwnerCeilingChoice):string {
+  return [choice.branchId,choice.resourceId,choice.membershipId].join('/').toLowerCase();
+}
+export function decodeOwnerCeilingPage(value:unknown):OwnerCeilingPage {
+  const page=exact(value,['items','nextCursor']);
+  if(!Array.isArray(page['items'])||page['items'].length>8||
+     (page['nextCursor']!==null&&(page['items'].length!==8||typeof page['nextCursor']!=='string'||!/^[A-Za-z0-9+/]{112}$/.test(page['nextCursor']))))
+    throw new Error('delegation_invalid');
+  const seen=new Set<string>();
+  const items=page['items'].map(value=>{
+    const c=exact(value,ceilingKeys),a=c['authorityId'],p=c['approvalReference'];
+    if(!guid(a)||!guid(p)||a.toLowerCase()===p.toLowerCase()||
+       !guid(c['branchId'])||!guid(c['resourceId'])||!guid(c['membershipId'])||
+       c['authorityRevision']!=='1'||!ownerRevision(c['entitlementRevision'])||
+       !ownerRevision(c['membershipRevision'])||!ownerRevision(c['accountRevision'])||
+       (c['mayAssign']!=='true'&&c['mayAssign']!=='false')||(c['mayRevoke']!=='true'&&c['mayRevoke']!=='false'))
+      throw new Error('delegation_invalid');
+    if(c['command']==='issue'){
+      if(c['expectedRevision']!=='0'||(c['mayAssign']==='false'&&c['mayRevoke']==='false')||
+         !ownerCeilingExpiry(c['expiresAtUtc'])||!guid(c['rootApprovalReference'])||!guid(c['sourceGrantId'])||
+         !ownerRevision(c['sourceRevision'])||c['priorIssueEventId']!=='none')throw new Error('delegation_invalid');
+    }else if(c['command']!=='revoke'||c['expectedRevision']!=='1'||c['mayAssign']!=='false'||c['mayRevoke']!=='false'||
+      c['expiresAtUtc']!=='none'||c['rootApprovalReference']!=='none'||c['sourceGrantId']!=='none'||
+      c['sourceRevision']!=='0'||!guid(c['priorIssueEventId']))throw new Error('delegation_invalid');
+    const choice=Object.freeze({...c}) as unknown as OwnerCeilingChoice,key=ownerCeilingKey(choice);
+    if(seen.has(key))throw new Error('delegation_invalid');
+    seen.add(key);
+    return choice;
+  });
+  return Object.freeze({items:Object.freeze(items),nextCursor:page['nextCursor'] as string|null});
+}
+export function exactOwnerCeilingChoice(choice:OwnerCeilingChoice):OwnerCeilingChoice {
+  return Object.freeze({authorityId:choice.authorityId,approvalReference:choice.approvalReference,
+    authorityRevision:choice.authorityRevision,entitlementRevision:choice.entitlementRevision,
+    command:choice.command,expectedRevision:choice.expectedRevision,branchId:choice.branchId,resourceId:choice.resourceId,
+    membershipId:choice.membershipId,membershipRevision:choice.membershipRevision,accountRevision:choice.accountRevision,
+    mayAssign:choice.mayAssign,mayRevoke:choice.mayRevoke,expiresAtUtc:choice.expiresAtUtc,
+    rootApprovalReference:choice.rootApprovalReference,sourceGrantId:choice.sourceGrantId,sourceRevision:choice.sourceRevision,
+    priorIssueEventId:choice.priorIssueEventId});
+}
+export function narrowOwnerCeiling(choice:OwnerCeilingChoice,assign:boolean,revoke:boolean,minutes:number):OwnerCeilingChoice {
+  if(choice.command==='revoke')return exactOwnerCeilingChoice(choice);
+  if((!assign&&!revoke)||(assign&&choice.mayAssign!=='true')||(revoke&&choice.mayRevoke!=='true')||
+     ![5,15,30,60].includes(minutes)||!ownerCeilingExpiry(choice.expiresAtUtc))throw new Error('delegation_invalid');
+  const expires=Math.min(Date.now()+minutes*60_000,Date.parse(choice.expiresAtUtc));
+  if(expires<=Date.now()+15_000)throw new Error('delegation_invalid');
+  return exactOwnerCeilingChoice({...choice,mayAssign:assign?'true':'false',mayRevoke:revoke?'true':'false',
+    expiresAtUtc:delegationExpiry(expires)});
+}
+export function decodeOwnerCeilingReceipt(value:unknown,choice:OwnerCeilingChoice):void {
+  const r=exact(value,['eventId','revision','status']);
+  if(!guid(r['eventId'])||r['revision']!==(choice.command==='issue'?'1':'2')||
+     r['status']!==(choice.command==='issue'?'issued':'revoked'))throw new Error('delegation_invalid');
+}
