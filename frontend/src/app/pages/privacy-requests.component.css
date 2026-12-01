@@ -54,3 +54,12 @@ dd{margin:.2rem 0 0;font-weight:600;overflow-wrap:anywhere;}
   .privacy-form textarea{height:4.75rem;min-height:4.75rem;resize:vertical;}
   .privacy-form .privacy-help{margin-top:0;}
 }
+
+/* Compact 320px wizard: preserve full guidance and 44px actions, reclaim
+   only layout spacing and textarea chrome so the preparation action fits. */
+@media(max-width:360px) and (min-height:561px){
+  .privacy-review{gap:.4rem;}
+  .privacy-form{gap:.35rem;}
+  .privacy-selected{padding:.45rem .65rem;}
+  .privacy-form textarea{height:3.75rem;min-height:3.75rem;resize:vertical;}
+}
