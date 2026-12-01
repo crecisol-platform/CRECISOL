@@ -1251,9 +1251,12 @@ def main():
     notice_catalog=notice_flow.split("private async Task<OperationalIdentityResult> C06NoticeCatalog",1)[1].split("private byte[] NoticeIntentDigest",1)[0]
     for invariant in ('r.Fields.Count!=1','c06-notice-catalog/v1:','PrivacyContext(u,tenant,actor,account,member,session,factor)',
                       'TryReviewCursor(cursor,purpose,now,out var last)','maximumCandidates=32',
-                      'FORCE INDEX (ix_c06_pru_resolver_queue)',
-                      'au.tenant_id=@t AND au.resolver_account_id=@a AND au.resolver_membership_id=@m',
-                      'au.request_id>@last','ORDER BY au.request_id LIMIT 1 FOR SHARE',
+                      'FORCE INDEX (ix_c06_prh_resolver_queue)',
+                      'h.tenant_id=@t AND h.resolver_account_id=@a AND h.resolver_membership_id=@m',
+                      'h.account_revision=@ar AND h.membership_revision=@mr',
+                      'h.effect_code=1 AND h.revoked_at_utc IS NULL AND h.request_id>@last',
+                      'h.valid_from_utc<=@now AND h.valid_until_utc>@now',
+                      'ORDER BY h.request_id LIMIT 1 FOR SHARE',
                       'inspected<=maximumCandidates','if(inspected==maximumCandidates)break;',
                       'await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,',
                       'if(!result.Allowed)continue;','candidate.RequestId!=id',
@@ -1262,16 +1265,32 @@ def main():
                       'if(row is null)return new(true,new C06PrivacyNoticePage(items.ToArray(),null));'):
         need(invariant in notice_catalog,"notice catalog guard missing "+invariant)
     seek=notice_catalog.split('NextRequest(byte[] after)=>u.One(',1)[1].split('for(int inspected',1)[0]
-    need(all(x not in seek for x in ('revoked_at_utc','valid_until_utc','NOT EXISTS','effect_code','account_revision')),
-         "raw index seek must not scan denied history before LIMIT")
+    need('FROM c06_privacy_resolution_authority_head h' in seek and
+         'FROM c06_privacy_resolution_authority au' not in seek and 'NOT EXISTS' not in seek,
+         "notice queue must not consume candidate budget on superseded or revoked history")
     need('au.revision=@rev AND au.account_revision=@ar AND au.membership_revision=@mr' in notice_flow and
          notice_flow.count('ORDER BY latest.revision DESC LIMIT 1')==2,
          "notice inspection and preparation must resolve latest exact actor authority")
     notice_queue_up=(ROOT/"database/migrations/037_c06_privacy_notice_queue_index.sql").read_text(encoding="utf-8")
     notice_queue_down=(ROOT/"database/migrations/037_c06_privacy_notice_queue_index.down.sql").read_text(encoding="utf-8")
-    need(cycle_executable(notice_queue_up).strip()=="CREATE INDEX ix_c06_pru_resolver_queue ON c06_privacy_resolution_authority\n (tenant_id,resolver_account_id,resolver_membership_id,request_id,revision);" and
-         cycle_executable(notice_queue_down).strip()=="DROP INDEX ix_c06_pru_resolver_queue ON c06_privacy_resolution_authority;",
-         "notice seek index may not modify authority data or privileges")
+    for migration in (notice_queue_up,notice_queue_down):
+        executable_head=cycle_executable(migration)
+        need(not re.search(r"\b(?:GRANT|REVOKE|TRUNCATE|DELETE\s+FROM|DROP\s+DATABASE|ALTER\s+TABLE|CREATE\s+USER|ALTER\s+USER)\b",executable_head,re.I),
+             "notice head migration must not alter sources, privileges or evidence")
+    need(set(re.findall(r"\bCREATE\s+TABLE\s+(\w+)",cycle_executable(notice_queue_up),re.I))=={"c06_privacy_resolution_authority_head"} and
+         set(re.findall(r"\bDROP\s+TABLE\s+(\w+)",cycle_executable(notice_queue_down),re.I))=={"c06_privacy_resolution_authority_head"} and
+         set(re.findall(r"\bCREATE\s+TRIGGER\s+(\w+)",cycle_executable(notice_queue_up),re.I))==
+         set(re.findall(r"\bDROP\s+TRIGGER\s+(\w+)",cycle_executable(notice_queue_down),re.I))==
+         {"trg_c06_pru_queue_insert","trg_c06_pru_queue_revoke"},
+         "notice queue migration may create/remove only reconstructible head and its two triggers")
+    for invariant in ("fk_c06_prh_exact","ix_c06_prh_resolver_queue","n.revision>a.revision",
+                      "AFTER INSERT ON c06_privacy_resolution_authority","AFTER UPDATE ON c06_privacy_resolution_authority",
+                      "AND revision<NEW.revision","AND revision>NEW.revision",
+                      "AND revision=NEW.revision AND revoked_at_utc IS NULL"):
+        need(invariant in notice_queue_up,"notice latest head source invariant missing "+invariant)
+    need(notice_queue_up.count("IF ROW_COUNT()<>1")==2 and
+         "DROP TRIGGER" not in notice_queue_up and "INSERT INTO c06_privacy_resolution_authority\n" not in notice_queue_up,
+         "notice head transitions must be atomic without modifying original authority evidence")
     for invariant in ("catalog eighty-one authority revisions produce one latest choice without duplicate or lost request",
                       "catalog superseded authority cannot prepare notice despite active old source",
                       "catalog eighty older authorities remain active but cannot revive",
@@ -1280,7 +1299,10 @@ def main():
         need(invariant in notice_test,"missing authority history oracle "+invariant)
     for invariant in ("EXPLAIN ANALYZE $notice_candidate_sql","exact notice candidate SQL extraction failed",
                       "MEASURE C06-11 NOTICE EXACT CANDIDATE PLAN historical_revisions=81",
-                      "notice index reversal preserves all source revisions","notice index restoration preserves all source revisions"):
+                      "notice index reversal preserves all source revisions","notice index restoration preserves all source revisions",
+                      "notice derived head exact populated backfill","notice derived head has no direct writer",
+                      "notice derived head exact after eighty supersessions and revocations",
+                      "notice head collapses eighty-one source revisions","notice head reconstruction exact latest sources"):
         need(invariant in notice_fixture,"missing notice index measurement or reversal "+invariant)
     need(notice_catalog.strip().endswith("return new(false);\n    }") and
          "await u.Run(" not in notice_catalog and "await AcceptTotp(" not in notice_catalog and

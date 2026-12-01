@@ -13,9 +13,21 @@ assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABA
 apply "$notice_up"
 notice_queue_up="$ROOT/database/migrations/037_c06_privacy_notice_queue_index.sql"
 notice_queue_down="$ROOT/database/migrations/037_c06_privacy_notice_queue_index.down.sql"
-notice_queue_columns="tenant_id,resolver_account_id,resolver_membership_id,request_id,revision"
+notice_queue_columns="tenant_id,resolver_account_id,resolver_membership_id,account_revision,membership_revision,effect_code,revoked_at_utc,request_id,valid_until_utc,valid_from_utc"
 apply "$notice_queue_up"
-assert "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='c06_privacy_resolution_authority' AND index_name='ix_c06_pru_resolver_queue'" "$notice_queue_columns" "notice resolver seek index exact order"
+assert "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='c06_privacy_resolution_authority_head' AND index_name='ix_c06_prh_resolver_queue'" "$notice_queue_columns" "notice resolver seek index exact order"
+# Compare every derived row against the canonical latest original source.
+notice_head_drift="SELECT COUNT(*) FROM c06_privacy_resolution_authority a
+ LEFT JOIN c06_privacy_resolution_authority_head h ON h.tenant_id=a.tenant_id AND h.request_id=a.request_id
+   AND h.resolver_account_id=a.resolver_account_id
+ WHERE NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_authority n WHERE n.tenant_id=a.tenant_id
+   AND n.request_id=a.request_id AND n.resolver_account_id=a.resolver_account_id AND n.revision>a.revision)
+ AND (h.revision IS NULL OR h.revision<>a.revision OR h.resolver_membership_id<>a.resolver_membership_id
+   OR h.account_revision<>a.account_revision OR h.membership_revision<>a.membership_revision
+   OR h.effect_code<>a.effect_code OR h.valid_from_utc<>a.valid_from_utc OR h.valid_until_utc<>a.valid_until_utc
+   OR NOT(h.revoked_at_utc<=>a.revoked_at_utc))"
+assert "$notice_head_drift" "0" "notice derived head exact populated backfill"
+assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head WHERE revoked_at_utc IS NOT NULL" "1" "notice backfill retains revoked latest source"
 
 # Use existing genuine MFA intake access/identity, not the structural object
 # review used by 032. Provision new missing-evidence basis and fresh actors.
@@ -63,6 +75,7 @@ for principal in c06_privacy_notice_test c06_privacy_notice_rollback_test; do
        GRANT SELECT ON crecisol_c05.c06_privacy_resolution_recipient TO '$principal'@'%';
        GRANT SELECT ON crecisol_c05.c06_privacy_resolution_plan TO '$principal'@'%';
        GRANT SELECT ON crecisol_c05.c06_privacy_resolution_authority TO '$principal'@'%';
+       GRANT SELECT ON crecisol_c05.c06_privacy_resolution_authority_head TO '$principal'@'%';
        GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_notice_confirmation TO '$principal'@'%';
        GRANT UPDATE(consumed_at_utc,accepted_step) ON crecisol_c05.c06_privacy_notice_confirmation TO '$principal'@'%';
        GRANT SELECT ON crecisol_c05.c06_privacy_notice_event TO '$principal'@'%';"
@@ -77,6 +90,19 @@ sql "GRANT INSERT ON crecisol_c05.c06_privacy_notice_event TO 'c06_privacy_notic
      GRANT INSERT ON crecisol_c05.c06_privacy_review_authority TO 'c06_delegation_fixture_test'@'%';
      GRANT SELECT ON crecisol_c05.c06_privacy_notice_confirmation TO 'c06_delegation_fixture_test'@'%';
      GRANT SELECT ON crecisol_c05.c06_privacy_notice_event TO 'c06_delegation_fixture_test'@'%';"
+# Neither the runtime nor the source fixture can alter the derived head.
+for pair in "c06_privacy_notice_test:$notice_runtime_password" "c06_privacy_notice_rollback_test:$notice_rollback_password" "c06_delegation_fixture_test:$fixture_password"; do
+  principal="${pair%%:*}"
+  principal_password="${pair#*:}"
+  for statement in "UPDATE c06_privacy_resolution_authority_head SET revision=2" "DELETE FROM c06_privacy_resolution_authority_head"; do
+    if error="$(docker exec -e "MYSQL_PWD=$principal_password" "$NAME" mysql --protocol=TCP -h127.0.0.1 -u"$principal" -N -B -D crecisol_c05 -e "$statement" 2>&1)"; then
+      echo "FAIL C06-11 runtime can modify derived notice head" >&2; exit 1
+    fi
+    [[ "$error" == *"ERROR 1142 "* ]]
+  done
+done
+unset principal_password pair statement
+echo "PASS C06-11 derived notice head has no direct writer"
 # The fixture principal CANNOT write confirmations, provenance or notices.
 C06_PRIVACY_NOTICE_TESTS=1 \
 C06_NOTICE_CATALOG_SUBJECT="$notice_catalog_subject" \
@@ -101,25 +127,33 @@ source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 match = re.findall(r'NextRequest\(byte\[\] after\)=>u\.One\("""\s*(SELECT .*?)\s*""",', source, re.S)
 assert len(match) == 1, "exact notice candidate SQL extraction failed"
 query = match[0].strip()
-assert query.startswith("SELECT au.request_id FROM c06_privacy_resolution_authority au FORCE INDEX (ix_c06_pru_resolver_queue)")
+assert query.startswith("SELECT h.request_id FROM c06_privacy_resolution_authority_head h FORCE INDEX (ix_c06_prh_resolver_queue)")
 assert query.endswith("LIMIT 1 FOR SHARE") and ";" not in query
-assert set(re.findall(r"@([a-zA-Z]+)", query)) == {"t","a","m","last"}
+assert set(re.findall(r"@([a-zA-Z]+)", query)) == {"t","a","m","ar","mr","last","now"}
 print(query)
 PY
 )"
 notice_history_hex="$(sql "SELECT HEX(request_id) FROM c06_privacy_resolution_authority WHERE resolver_account_id=UNHEX(REPEAT('37',16)) AND effect_code=1 AND revision=81")"
 [[ "$notice_history_hex" =~ ^[0-9A-F]{32}$ ]]
-notice_candidate_plan="$(sql "SET @t=$T,@a=UNHEX(REPEAT('37',16)),@m=UNHEX(REPEAT('47',16)),@last=UNHEX('$notice_history_hex'); EXPLAIN ANALYZE $notice_candidate_sql")"
-[[ "$notice_candidate_plan" == *"ix_c06_pru_resolver_queue"* && "$notice_candidate_plan" == *"actual time="* && "$notice_candidate_plan" == *"rows=1 loops=1"* ]]
+assert "$notice_head_drift" "0" "notice derived head exact after eighty supersessions and revocations"
+assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head WHERE resolver_account_id=UNHEX(REPEAT('37',16)) AND effect_code=1 AND revision=81 AND revoked_at_utc IS NOT NULL" "1" "notice head carries only terminal latest revision"
+assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head WHERE resolver_account_id=UNHEX(REPEAT('37',16)) AND effect_code=1 AND revision>1" "1" "notice head collapses eighty-one source revisions"
+notice_candidate_plan="$(sql "SET @t=$T,@a=UNHEX(REPEAT('37',16)),@m=UNHEX(REPEAT('47',16)),@last=UNHEX('$notice_history_hex'),@now=UTC_TIMESTAMP(6);
+ SET @ar=(SELECT security_revision FROM c05_identity_account WHERE account_id=@a),@mr=(SELECT approval_revision FROM c05_identity_membership WHERE tenant_id=@t AND membership_id=@m);
+ EXPLAIN ANALYZE $notice_candidate_sql")"
+[[ "$notice_candidate_plan" == *"ix_c06_prh_resolver_queue"* && "$notice_candidate_plan" == *"actual time="* && "$notice_candidate_plan" == *"rows=1 loops=1"* ]]
 printf 'MEASURE C06-11 NOTICE EXACT CANDIDATE PLAN historical_revisions=81\n%s\n' "$notice_candidate_plan"
-# Reversal on populated history: only the index can disappear, never rows.
+# Reversal on populated history: only the reconstructible projection goes.
 notice_authority_count="$(sql "SELECT COUNT(*) FROM c06_privacy_resolution_authority")"
+notice_head_count="$(sql "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head")"
 apply "$notice_queue_down"
-assert "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='c06_privacy_resolution_authority' AND index_name='ix_c06_pru_resolver_queue'" "0" "notice seek index reversible on populated sources"
+assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='c06_privacy_resolution_authority_head'" "0" "notice derived head reversible on populated sources"
 assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority" "$notice_authority_count" "notice index reversal preserves all source revisions"
 apply "$notice_queue_up"
-assert "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='c06_privacy_resolution_authority' AND index_name='ix_c06_pru_resolver_queue'" "$notice_queue_columns" "notice seek index restored"
+assert "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='c06_privacy_resolution_authority_head' AND index_name='ix_c06_prh_resolver_queue'" "$notice_queue_columns" "notice seek index restored"
 assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority" "$notice_authority_count" "notice index restoration preserves all source revisions"
+assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head" "$notice_head_count" "notice head reconstruction preserves exact distinct scopes"
+assert "$notice_head_drift" "0" "notice head reconstruction exact latest sources"
 assert "SELECT COUNT(*) FROM c05_identity_private_resource" "3" "notice never mutates private category records"
 reject "UPDATE c06_privacy_notice_event SET status_code=2" "notice status immutable" 1644
 reject "DELETE FROM c06_privacy_notice_event" "notice history immutable" 1644

@@ -282,18 +282,22 @@ public sealed partial class MySqlOperationalIdentityFlow
             ":"+Hex(Bytes(stepFactor,"factor_id"))+":"+Number(stepFactor,"factor_revision").ToString(CultureInfo.InvariantCulture);
         if(!TryReviewCursor(cursor,purpose,now,out var last))return new(false);
         var items=new List<C06PrivacyNoticeInspection>(C06PrivacyNoticePage.PageSize);
-        // Seek one distinct request at a time using the actor/member prefix.
-        // The raw seek deliberately does not filter validity or revisions:
-        // filtering before LIMIT could scan arbitrarily many denied versions.
-        // Exact inspection below independently selects the latest authority.
-        // At most 32 request inspections plus one seek to prove exhaustion.
+        // Read only the latest derived source per request and resolver.
+        // Revoked/superseded sources must not consume the candidate budget.
+        // The head is an index, NEVER authority; inspection independently
+        // validates the latest original source and all locked evidence.
+        // At most 32 current-source inspections plus one exhaustion probe.
         const int maximumCandidates=32;
         Task<Dictionary<string,object>?> NextRequest(byte[] after)=>u.One("""
-            SELECT au.request_id FROM c06_privacy_resolution_authority au FORCE INDEX (ix_c06_pru_resolver_queue)
-            WHERE au.tenant_id=@t AND au.resolver_account_id=@a AND au.resolver_membership_id=@m
-              AND au.request_id>@last
-            ORDER BY au.request_id LIMIT 1 FOR SHARE
-            """,("t",tenant),("a",actor),("m",Bytes(member,"membership_id")),("last",after));
+            SELECT h.request_id FROM c06_privacy_resolution_authority_head h FORCE INDEX (ix_c06_prh_resolver_queue)
+            WHERE h.tenant_id=@t AND h.resolver_account_id=@a AND h.resolver_membership_id=@m
+              AND h.account_revision=@ar AND h.membership_revision=@mr
+              AND h.effect_code=1 AND h.revoked_at_utc IS NULL AND h.request_id>@last
+              AND h.valid_from_utc<=@now AND h.valid_until_utc>@now
+            ORDER BY h.request_id LIMIT 1 FOR SHARE
+            """,("t",tenant),("a",actor),("m",Bytes(member,"membership_id")),
+            ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")),
+            ("last",after),("now",now.UtcDateTime));
         for(int inspected=0;inspected<=maximumCandidates;inspected++)
         {
             ct.ThrowIfCancellationRequested();
