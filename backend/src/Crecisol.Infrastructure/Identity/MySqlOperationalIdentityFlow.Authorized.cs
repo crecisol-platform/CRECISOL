@@ -70,6 +70,9 @@ public sealed partial class MySqlOperationalIdentityFlow
         // Internal laboratory notice transition: deliberately no public HTTP mapping.
         if (r.Operation is "privacy/notice/prepare" or "privacy/notice/confirm" or "privacy/notice/read")
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        // Internal role administration: no HTTP route or normative grant.
+        if (r.Operation is "owner/roles/prepare" or "owner/roles/confirm")
+            return await C06OwnerRoleTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         // Explicit C06-11 laboratory overlay; historical HTTP operations remain unchanged.
         if (r.Operation == "delegation/catalog")
             return await C06DelegationCatalogPage(u, tenant, actor, account, member, session, factor, idle, r, ct);
