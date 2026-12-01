@@ -46,7 +46,7 @@ owner_root() {
 }
 role_sql="$(owner_approval "$T" "$OA" "$AP" "$A" "$MA" 3 NULL NULL NULL 0 0)"
 scope_sql="$(owner_approval "$T" "$OB" "$AQ" "$A" "$MA" 12 "$BR" "$RES" "$ACTION" 1 1)"
-root_sql="$(owner_root "$T" "$ROOTREF" "$A" "$MA" "$BR" "$RES" "$B" "$SOURCE" 1)"
+root_sql="$(owner_root "$T" "$ROOTREF" "$A" "$MA" "$BR" "$RES" "$B" "$SOURCE" 1 1 1 0)"
 reject "$(owner_approval "$T" "$OA" "$AP" "$B" "$MB" 3 NULL NULL NULL 0 0)" "non-owner cannot acquire administrative approval" 1644
 reject "$(owner_approval "$T" "$OA" "$AP" "$C" "$MC" 3 NULL NULL NULL 0 0)" "foreign owner membership" 1644
 reject "$(owner_approval "$T" "$OA" "$AP" "$B" "$MA" 3 NULL NULL NULL 0 0)" "owner account membership mismatch" 1644
@@ -82,6 +82,36 @@ sql "$role_sql; $scope_sql; $root_sql;
  $(owner_approval "$T" "$OC" "$AR" "$A" "$MA" 8 "$BR" "$RES" "$ACTION" 0 0);"
 assert "SELECT COUNT(*) FROM c06_owner_admin_authority WHERE authority_id=$OA AND approval_ref=$AP" "2" "same authority reference isolated by tenant"
 assert "SELECT COUNT(*) FROM c06_owner_root_ceiling WHERE root_approval_ref=$ROOTREF AND source_grant_id=$SOURCE" "2" "colliding root reference isolated by tenant"
+
+# Optional .NET reader mode uses a separate least-privilege user, not the
+# operational runtime role. Only metadata columns required by joins.
+run_owner_reader() {
+  local phase="$1"
+  [[ "${C06_OWNER_ADMIN_READER_TESTS:-0}" == 1 ]] || return 0
+  local password port
+  password="$(openssl rand -hex 24)"
+  sql "CREATE USER 'c06_owner_reader_test'@'%' IDENTIFIED BY '$password';
+    GRANT SELECT ON crecisol_c05.c06_owner_admin_authority TO 'c06_owner_reader_test'@'%';
+    GRANT SELECT ON crecisol_c05.c06_owner_root_ceiling TO 'c06_owner_reader_test'@'%';
+    GRANT SELECT ON crecisol_c05.c06_delegation_ceiling TO 'c06_owner_reader_test'@'%';
+    GRANT SELECT ON crecisol_c05.c06_delegation_lab_entitlement TO 'c06_owner_reader_test'@'%';
+    GRANT SELECT ON crecisol_c05.c05_identity_resource_grant TO 'c06_owner_reader_test'@'%';
+    GRANT SELECT ON crecisol_c05.c05_identity_membership TO 'c06_owner_reader_test'@'%';
+    GRANT SELECT ON crecisol_c05.c05_identity_branch TO 'c06_owner_reader_test'@'%';
+    GRANT SELECT ON crecisol_c05.c04_tenant_catalog TO 'c06_owner_reader_test'@'%';
+    GRANT SELECT(account_id,account_state,security_revision,mailbox_verified_at_utc)
+      ON crecisol_c05.c05_identity_account TO 'c06_owner_reader_test'@'%';
+    GRANT SELECT(tenant_id,branch_id,resource_id,resource_state,owner_account_id)
+      ON crecisol_c05.c05_identity_private_resource TO 'c06_owner_reader_test'@'%';"
+  port="$(docker port "$NAME" 3306/tcp | sed -n 's/^127\.0\.0\.1://p')"
+  [[ "$port" =~ ^[0-9]+$ && "$port" != 3306 ]]
+  C06_OWNER_AUTHORITY_READER_PHASE="$phase" \
+  C06_OWNER_AUTHORITY_SOURCE_DSN="Server=127.0.0.1;Port=$port;Database=crecisol_c05;User ID=c06_owner_reader_test;Password=$password;SslMode=None;Pooling=False" \
+    dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
+  sql "DROP USER 'c06_owner_reader_test'@'%'"
+}
+run_owner_reader current
+
 reject "$(owner_approval "$T" "$OD" "$AP" "$A" "$MA" 3 NULL NULL NULL 0 0)" "independent approval reference cannot be reused" 1062
 reject "$(owner_root "$T" "$ROOTREF2" "$A" "$MA" "$BR" "$RES" "$B" "$SOURCE" 1)" "one root source per exact ceiling" 1062
 reject "UPDATE c06_owner_admin_authority SET action_mask=12 WHERE tenant_id=$T AND authority_id=$OA" "cannot widen existing approval" 1644
@@ -102,6 +132,7 @@ reject "$(owner_approval "$T" "$OE" "$AP" "$A" "$MA" 3 NULL NULL NULL 0 0)" "wit
 reject "$(owner_root "$T" "$ROOTREF2" "$A" "$MA" "$BR" "$RES" "$B" "$SOURCE" 1)" "withdrawn root scope cannot recycle" 1062
 assert "SELECT COUNT(*) FROM c06_owner_admin_authority WHERE tenant_id=$U AND revision=1 AND revoked_at_utc IS NULL" "1" "tenant B approval unchanged"
 assert "SELECT COUNT(*) FROM c06_owner_root_ceiling WHERE tenant_id=$U AND revision=1 AND revoked_at_utc IS NULL" "1" "tenant B root unchanged"
+run_owner_reader withdrawn
 
 # The real inherited application role must not see or mutate new sources.
 owner_password="$(openssl rand -hex 24)"
@@ -126,4 +157,9 @@ if error="$(apply "$owner_down" 2>&1)"; then echo "FAIL C06-11 owner approval hi
 [[ "$error" == *"ERROR 1644 "* ]]
 assert "SELECT COUNT(*) FROM c06_owner_admin_authority" "4" "populated rollback preserves all approvals"
 assert "SELECT COUNT(*) FROM c06_owner_root_ceiling" "2" "populated rollback preserves root sources"
+if [[ "${C06_OWNER_ADMIN_READER_TESTS:-0}" == 1 ]]; then
+  sql "UPDATE c06_delegation_lab_entitlement SET revision=2 WHERE tenant_id=$T;
+    UPDATE c05_identity_resource_grant SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=$U AND grant_id=$SOURCE;"
+  run_owner_reader stale
+fi
 echo "PASS C06-11 OWNER SOURCES real MySQL rejected=$rejected; no new runtime grant or owner operation activated"
