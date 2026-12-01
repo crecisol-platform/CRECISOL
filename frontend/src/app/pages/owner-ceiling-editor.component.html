@@ -78,8 +78,9 @@
               @if (choice.command === 'issue') {
                 <fieldset class="owner-ceiling-faculties">
                   <legend>Facultades a conceder</legend>
-                  <label><input type="checkbox" name="assign" [checked]="choice.mayAssign === 'true'" [disabled]="choice.mayAssign !== 'true' || busy()"> Conceder permisos de consulta</label>
-                  <label><input type="checkbox" name="revoke" [checked]="choice.mayRevoke === 'true'" [disabled]="choice.mayRevoke !== 'true' || busy()"> Revocar permisos de consulta</label>
+                  <p class="delegation-help">Selecciona únicamente las facultades necesarias. Ninguna se activa por defecto.</p>
+                  <label><input type="checkbox" name="assign" [disabled]="choice.mayAssign !== 'true' || busy()"> Conceder permisos de consulta</label>
+                  <label><input type="checkbox" name="revoke" [disabled]="choice.mayRevoke !== 'true' || busy()"> Revocar permisos de consulta</label>
                 </fieldset>
                 <label for="owner-ceiling-duration">Vigencia solicitada</label>
                 <select class="cs-ui-control" id="owner-ceiling-duration" name="duration" [disabled]="busy()">
