@@ -140,6 +140,7 @@ internal sealed class DelegationWireFixture : IAsyncDisposable
     ];
     private static readonly string[] OwnerRoleRoutes =
     [
+        "/api/v1/identity/owner/roles/catalog",
         "/api/v1/identity/owner/roles/prepare",
         "/api/v1/identity/owner/roles/confirm"
     ];
