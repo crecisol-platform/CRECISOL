@@ -2046,6 +2046,11 @@ def main():
     need("owner discovery never appends hidden confirmation" in live_sql and
          "owner discovery never mints independent authority" in live_sql,
          "durable owner ceiling catalog no-mutation oracle")
+    need("this.catalogHeading()?.nativeElement.focus()" in owner_editor and
+         'tabindex="-1"' in owner_template and
+         "C06 successful terminal role retirement restores focus and never offers the retired role" in owner_spec and
+         owner_spec.count("getByText('Acciones disponibles',{exact:true})).toBeFocused()")>=3,
+         "role editor must recover keyboard focus after removing a previously focused action")
     print("PASS C06-11 DELEGATION 136 isolated paths; bounded owner role and ceiling discovery; no normative activation")
 
 if __name__=="__main__":
