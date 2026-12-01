@@ -17,6 +17,15 @@ import { InstitutionalStateComponent } from '../ui/institutional-system';
     .owner-ceiling-faculties input:focus-visible { outline:3px solid var(--cs-color-focus); outline-offset:3px; }
     .owner-ceiling-faculties label:has(input:disabled) { color:var(--cs-color-muted); }
     [tabindex='-1']:focus-visible { outline:3px solid var(--cs-color-focus); outline-offset:3px; }
+    .owner-ceiling-selection-error { margin:0; padding:.7rem .85rem; border:1px solid var(--cs-color-warning-border); border-radius:var(--cs-radius-sm); color:var(--cs-color-text-strong); background:var(--cs-color-warning-bg); font-size:var(--cs-text-sm); line-height:var(--cs-line-body); }
+    .owner-ceiling-mfa-summary { display:grid; gap:.25rem; }
+    .owner-ceiling-mfa-summary p { margin:0; }
+    .owner-ceiling-mfa-summary .owner-ceiling-terms { font-size:var(--cs-text-sm); line-height:1.35; color:var(--cs-color-text); }
+    @media(max-width:480px), (max-height:800px) {
+      .owner-ceiling-mfa-summary { padding:.6rem .75rem; }
+      .owner-ceiling-mfa { gap:.5rem; }
+      .owner-ceiling-mfa .delegation-help { margin:0; line-height:1.4; }
+    }
   `]
 })
 export class OwnerCeilingEditorComponent implements OnDestroy {
@@ -24,6 +33,7 @@ export class OwnerCeilingEditorComponent implements OnDestroy {
   private readonly injector=inject(Injector);
   private readonly review=viewChild<InstitutionalModalComponent>('review');
   private readonly heading=viewChild<ElementRef<HTMLElement>>('catalogHeading');
+  private readonly selectionFeedback=viewChild<ElementRef<HTMLElement>>('selectionFeedback');
   readonly available=signal(false);
   readonly opened=signal(false);
   readonly status=signal<'idle'|'loading'|'ready'|'error'>('idle');
@@ -35,6 +45,8 @@ export class OwnerCeilingEditorComponent implements OnDestroy {
   readonly busy=signal(false);
   readonly message=signal('');
   readonly modalError=signal('');
+  // Local form errors do not pretend to be an asynchronous server receipt.
+  readonly selectionError=signal('');
   readonly step=signal(1);
   readonly steps=['Revisar alcance','Confirmar con MFA'];
   readonly key=ownerCeilingKey;
@@ -61,7 +73,7 @@ export class OwnerCeilingEditorComponent implements OnDestroy {
     this.expiryTimer=undefined;this.challenge.set(null);this.intent.set(null);
   }
   private clearSelection():void{
-    this.clearProof();this.selected.set(null);this.step.set(1);this.modalError.set('');
+    this.clearProof();this.selected.set(null);this.step.set(1);this.modalError.set('');this.selectionError.set('');
   }
   private clearPage():void{this.items.set([]);this.cursor.set(null);}
   private reset():void{
@@ -119,6 +131,15 @@ export class OwnerCeilingEditorComponent implements OnDestroy {
     return value.mayAssign==='true'&&value.mayRevoke==='true'?'Conceder y revocar':
       value.mayAssign==='true'?'Solo conceder':value.mayRevoke==='true'?'Solo revocar':'Retiro definitivo';
   }
+  clearSelectionError():void{this.selectionError.set('');}
+  private explainInvalidSelection():void{
+    const g=this.generation;
+    this.selectionError.set('Selecciona al menos una facultad permitida y una vigencia disponible. Si el límite caducó, actualiza el catálogo.');
+    afterNextRender(()=>{
+      if(this.current(g)&&this.selected()&&this.step()===1&&this.selectionError())
+        this.selectionFeedback()?.nativeElement.focus();
+    },{injector:this.injector});
+  }
   async prepare(event:Event):Promise<void>{
     event.preventDefault();
     const form=event.target,choice=this.selected();
@@ -129,9 +150,10 @@ export class OwnerCeilingEditorComponent implements OnDestroy {
       intent=narrowOwnerCeiling(choice,fields.get('assign')==='on',fields.get('revoke')==='on',
         Number(fields.get('duration')??'5'));
     }catch{
-      this.modalError.set('Selecciona al menos una facultad permitida y una vigencia disponible. Si el límite caducó, actualiza el catálogo.');
+      this.explainInvalidSelection();
       return;
     }
+    this.selectionError.set('');
     const g=this.generation;this.busy.set(true);this.modalError.set('');
     try{
       const proof=await this.identity.ownerCeilingPrepare(intent);
