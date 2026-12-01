@@ -409,6 +409,8 @@ HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalI
 HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].extend([["import { decodePrivacyPage, decodePrivacyReceipt, type PrivacyIntent, type PrivacyPage, type PrivacyReceipt } from './privacy-request-client.model';","import { decodeOwnerRoleCatalog, decodeOwnerRoleReceipt, exactOwnerRoleChoice, type OwnerRoleChoice } from './delegation-client.model';\nimport { decodePrivacyPage, decodePrivacyReceipt, type PrivacyIntent, type PrivacyPage, type PrivacyReceipt } from './privacy-request-client.model';"],["  private async privacyPost(operation:'list'|'prepare'|'confirm',body:object):Promise<unknown>{","  private async ownerRolePost(operation:'catalog'|'prepare'|'confirm',body:object):Promise<unknown>{\n    const revision=this.sessionRevision,context=this.delegationContext();\n    if(this.state()!=='authenticated')throw new Error('identity_unavailable');\n    const response=await this.post<unknown>('owner/roles/'+operation,body);\n    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')\n      throw new Error('identity_unavailable');\n    return response;\n  }\n  async ownerRoleCatalog():Promise<readonly OwnerRoleChoice[]>{\n    return decodeOwnerRoleCatalog(await this.ownerRolePost('catalog',{}));\n  }\n  async ownerRolePrepare(choice:OwnerRoleChoice):Promise<DelegationChallenge>{\n    return decodeDelegationChallenge(await this.ownerRolePost('prepare',exactOwnerRoleChoice(choice)));\n  }\n  async ownerRoleConfirm(choice:OwnerRoleChoice,challenge:string,code:string):Promise<void>{\n    decodeOwnerRoleReceipt(await this.ownerRolePost('confirm',{...exactOwnerRoleChoice(choice),challenge,code}),choice);\n  }\n\n  private async privacyPost(operation:'list'|'prepare'|'confirm',body:object):Promise<unknown>{"]])
 HISTORICAL_EDITS["frontend/src/app/pages/identity-flow-views.component.ts"].extend([["import { DelegationEditorComponent } from './delegation-editor.component';","import { DelegationEditorComponent } from './delegation-editor.component';\nimport { OwnerRoleEditorComponent } from './owner-role-editor.component';"],["DelegationEditorComponent, PrivacyRequestsComponent, PrivacyReviewComponent],","DelegationEditorComponent, PrivacyRequestsComponent, PrivacyReviewComponent, OwnerRoleEditorComponent],"]])
 HISTORICAL_EDITS["frontend/src/app/pages/identity-workspace.component.html"].append(["  <cs-delegation-editor />\n  <cs-privacy-review />","  <cs-owner-role-editor />\n  <cs-delegation-editor />\n  <cs-privacy-review />"])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["            or \"owner/ceilings/prepare\" or \"owner/ceilings/confirm\"","            or \"owner/ceilings/prepare\" or \"owner/ceilings/confirm\"\n            or \"owner/ceilings/catalog\""])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].append(["        // Internal ceiling administration: default-denied laboratory only, no HTTP route.\n        if (r.Operation is \"owner/ceilings/prepare\" or \"owner/ceilings/confirm\")","        // Ceiling administration: default-denied laboratory only.\n        if (r.Operation == \"owner/ceilings/catalog\")\n            return await C06OwnerCeilingCatalogRead(u,tenant,actor,account,member,session,factor,idle,r,ct);\n        if (r.Operation is \"owner/ceilings/prepare\" or \"owner/ceilings/confirm\")"])
 HISTORICAL_MODS=frozenset(HISTORICAL_EDITS) | {"qa/c06_02_role_model_audit.py"}
 
 def historical_product_end():
@@ -920,10 +922,10 @@ def main():
     expected_routes.append({r["http_route"] for r in notice_overlay["actions"]})
     owner_overlay=load_catalog("docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json")
     need(owner_overlay["activated_normative"]==[] and owner_overlay["authority"]=="LAB_ONLY_NOT_GRANTABLE" and
-         owner_overlay["schema_version"]==1 and len(owner_overlay["actions"])==5,
+         owner_overlay["schema_version"]==1 and len(owner_overlay["actions"])==6,
          "owner administrative transport cannot activate normative actions")
     for family in ("roles","ceilings"):
-        commands=("catalog","prepare","confirm") if family=="roles" else ("prepare","confirm")
+        commands=("catalog","prepare","confirm")
         expected_group={"/api/v1/identity/owner/"+family+"/"+command for command in commands}
         rows=[row for row in owner_overlay["actions"] if row["family"]==family]
         need(len(rows)==len(commands) and {r["http_route"] for r in rows}==expected_group and
@@ -936,8 +938,14 @@ def main():
     role_catalog_row=next(r for r in owner_overlay["actions"] if r["http_route"]=="/api/v1/identity/owner/roles/catalog")
     need(role_catalog_row["read_only"] is True and role_catalog_row["maximum_items"]==3 and role_catalog_row["response"]==["items"],
          "owner role discovery must remain bounded and read-only")
-    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,2] and
-         len(set().union(*expected_routes))==97,"reviewed identity route inventory collision")
+    ceiling_catalog_row=next(r for r in owner_overlay["actions"] if r["http_route"]=="/api/v1/identity/owner/ceilings/catalog")
+    need(ceiling_catalog_row["read_only"] is True and ceiling_catalog_row["maximum_items"]==8 and
+         ceiling_catalog_row["response"]==["items","nextCursor"] and
+         ceiling_catalog_row["continuation"]=="ninth_fully_authorized_scope_only" and
+         ceiling_catalog_row["cursor"]=="opaque_session_bound_5_minutes",
+         "owner ceiling discovery must remain bounded and read-only")
+    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,3] and
+         len(set().union(*expected_routes))==98,"reviewed identity route inventory collision")
     wire_fixture=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs").read_text(encoding="utf-8")
     for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice","OwnerRole","OwnerCeiling"),expected_routes):
         matches=re.findall(r"private static readonly string\[\] "+label+r"Routes\s*=\s*\[([\s\S]*?)\];",wire_fixture)
@@ -1889,7 +1897,7 @@ def main():
                       'receipt.Status!=(command=="issue"?"issued":"revoked")',
                       'receipt.Status!=(command=="create"?"created":"retired")'):
         need(invariant in admin_http,"closed owner transport invariant missing "+invariant)
-    need(admin_receipts.count("public sealed record C06Owner")==5 and admin_receipts.count("redacted;not_authorization")==5 and
+    need(admin_receipts.count("public sealed record C06Owner")==7 and admin_receipts.count("redacted;not_authorization")==7 and
          "JsonSerializer" not in admin_http and "value=result.Value" not in admin_http,
          "owner HTTP must project only sealed typed receipts")
     for invariant in ("C06OwnerAdminHttpContract.Operations.Where(C06OwnerAdminHttpContract.EnabledFor)",
@@ -1989,7 +1997,56 @@ def main():
         need(invariant in owner_spec,"owner UI coverage missing "+invariant)
     for path in ("frontend/src/app/pages/owner-role-editor.component.ts","frontend/src/app/pages/owner-role-editor.component.html"):
         need(path in workflow,"owner editor changes must trigger CI")
-    print("PASS C06-11 DELEGATION 136 isolated paths; bounded owner role discovery and responsive secure owner editor; no normative activation")
+    ceiling_evidence=ceiling_writer.split("private async Task<OwnerCeilingEvidence?> ReadOwnerCeilingEvidence(",1)[1].split("private bool TryOwnerCeilingCursor(",1)[0]
+    ceiling_catalog=ceiling_writer.split("private async Task<OperationalIdentityResult> C06OwnerCeilingCatalogRead(",1)[1].split("private static C06OwnerCeilingChoice CeilingChoice(",1)[0]
+    need("ReadAuthorityAsync(identity,i.Binding,scope,ct)" in ceiling_evidence and
+         "ReadRootAsync(identity,scope,selected.Root,1," in ceiling_evidence and
+         "C06OwnerAdministrationPolicy.CanPrepareCeiling(evidence)" in ceiling_evidence and
+         ceiling_writer.count("C06OwnerAdministrationPolicy.CanPrepareCeiling(evidence)")==1 and
+         ceiling_writer.count("await ReadOwnerCeilingEvidence(u,tenant,actor,account,member,session,")==2,
+         "catalog and transition must share identical locked ceiling evidence")
+    for forbidden in ("u.Run(","AcceptTotp(","INSERT INTO","UPDATE c06_","DELETE FROM","SELECT display_reference","Token()"):
+        need(forbidden not in ceiling_catalog and forbidden not in ceiling_evidence,"owner ceiling discovery cannot mutate or consume MFA")
+    for invariant in ('Text(member,"role_code") is not ("OWNER" or "tenant-owner")','request.Fields.Count!=1',
+                      'request.Fields.TryGetValue("cursor",out var cursor)',"HasCurrentTerms(u,tenant,actor)",
+                      "au.tenant_id=@t AND au.owner_account_id=@a AND au.owner_membership_id=@m",
+                      "au.account_revision=@ar AND au.membership_revision=@mr AND au.entitlement_revision=@er",
+                      "au.revision=1 AND au.revoked_at_utc IS NULL",
+                      "m.role_code IN('ADMIN','tenant-admin')","rt.owner_membership_id=au.owner_membership_id",
+                      "(au.action_mask & 4)=4","(au.action_mask & 8)=8","au.may_assign AND rt.may_assign",
+                      "au.may_revoke AND rt.may_revoke","LEAST(au.valid_until_utc",
+                      "ORDER BY au.branch_id,au.resource_id,m.membership_id LIMIT 9",
+                      "for(int batch=0;batch<8;batch++)","if(items.Count==8)",
+                      "SealOwnerCeilingCursor(lastAuthorized!,purpose,now)","items.Add(CeilingChoice(selected))",
+                      "DelegationCursorPurpose(u,tenant,actor,account,member,session,factor,er)",
+                      '":owner-ceiling/v1:"',"TryOwnerCeilingCursor(cursor,purpose,now,out var last)"):
+        need(invariant in ceiling_catalog,"owner ceiling catalogue guard missing "+invariant)
+    need("if(cursor.Length!=112)return false;" in ceiling_writer and
+         "expiry>now.ToUnixTimeSeconds()+300" in ceiling_writer and
+         "Protect(plain,purpose)" in ceiling_writer and "Unprotect(envelope,purpose)" in ceiling_writer,
+         "owner ceiling cursor must be authenticated and time-bounded")
+    need('or "owner/ceilings/catalog"' in unit_flow and 'r.Operation == "owner/ceilings/catalog"' in auth_flow and
+         "return await C06OwnerCeilingCatalogRead(u,tenant,actor,account,member,session,factor,idle,r,ct);" in auth_flow,
+         "owner ceiling catalog must use authenticated Serializable transaction")
+    for invariant in ('["owner/ceilings/catalog"]=["cursor"]','"owner/ceilings/catalog" or "owner/ceilings/prepare" or "owner/ceilings/confirm"',
+                      "result.Value is not C06OwnerCeilingCatalog catalog","catalog.Items.Count>8",
+                      "catalog.Items.Count!=8||!CeilingCursor(catalog.NextCursor)",
+                      "!seen.Add((item.BranchId,item.ResourceId,item.MembershipId))",
+                      '!NonEmptyKey(item.RootApprovalReference)','item.SourceRevision!="0"||!NonEmptyKey(item.PriorIssueEventId)'):
+        need(invariant in admin_http,"closed ceiling catalogue projection missing "+invariant)
+    for invariant in ("owner ceiling catalog disabled by default","owner ceiling catalog requires writer opt-in",
+                      "owner ceiling ninth authorized choice proves continuation",
+                      "owner ceiling pagination returns ten unique ADMIN choices with narrower root flags",
+                      "owner ceiling discovery creates no proof event authority or MFA effect",
+                      "ceiling catalog projection rejects malformed scope flags lifecycle and continuation",
+                      "withdrawn root and grant leave only exact terminal owner revocation choice",
+                      "old owner cursor cannot expose issuance after root withdrawal",
+                      "terminal child is absent and catalog cannot revive withdrawn root or authority"):
+        need(invariant in live_ceiling,"owner ceiling actual catalog oracle missing "+invariant)
+    need("owner discovery never appends hidden confirmation" in live_sql and
+         "owner discovery never mints independent authority" in live_sql,
+         "durable owner ceiling catalog no-mutation oracle")
+    print("PASS C06-11 DELEGATION 136 isolated paths; bounded owner role and ceiling discovery; no normative activation")
 
 if __name__=="__main__":
     main()
