@@ -1378,6 +1378,25 @@ def main():
          "role flow must run with restricted disposable principals in E2")
     need(not re.search(r"GRANT\s+[^;]*?(?:INSERT|UPDATE|DELETE)[^;]*?ON crecisol_c05\.c06_delegation_role\b",role_fixture,re.I),
          "role event principal must not get direct role writes")
+    for invariant in ("Convert.ToInt64(raw,CultureInfo.InvariantCulture)",
+                      "if(raw is null or DBNull)","if(value<=0)",
+                      "exact committed role event count","exact committed confirmation count",
+                      "exact committed owner success audit count","exact numeric committed TOTP step",
+                      "p.owner_account_id=@a AND p.owner_membership_id=@m AND p.factor_id=@f",
+                      "p.role_id=e.role_id AND p.role_code=r.role_code AND p.expected_revision+1=e.revision",
+                      "p.consumed_at_utc=e.recorded_at_utc AND p.accepted_step=@step",
+                      "f.last_accepted_step=p.accepted_step AND r.revision=e.revision",
+                      "r.created_at_utc=e.recorded_at_utc AND r.retired_at_utc IS NULL",
+                      "e.revision=2 AND r.retired_at_utc=e.recorded_at_utc",
+                      'VerifyCommit(role,1,first.Step,1,beforeAudits+1,',
+                      'VerifyCommit(role,2,second.Step,2,beforeAudits+2,',
+                      'VerifyCommit(staleRole,1,raceProof.Step,3,beforeAudits+3,',
+                      "new CancellationTokenSource(TimeSpan.FromSeconds(95))",
+                      "second.Step>first.Step","raceProof.Step>latest"):
+        need(invariant in role_tests,"role persistence atomicity oracle missing "+invariant)
+    need("await Accepted() is long" not in role_tests and
+         not re.search(r"\bCheck\(\s*true\s*,",role_tests),
+         "role fixture cannot infer persistence from CLR type or unconditional PASS")
     child_policy=(ROOT/"backend/src/Crecisol.Domain/Authorization/C06SubordinateCeilingUsePolicy.cs").read_text(encoding="utf-8")
     child_contracts=(ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/SubordinateCeilingUseContracts.cs").read_text(encoding="utf-8")
     for invariant in ("issuance.EventId==Guid.Empty","i.Command!=C06CeilingAdminCommand.Issue||i.ExpectedRevision!=0",
