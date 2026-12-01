@@ -1785,10 +1785,20 @@ def main():
                       "wrong cryptographic TOTP denied","actual late event INSERT privilege failure",
                       "late failure rolls back factor, proof, event, child and successful audit",
                       "event proof exact child and factor provenance committed",
+                      "two independent owner sessions hold distinct pending issue proofs",
+                      "Task.WhenAll(Attempt(challenge,0),Attempt(competingChallenge,1))",
+                      "concurrent owner sessions commit exactly one ceiling",
+                      "losing ceiling proof remains unconsumed",
+                      "losing issue proof cannot mint another ceiling",
                       "administrator confirmation commits with independent MFA",
                       "employee exact scoped private read through real HTTP",
                       'await HttpDenied("delegation/read",read,2)',
-                      "fixture withdraws independent root","terminal child cannot be revived"):
+                      "fixture withdraws independent root",
+                      "root withdrawal tested against fresh pending subordinate proof",
+                      'await HttpDenied("delegation/confirm",Confirm(pendingIntent,pendingChallenge,pendingCode.Value),3)',
+                      "withdrawn root consumes no pending admin proof, factor step, grant or success audit",
+                      "fixture withdraws original owner source before terminal child revocation",
+                      "foreign host cannot reuse subordinate session","terminal child cannot be revived"):
         need(invariant in live_ceiling,"actual ceiling fixture oracle missing "+invariant)
     need("OwnerCeilingFlowFixture.Run()" in role_runner and
          'source "$ROOT/database/tests/c06_11_owner_ceiling_flow_fixture.sh"' in harness and
@@ -1797,6 +1807,8 @@ def main():
     for invariant in ("actual C05 cryptographic TOTP","c06_owner_ceiling_rollback",
                       "ceiling writer cannot mutate ceiling or independent approval directly",
                       "two separate consumed real MFA proofs","terminal exact administrator child",
+                      "concurrent losing ceiling proof never consumed","withdrawn root leaves subordinate proof unconsumed",
+                      "only one delegated confirmation consumed","owner source withdrawal preserved","foreign source remains untouched",
                       "foreign root unchanged","no additional direct private grant",
                       "SHOW GRANTS FOR 'c05_identity_local_runtime'"):
         need(invariant in live_sql,"real ceiling SQL fixture oracle missing "+invariant)
