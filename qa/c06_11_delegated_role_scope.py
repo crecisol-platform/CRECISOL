@@ -509,7 +509,7 @@ def main():
          "context!==this.delegationContext()" in client,"editor capability or session gate missing")
     need(git("rev-parse","ade79ca72b353824fe46ee98782b2390111446ac:docs/c06/C06_11_CATALOGO_DELEGACION_V2.json")==git("rev-parse","HEAD:docs/c06/C06_11_CATALOGO_DELEGACION_V2.json"),"v2 HTTP overlay changed")
     catalog=(ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegationCatalog.cs").read_text(encoding="utf-8")
-    for invariant in ("c.tenant_id=@t AND c.actor_membership_id=@m","LIMIT 9 FOR SHARE","rows.Take(DelegationPageSize)",
+    for invariant in ("c.tenant_id=@t AND c.actor_membership_id=@m","LIMIT 9 FOR SHARE","batch<DelegationCandidateBatchLimit",
                       'Operation="delegation/inspect"',"Protect(plain,purpose)","Unprotect(envelope,purpose)",
                       'Number(session,"session_revision")',"entitlementRevision.ToString","u.Subject=originalSubject"):
         need(invariant in catalog,"catalog missing "+invariant)
@@ -626,7 +626,7 @@ def main():
         need(invariant in reader,"effective read missing cycle guard "+invariant)
     for invariant in ("LEFT JOIN c06_delegation_cycle_head h","g.grant_id=h.grant_id","g.revision=h.issuance_revision",
                       "h.terminal_at_utc=v.revoked_at_utc","h.revision=v.revision","h.revision=g.revision+1",
-                      "MOD(h.revision,2)=0","h.revision=g.revision","c06-delegation-catalog/v2"):
+                      "MOD(h.revision,2)=0","h.revision=g.revision","c06-delegation-catalog/v3"):
         need(invariant in catalog,"catalog missing cycle guard "+invariant)
     http=(ROOT/"backend/src/Crecisol.Api/Contracts/C06DelegationHttpContract.cs").read_text(encoding="utf-8")
     client=(ROOT/"frontend/src/app/identity/delegation-client.model.ts").read_text(encoding="utf-8")
@@ -1677,6 +1677,22 @@ def main():
                       "p.recipient_account_id=@a AND p.recipient_account_revision=@ar AND p.recipient_membership_revision=@mr",
                       "p.entitlement_revision=@er AND p.consumed_at_utc=ev.recorded_at_utc"):
         need(invariant in catalog,"catalog candidate prefilter missing "+invariant)
+    for invariant in ("DelegationCandidateBatchLimit=8",
+                      "JOIN c06_owner_root_ceiling rt ON rt.tenant_id=p.tenant_id AND rt.root_approval_ref=p.root_approval_ref",
+                      "rt.revision=1 AND rt.revoked_at_utc IS NULL AND rt.entitlement_revision=@er",
+                      "JOIN c06_owner_admin_authority au ON au.tenant_id=p.tenant_id AND au.authority_id=p.authority_id",
+                      "au.revoked_at_utc IS NULL AND au.entitlement_revision=@er",
+                      "recipient_account.account_state=1 AND recipient_account.mailbox_verified_at_utc IS NOT NULL",
+                      "if(items.Count==DelegationPageSize)",
+                      "SealDelegationCursor(lastAuthorized!,purpose,now)",
+                      "lastAuthorized=row;", "scanAfter=ScanKey(rows[^1]);",
+                      "if(rows.Count<DelegationPageSize+1)"):
+        need(invariant in catalog,"authorized lookahead missing "+invariant)
+    need("SealDelegationCursor(rows[" not in catalog and
+         catalog.index("if(result.Allowed && result.Value is C06DelegationInspection inspection)")<
+         catalog.index("SealDelegationCursor(lastAuthorized!,purpose,now)") and
+         "return new(false);\n        }\n        finally {u.Subject=originalSubject;}" in catalog,
+         "raw or uncertain candidates cannot produce continuation")
     need("empty.Items.Count==0 && empty.NextCursor is null" in tests and
          'staleCatalog.GetProperty("nextCursor").ValueKind==JsonValueKind.Null' in tests,
          "missing or stale root must expose no catalog continuation")
@@ -1798,7 +1814,14 @@ def main():
                       'await HttpDenied("delegation/confirm",Confirm(pendingIntent,pendingChallenge,pendingCode.Value),3)',
                       "withdrawn root consumes no pending admin proof, factor step, grant or success audit",
                       "fixture withdraws original owner source before terminal child revocation",
-                      "foreign host cannot reuse subordinate session","terminal child cannot be revived"):
+                      "foreign host cannot reuse subordinate session","terminal child cannot be revived",
+                      "authorized ninth candidate proves continuation",
+                      "authorized ADMIN pagination returns ten unique recipients",
+                      "fixture creates second matching direct source",
+                      "ten denied candidates expose neither selectors nor continuation",
+                      "synthetic ambiguity witness terminally withdrawn",
+                      "fresh authorized continuation before root withdrawal",
+                      "withdrawn root exposes no selectors or continuation even with old cursor"):
         need(invariant in live_ceiling,"actual ceiling fixture oracle missing "+invariant)
     need("OwnerCeilingFlowFixture.Run()" in role_runner and
          'source "$ROOT/database/tests/c06_11_owner_ceiling_flow_fixture.sh"' in harness and
@@ -1809,7 +1832,7 @@ def main():
                       "two separate consumed real MFA proofs","terminal exact administrator child",
                       "concurrent losing ceiling proof never consumed","withdrawn root leaves subordinate proof unconsumed",
                       "only one delegated confirmation consumed","owner source withdrawal preserved","foreign source remains untouched",
-                      "foreign root unchanged","no additional direct private grant",
+                      "foreign root unchanged","no additional active direct private grant","employee never receives direct read grant",
                       "SHOW GRANTS FOR 'c05_identity_local_runtime'"):
         need(invariant in live_sql,"real ceiling SQL fixture oracle missing "+invariant)
     need(not re.search(r"(?im)GRANT\s+[^;]*\b(?:INSERT|UPDATE|DELETE|ALL)\b[^;]*ON crecisol_c05\.(?:c06_delegation_ceiling|c06_owner_admin_authority)\s",live_sql) and
