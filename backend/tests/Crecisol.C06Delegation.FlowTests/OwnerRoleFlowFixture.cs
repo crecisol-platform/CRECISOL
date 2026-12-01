@@ -143,9 +143,9 @@ internal static class OwnerRoleFlowFixture
                 var result=await Call(operation,fields,who,host);
                 Check(!result.Allowed&&result.Value is null,label);
             }
-            async Task<string> Prepare(Dictionary<string,string> fields)
+            async Task<string> Prepare(Dictionary<string,string> fields,int who=0)
             {
-                var result=await Call(prepare,fields);
+                var result=await Call(prepare,fields,who);
                 Check(result.Allowed&&result.Value is not null,"actual locked role preparation");
                 var json=JsonSerializer.SerializeToElement(result.Value,jsonOptions);
                 Check(json.EnumerateObject().Select(x=>x.Name).ToHashSet(StringComparer.Ordinal)
@@ -154,12 +154,12 @@ internal static class OwnerRoleFlowFixture
                 Check(challenge is {Length:64}&&challenge.All(Uri.IsHexDigit),"one-use opaque challenge");
                 return challenge!;
             }
-            void Receipt(OperationalIdentityResult result,string revision,string status)
+            void Receipt(OperationalIdentityResult result,string revision,string status,Guid? expectedRole=null)
             {
                 Check(result.Allowed&&result.Value is not null,"actual committed role receipt "+status);
                 var json=JsonSerializer.SerializeToElement(result.Value,jsonOptions);
                 Check(json.EnumerateObject().Select(x=>x.Name).ToHashSet(StringComparer.Ordinal)
-                    .SetEquals(new[]{"roleId","revision","status"})&&json.GetProperty("roleId").GetGuid()==role&&
+                    .SetEquals(new[]{"roleId","revision","status"})&&json.GetProperty("roleId").GetGuid()==(expectedRole??role)&&
                     json.GetProperty("revision").GetString()==revision&&json.GetProperty("status").GetString()==status,
                     "exact minimal role receipt "+status);
             }
@@ -225,6 +225,43 @@ internal static class OwnerRoleFlowFixture
                 """,("t",t),("id",Key(staleAuthority)))==1,"independent approval withdrawn after preparation");
             await Deny(confirm,Confirm(stale,staleChallenge,Code()),"withdrawn approval invalidates pending confirmation");
             Check(await Events()==2&&await Consumed()==2,"withdrawal cannot consume proof or create role");
+
+            // Two separately authenticated sessions prepare the same absent
+            // key. The real C05 factor replay lock and role CAS must permit
+            // at most one committed transition, never two success audits.
+            var race=Intent(staleRole,"tenant-branch-manager","create","0");
+            var raceA=await Prepare(race);
+            var raceB=await Prepare(race,1);
+            var latest=Convert.ToInt64(await Accepted());
+            while(TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow)<=latest)
+                await Task.Delay(TimeSpan.FromMilliseconds(250),ct);
+            var raceCode=Code();
+            async Task<bool> Attempt(string challengeValue,int who)
+            {
+                try
+                {
+                    var result=await Call(confirm,Confirm(race,challengeValue,raceCode),who);
+                    if(!result.Allowed)
+                    {
+                        Check(result.Value is null,"concurrent loser receives no role receipt");
+                        return false;
+                    }
+                    Receipt(result,"1","created",staleRole);
+                    return true;
+                }
+                catch(MySqlException ex) when(ex.Number is 1213 or 1205)
+                {
+                    // A losing lock victim must roll back; verify durable
+                    // state below instead of retrying a sensitive mutation.
+                    return false;
+                }
+            }
+            var outcomes=await Task.WhenAll(Attempt(raceA,0),Attempt(raceB,1));
+            Check(outcomes.Count(x=>x)==1,"concurrent owner sessions have exactly one winner");
+            Check(await Events()==3&&await Consumed()==3&&await SuccessAudits()==beforeAudits+3,
+                "concurrent role CAS commits exactly one proof event and audit");
+            Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=@t AND role_id=@r AND revision=1",("t",t),("r",Key(staleRole))))==1,
+                "concurrent role CAS creates exactly one active role");
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=@u AND role_id=@r AND revision=1",("u",foreign),("r",Key(role))))==1,
                 "colliding foreign role unchanged");
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_grant"))==0,"role administration grants no private access");
