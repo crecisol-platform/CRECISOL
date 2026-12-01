@@ -211,7 +211,13 @@ if error="$(apply "$ceiling_down" 2>&1)"; then echo "FAIL C06-11 populated ceili
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_event" "3" "populated reversal preserves ceiling events"
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_confirmation" "3" "populated reversal preserves ceiling proof"
 if [[ "${C06_OWNER_CEILING_READER_TESTS:-0}" == 1 ]]; then
- sql "UPDATE c06_delegation_lab_entitlement SET revision=2 WHERE tenant_id=$U;"
+ # Real live ambiguity on the still-active foreign original owner source.
+ sql "INSERT INTO c05_identity_resource_grant VALUES($U,$OTHER_SOURCE,$C,$BR,$RES,1,'RESOURCE_READ',$C,$PAST,$END,NULL,1);"
+ run_child_reader ambiguous
+ sql "UPDATE c05_identity_resource_grant SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=$U AND grant_id=$OTHER_SOURCE;"
+ run_child_reader terminal
+ sql "UPDATE c06_delegation_lab_entitlement SET revision=2 WHERE tenant_id=$U;
+  INSERT INTO c06_delegation_ceiling VALUES($T,$MR,$BR2,$R2,$ACTION,1,1,0,$PAST,$END,NULL);"
  run_child_reader stale
 fi
 echo "PASS C06-11 CEILING TRANSITION STORAGE SQL rejected=$rejected; synthetic proof only, no cryptographic MFA, no runtime privileges or private grant"
