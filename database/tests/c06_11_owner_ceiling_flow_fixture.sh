@@ -71,6 +71,9 @@ sql "GRANT INSERT ON crecisol_c05.c06_owner_ceiling_event TO 'c06_owner_ceiling_
  GRANT SELECT,INSERT ON crecisol_c05.c05_identity_terms_acceptance TO 'c06_owner_ceiling_fixture'@'%';
  GRANT SELECT ON crecisol_c05.c05_identity_audit TO 'c06_owner_ceiling_fixture'@'%';
  GRANT SELECT ON crecisol_c05.c06_owner_admin_authority TO 'c06_owner_ceiling_fixture'@'%';
+ GRANT SELECT ON crecisol_c05.c05_identity_resource_grant TO 'c06_owner_ceiling_fixture'@'%';
+ GRANT UPDATE(revoked_at_utc) ON crecisol_c05.c05_identity_resource_grant TO 'c06_owner_ceiling_fixture'@'%';
+ GRANT SELECT ON crecisol_c05.c06_delegation_confirmation TO 'c06_owner_ceiling_fixture'@'%';
  GRANT SELECT ON crecisol_c05.c06_owner_root_ceiling TO 'c06_owner_ceiling_fixture'@'%';
  GRANT UPDATE(revision,revoked_at_utc) ON crecisol_c05.c06_owner_root_ceiling TO 'c06_owner_ceiling_fixture'@'%';
  GRANT SELECT ON crecisol_c05.c06_delegation_ceiling TO 'c06_owner_ceiling_fixture'@'%';
@@ -96,6 +99,11 @@ C06_OWNER_CEILING_ROLLBACK_DSN="Server=127.0.0.1;Port=$ceiling_flow_port;Databas
  dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj"
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_event" "2" "two immutable owner ceiling events"
 assert "SELECT COUNT(*) FROM c06_owner_ceiling_confirmation WHERE consumed_at_utc IS NOT NULL" "2" "two separate consumed real MFA proofs"
+assert "SELECT COUNT(*) FROM c06_owner_ceiling_confirmation WHERE consumed_at_utc IS NULL AND accepted_step IS NULL" "1" "concurrent losing ceiling proof never consumed"
+assert "SELECT COUNT(*) FROM c06_delegation_confirmation WHERE consumed_at_utc IS NULL" "1" "withdrawn root leaves subordinate proof unconsumed"
+assert "SELECT COUNT(*) FROM c06_delegation_confirmation WHERE consumed_at_utc IS NOT NULL" "1" "only one delegated confirmation consumed"
+assert "SELECT COUNT(*) FROM c05_identity_resource_grant WHERE tenant_id=$T AND grant_id=$SOURCE AND revoked_at_utc IS NOT NULL" "1" "owner source withdrawal preserved"
+assert "SELECT COUNT(*) FROM c05_identity_resource_grant WHERE tenant_id=$U AND grant_id=$SOURCE AND revoked_at_utc IS NULL" "1" "foreign source remains untouched"
 assert "SELECT COUNT(*) FROM c06_delegation_ceiling WHERE tenant_id=$T AND actor_membership_id=$MR AND revision=2 AND revoked_at_utc IS NOT NULL" "1" "terminal exact administrator child"
 assert "SELECT COUNT(*) FROM c06_delegation_ceiling" "3" "only one child inserted"
 assert "SELECT COUNT(*) FROM c06_owner_root_ceiling WHERE tenant_id=$T AND revision=2 AND revoked_at_utc IS NOT NULL" "1" "root withdrawal preserved"
