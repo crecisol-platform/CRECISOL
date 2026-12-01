@@ -107,11 +107,61 @@ internal static class OwnerRoleFlowFixture
         async Task<long> Events()=>Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_owner_role_event"));
         async Task<long> Consumed()=>Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_owner_role_confirmation WHERE consumed_at_utc IS NOT NULL"));
         async Task<long> SuccessAudits()=>Convert.ToInt64(await Scalar("""
-            SELECT COUNT(*) FROM c05_identity_audit WHERE tenant_id=@t AND action_code='owner/roles/confirm' AND outcome_code=1
-            """,("t",t)));
+            SELECT COUNT(*) FROM c05_identity_audit WHERE tenant_id=@t AND actor_account_id=@a
+              AND action_code='owner/roles/confirm' AND outcome_code=1
+            """,("t",t),("a",owner)));
         async Task<object?> Accepted()=>await Scalar("""
             SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f
             """,("a",owner),("f",factor));
+        // Numeric providers can represent BIGINT as Int64 or UInt64. Never
+        // infer persistence success from the CLR boxing type. Verify values
+        // and exact durable relationships instead; fail on null or overflow.
+        async Task<long> AcceptedStep()
+        {
+            var raw=await Accepted();
+            if(raw is null or DBNull)throw new InvalidOperationException("Committed owner TOTP step missing.");
+            var value=Convert.ToInt64(raw,CultureInfo.InvariantCulture);
+            if(value<=0)throw new InvalidOperationException("Invalid committed owner TOTP step.");
+            return value;
+        }
+        async Task VerifyCommit(Guid roleId,long revision,long expectedStep,long expectedEvents,long expectedAudits)
+        {
+            var events=await Events();var consumed=await Consumed();var audits=await SuccessAudits();
+            Check(events==expectedEvents,"exact committed role event count");
+            Check(consumed==expectedEvents,"exact committed confirmation count");
+            Check(audits==expectedAudits,"exact committed owner success audit count");
+            Check(await AcceptedStep()==expectedStep,"exact numeric committed TOTP step");
+            Check(Convert.ToInt64(await Scalar("""
+                SELECT COUNT(*) FROM c06_owner_role_event e
+                JOIN c06_owner_role_confirmation p ON p.tenant_id=e.tenant_id AND p.challenge_hmac=e.challenge_hmac
+                JOIN c05_identity_mfa_factor f ON f.account_id=p.owner_account_id AND f.factor_id=p.factor_id
+                JOIN c06_delegation_role r ON r.tenant_id=e.tenant_id AND r.role_id=e.role_id
+                WHERE e.tenant_id=@t AND e.role_id=@r AND e.revision=@revision
+                  AND p.owner_account_id=@a AND p.owner_membership_id=@m AND p.factor_id=@f
+                  AND p.role_id=e.role_id AND p.role_code=r.role_code AND p.expected_revision+1=e.revision
+                  AND p.consumed_at_utc=e.recorded_at_utc AND p.accepted_step=@step
+                  AND f.last_accepted_step=p.accepted_step AND r.revision=e.revision
+                  AND ((e.revision=1 AND r.created_at_utc=e.recorded_at_utc AND r.retired_at_utc IS NULL)
+                    OR (e.revision=2 AND r.retired_at_utc=e.recorded_at_utc))
+                """,("t",t),("r",Key(roleId)),("revision",revision),("a",owner),("m",member),
+                ("f",factor),("step",expectedStep)))==1,"exact persisted role, proof and factor correspondence");
+        }
+        async Task<(long Step,string Value)> FreshCode(long previous)
+        {
+            // Leave enough time for real rollback/retry and avoid the rare
+            // adjacent-step six-digit collision in synthetic fixture seeds.
+            using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(95));
+            while(true)
+            {
+                var utc=DateTimeOffset.UtcNow;var step=TotpSha1Verifier.StepAt(utc);
+                var value=TotpSha1Verifier.ComputeCode(seed,step);
+                if(step>previous&&utc.ToUnixTimeSeconds()%TotpSha1Verifier.IntervalSeconds<20&&
+                   value!=TotpSha1Verifier.ComputeCode(seed,step+1)&&
+                   (previous<0||value!=TotpSha1Verifier.ComputeCode(seed,previous)))
+                    return (step,value);
+                await Task.Delay(TimeSpan.FromMilliseconds(250),limit.Token);
+            }
+        }
         try
         {
             await Exec("""
@@ -190,7 +240,7 @@ internal static class OwnerRoleFlowFixture
                 .First(code=>Enumerable.Range(-2,5).All(delta=>code!=TotpSha1Verifier.ComputeCode(seed,TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow)+delta)));
             await Deny(confirm,Confirm(create,challenge,badCode),"incorrect TOTP denied");
             Check(await Accepted() is DBNull&&await Consumed()==0&&await Events()==0,"denials preserve factor and role state");
-            var firstCode=Code();bool lateFailure=false;
+            var first=await FreshCode(-1);var firstCode=first.Value;bool lateFailure=false;
             var beforeAudits=await SuccessAudits();
             try{await Call(confirm,Confirm(create,challenge,firstCode),target:rollbackFlow);}
             catch(MySqlException ex) when(ex.Number==1142&&ex.Message.Contains("c06_owner_role_event",StringComparison.Ordinal))
@@ -201,19 +251,17 @@ internal static class OwnerRoleFlowFixture
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=@t AND role_id=@r",("t",t),("r",Key(role))))==0,
                 "failed event cannot leave partial role");
             Receipt(await Call(confirm,Confirm(create,challenge,firstCode)),"1","created");
-            Check(await Events()==1&&await Consumed()==1&&await SuccessAudits()==beforeAudits+1&&await Accepted() is long,
-                "role, proof, fresh MFA and audit commit atomically");
+            await VerifyCommit(role,1,first.Step,1,beforeAudits+1);
+            Check(true,"role, proof, fresh MFA and audit commit atomically");
             await Deny(confirm,Confirm(create,challenge,firstCode),"role creation replay denied");
             await Deny(prepare,create,"existing role cannot be recreated");
             var retire=Intent(role,"tenant-viewer","retire","1");
             var retirement=await Prepare(retire);
             await Deny(confirm,Confirm(retire,retirement,firstCode),"TOTP from previous successful operation cannot be reused");
-            var last=Convert.ToInt64(await Accepted());
-            while(TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow)<=last)
-                await Task.Delay(TimeSpan.FromMilliseconds(250),ct);
-            Receipt(await Call(confirm,Confirm(retire,retirement,Code())),"2","retired");
-            Check(await Events()==2&&await Consumed()==2&&await SuccessAudits()==beforeAudits+2,
-                "retirement uses separate consumed MFA and immutable event");
+            var second=await FreshCode(await AcceptedStep());
+            Receipt(await Call(confirm,Confirm(retire,retirement,second.Value)),"2","retired");
+            await VerifyCommit(role,2,second.Step,2,beforeAudits+2);
+            Check(second.Step>first.Step,"retirement uses separate consumed MFA and immutable event");
             await Deny(prepare,retire,"retirement cannot repeat");
             await Deny(prepare,create,"retired role id cannot revive");
             await Deny(prepare,Intent(Guid.NewGuid(),"tenant-viewer","create","0"),"retired role code cannot recycle");
@@ -232,10 +280,9 @@ internal static class OwnerRoleFlowFixture
             var race=Intent(staleRole,"tenant-branch-manager","create","0");
             var raceA=await Prepare(race);
             var raceB=await Prepare(race,1);
-            var latest=Convert.ToInt64(await Accepted());
-            while(TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow)<=latest)
-                await Task.Delay(TimeSpan.FromMilliseconds(250),ct);
-            var raceCode=Code();
+            var latest=await AcceptedStep();
+            var raceProof=await FreshCode(latest);
+            var raceCode=raceProof.Value;
             async Task<bool> Attempt(string challengeValue,int who)
             {
                 try
@@ -258,8 +305,8 @@ internal static class OwnerRoleFlowFixture
             }
             var outcomes=await Task.WhenAll(Attempt(raceA,0),Attempt(raceB,1));
             Check(outcomes.Count(x=>x)==1,"concurrent owner sessions have exactly one winner");
-            Check(await Events()==3&&await Consumed()==3&&await SuccessAudits()==beforeAudits+3,
-                "concurrent role CAS commits exactly one proof event and audit");
+            await VerifyCommit(staleRole,1,raceProof.Step,3,beforeAudits+3);
+            Check(raceProof.Step>latest,"concurrent role CAS commits exactly one proof event and audit");
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=@t AND role_id=@r AND revision=1",("t",t),("r",Key(staleRole))))==1,
                 "concurrent role CAS creates exactly one active role");
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=@u AND role_id=@r AND revision=1",("u",foreign),("r",Key(role))))==1,
