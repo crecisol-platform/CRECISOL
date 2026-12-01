@@ -123,7 +123,8 @@ test('C06 notice decoder rejects foreign, extra or invalid response values',()=>
     {requestId:publicationId},{publicationId:'00000000-0000-0000-0000-000000000000'},
     {revision:'01'},{revision:'9223372036854775808'},{revision:1},
     {status:'category-action-recorded'},{disposition:'complete'},{subjectId:requestId},
-    {recordedAtUtc:'1970-01-01T00:00:00Z'},{recordedAtUtc:new Date(Date.now()+60000).toISOString()}
+    {recordedAtUtc:'1970-01-01T00:00:00Z'},{recordedAtUtc:'2026-02-30T00:00:00Z'},
+    {recordedAtUtc:'2026-01-01T24:00:00Z'},{recordedAtUtc:new Date(Date.now()+60000).toISOString()}
   ])expect(()=>decodePrivacyNotice({...noticeReceipt,...mutation},requestId)).toThrow('notice_invalid');
 });
 async function setupOwnNotice(page:Page){
