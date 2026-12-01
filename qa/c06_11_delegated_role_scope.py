@@ -1579,6 +1579,24 @@ def main():
          "C06_OWNER_CEILING_STORAGE_TESTS=1 C06_OWNER_CEILING_READER_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh" in workflow and
          all("run_child_reader "+phase in child_fixture for phase in ("missing","current","withdrawn","terminal","ambiguous","stale")),
          "subordinate fixture must execute the exact internal source in six real phases")
+    for invariant in ("ceiling_race() (","two independent pending ceiling race proofs",
+                      "SET SESSION TRANSACTION ISOLATION LEVEL SERIALIZABLE;",
+                      "UPDATE c05_identity_mfa_factor SET last_accepted_step=1001",
+                      "DO SLEEP(1);",'attempt "$ha" "$ea" a & first_pid=$!',
+                      'attempt "$hb" "$eb" b & second_pid=$!',
+                      'wait "$first_pid"; wait "$second_pid"',
+                      '[[ "$ok_count" == 1 && "$fail_count" == 1 ]]',
+                      "exactly one concurrent ceiling event committed",
+                      "exactly one concurrent proof consumed",
+                      "losing ceiling proof stays unconsumed",
+                      "exactly one child from concurrent issuance",
+                      "winning ceiling event proof factor and child match exactly",
+                      "concurrent ceiling issue grants no private access",
+                      "f.last_accepted_step=p.accepted_step AND p.consumed_at_utc=ev.recorded_at_utc",
+                      "child.valid_from_utc=ev.recorded_at_utc AND child.valid_until_utc=p.ceiling_until_utc"):
+        need(invariant in child_fixture,"concurrent ceiling storage oracle missing "+invariant)
+    need('if [[ "${C06_OWNER_CEILING_READER_TESTS:-0}" == 1 ]]; then\n ceiling_race' in child_fixture,
+         "concurrency fixture must be isolated from original SQL-only mode")
     need("MySqlC06SubordinateCeilingSources" not in transport and "MySqlC06SubordinateCeilingSources" not in role_flow and
          "MySqlC06SubordinateCeilingSources" not in owner_reader and
          "MySqlC06SubordinateCeilingSources" not in (ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs").read_text(encoding="utf-8"),
