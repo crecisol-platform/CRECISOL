@@ -364,7 +364,7 @@ public sealed partial class MySqlOperationalIdentityFlow
             var source=await u.One("""
                 SELECT au.authority_id,au.approval_ref,rt.root_approval_ref,rt.source_grant_id,rt.source_revision,
                        (au.may_assign AND rt.may_assign) AS can_assign,(au.may_revoke AND rt.may_revoke) AS can_revoke,
-                       LEAST(au.valid_until_utc,e.valid_until_utc,rt.valid_until_utc,m.expires_at_utc,@ownerUntil,g.expires_at_utc) AS max_until
+                       CAST(LEAST(au.valid_until_utc,e.valid_until_utc,rt.valid_until_utc,m.expires_at_utc,@ownerUntil,g.expires_at_utc) AS DATETIME(6)) AS max_until
                 FROM c06_owner_admin_authority au
                 JOIN c06_delegation_lab_entitlement e ON e.tenant_id=au.tenant_id AND e.revision=au.entitlement_revision
                 JOIN c05_identity_membership m ON m.tenant_id=au.tenant_id AND m.membership_id=@recipient
