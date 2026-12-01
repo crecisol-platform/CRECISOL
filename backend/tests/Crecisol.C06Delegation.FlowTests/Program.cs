@@ -609,6 +609,16 @@ try
         new C06DelegationInspection("tenant-admin",1,1,1,0,true,false,DateTimeOffset.UtcNow.AddMinutes(1)));
     Check(!C06DelegationHttpContract.TryApply("delegation/catalog",invalidInspection with
         {Value=new C06DelegationCatalog([invalidRow],null)},out _),"catalog projection rejects escalated nested row");
+    var fabricatedCursor=new string('A',134)+"==";
+    var validRow=invalidRow with {Inspection=new C06DelegationInspection("tenant-staff",1,1,1,0,true,false,DateTimeOffset.UtcNow.AddMinutes(1))};
+    Check(!C06DelegationHttpContract.TryApply("delegation/catalog",invalidInspection with
+        {Value=new C06DelegationCatalog([],fabricatedCursor)},out _),"HTTP projection denies empty page with continuation");
+    Check(!C06DelegationHttpContract.TryApply("delegation/catalog",invalidInspection with
+        {Value=new C06DelegationCatalog([validRow],fabricatedCursor)},out _),"HTTP projection denies short page with continuation");
+    var completePage=Enumerable.Range(0,8).Select(_=>validRow with {MembershipId=Guid.NewGuid()}).ToArray();
+    Check(C06DelegationHttpContract.TryApply("delegation/catalog",invalidInspection with
+        {Value=new C06DelegationCatalog(completePage,fabricatedCursor)},out var completeSafe)&&completeSafe.Allowed,
+        "HTTP projection accepts full valid page with continuation");
     Check(await Count("c06_delegation_grant")==2 && await Count("c06_delegation_revocation")==1 &&
         await Count("c06_delegation_authority")==2,"catalog denials preserve authorization history");
     // Real end-to-end lifecycle using the same original recipient session.
