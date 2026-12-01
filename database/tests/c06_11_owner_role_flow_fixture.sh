@@ -77,6 +77,8 @@ assert "SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=$U AND role_id=
 assert "SELECT COUNT(*) FROM c06_delegation_role" "5" "no extra role mutation"
 assert "SELECT COUNT(*) FROM c06_delegation_ceiling" "2" "no ceiling issued by role flow"
 assert "SELECT COUNT(*) FROM c06_delegation_grant" "0" "no private read grant issued"
+assert "SELECT COUNT(*) FROM c06_owner_admin_authority WHERE tenant_id=$T AND revision=2 AND revoked_at_utc IS NOT NULL" "2" "both fixture approvals withdrawn and no catalog mint"
+assert "SELECT COUNT(*) FROM c06_owner_role_confirmation" "5" "catalog adds no hidden confirmation"
 reject "UPDATE c06_owner_role_event SET revision=1" "owner role event immutable" 1644
 reject "DELETE FROM c06_owner_role_event" "owner role event history immutable" 1644
 reject "UPDATE c06_owner_role_confirmation SET consumed_at_utc=NULL,accepted_step=NULL WHERE consumed_at_utc IS NOT NULL" "owner role proof cannot revive" 1644
