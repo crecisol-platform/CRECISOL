@@ -3,7 +3,7 @@
  */
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { decodeDelegationPage, decodeInspection, decodeOwnerRoleCatalog, decodeOwnerRoleReceipt, type OwnerRoleChoice } from '../src/app/identity/delegation-client.model';
+import { decodeDelegationPage, decodeInspection, decodeOwnerRoleCatalog, decodeOwnerRoleReceipt, type OwnerRoleChoice, decodeOwnerCeilingPage, decodeOwnerCeilingReceipt, narrowOwnerCeiling, delegationExpiry, type OwnerCeilingChoice } from '../src/app/identity/delegation-client.model';
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const selector={branchId:'11111111-2222-4333-8444-555555555555',resourceId:'22222222-3333-4444-8555-666666666666',
   membershipId:'33333333-4444-4555-8666-777777777777',roleId:'44444444-5555-4666-8777-888888888888'};
@@ -341,4 +341,209 @@ test('C06 successful terminal role retirement restores focus and never offers th
   await expect(section.getByText('Acciones disponibles',{exact:true})).toBeFocused();
   expect(writes).toEqual([ownerRetire,{...ownerRetire,challenge:'c'.repeat(64),code:'123456'}]);
   await capture(page,info,'owner-role-retire-success-390');
+});
+
+
+// Ceiling catalog projection and editor. Synthetic browser transport only;
+// the separate E2 fixture exercises actual MySQL authorization and MFA.
+function ceilingOffer():OwnerCeilingChoice{
+  return {authorityId:ownerChoice.authorityId,approvalReference:ownerChoice.approvalReference,
+    authorityRevision:'1',entitlementRevision:ownerChoice.entitlementRevision,
+    command:'issue',expectedRevision:'0',branchId:selector.branchId,resourceId:selector.resourceId,
+    membershipId:selector.membershipId,membershipRevision:'1',accountRevision:'1',mayAssign:'true',mayRevoke:'true',
+    expiresAtUtc:delegationExpiry(Date.now()+25*60_000),rootApprovalReference:'9a000000-1111-4111-8111-111111111111',
+    sourceGrantId:'9c000000-1111-4111-8111-111111111111',sourceRevision:'1',priorIssueEventId:'none'};
+}
+function ceilingWithdrawal(offer:OwnerCeilingChoice):OwnerCeilingChoice{
+  return {...offer,authorityId:ownerRetire.roleId,approvalReference:ownerRetire.approvalReference,
+    command:'revoke',expectedRevision:'1',mayAssign:'false',mayRevoke:'false',expiresAtUtc:'none',
+    rootApprovalReference:'none',sourceGrantId:'none',sourceRevision:'0',priorIssueEventId:ownerChoice.roleId};
+}
+test('C06 owner ceiling strict page, revision, capability, expiry and receipt decoding',()=>{
+  const offer=ceilingOffer(),withdrawal=ceilingWithdrawal(offer);
+  expect(decodeOwnerCeilingPage({items:[offer],nextCursor:null}).items[0]).toEqual(offer);
+  expect(decodeOwnerCeilingPage({items:[withdrawal],nextCursor:null}).items[0]).toEqual(withdrawal);
+  expect(decodeOwnerCeilingPage({items:[],nextCursor:null}).items).toHaveLength(0);
+  for(const items of [[offer,withdrawal],[offer,{...offer,membershipId:offer.membershipId.toUpperCase()}],
+    [{...offer,authorityId:offer.approvalReference}],[{...offer,branchId:'bad'}],[{...offer,accountRevision:'0'}],
+    [{...offer,membershipRevision:'01'}],[{...offer,entitlementRevision:'9223372036854775808'}],
+    [{...offer,mayAssign:'false',mayRevoke:'false'}],[{...offer,mayRevoke:true}],
+    [{...offer,expiresAtUtc:delegationExpiry(Date.now()-60_000)}],[{...offer,expiresAtUtc:new Date().toISOString()}],
+    [{...offer,sourceGrantId:'none'}],[{...offer,sourceRevision:'0'}],[{...offer,priorIssueEventId:offer.branchId}],
+    [{...offer,expectedRevision:'1'}],[{...withdrawal,rootApprovalReference:offer.rootApprovalReference}],
+    [{...withdrawal,mayAssign:'true'}],[{...withdrawal,priorIssueEventId:'none'}],[{...offer,secret:'not-public'}]])
+    expect(()=>decodeOwnerCeilingPage({items,nextCursor:null})).toThrow('delegation_invalid');
+  expect(()=>decodeOwnerCeilingPage({items:[offer],nextCursor:'A'.repeat(112)})).toThrow('delegation_invalid');
+  const pageItems=Array.from({length:8},(_,n)=>({...offer,membershipId:'33333333-4444-4555-8666-'+String(n+1).padStart(12,'0')}));
+  expect(decodeOwnerCeilingPage({items:pageItems,nextCursor:'A'.repeat(112)}).items).toHaveLength(8);
+  expect(()=>decodeOwnerCeilingPage({items:pageItems,nextCursor:'!'.repeat(112)})).toThrow('delegation_invalid');
+  expect(()=>decodeOwnerCeilingPage({items:[...pageItems,offer],nextCursor:null})).toThrow('delegation_invalid');
+  const restricted=narrowOwnerCeiling(offer,true,false,60);
+  expect(restricted.mayRevoke).toBe('false');
+  expect(Date.parse(restricted.expiresAtUtc)).toBeLessThanOrEqual(Date.parse(offer.expiresAtUtc));
+  expect(()=>narrowOwnerCeiling({...offer,mayRevoke:'false'},true,true,5)).toThrow('delegation_invalid');
+  expect(()=>narrowOwnerCeiling(offer,false,false,5)).toThrow('delegation_invalid');
+  expect(()=>narrowOwnerCeiling(offer,true,true,120)).toThrow('delegation_invalid');
+  expect(narrowOwnerCeiling(withdrawal,true,true,60)).toEqual(withdrawal);
+  expect(decodeOwnerCeilingReceipt({eventId:ownerChoice.roleId,revision:'1',status:'issued'},offer)).toBeUndefined();
+  expect(decodeOwnerCeilingReceipt({eventId:ownerChoice.roleId,revision:'2',status:'revoked'},withdrawal)).toBeUndefined();
+  for(const receipt of [{eventId:'bad',revision:'1',status:'issued'},{eventId:ownerChoice.roleId,revision:'2',status:'issued'},
+    {eventId:ownerChoice.roleId,revision:'1',status:'revoked'},{eventId:ownerChoice.roleId,revision:'1',status:'issued',data:'not-public'}])
+    expect(()=>decodeOwnerCeilingReceipt(receipt,offer)).toThrow('delegation_invalid');
+});
+async function setupCeiling(page:Page,mode:'ok'|'denied'|'malformed'|'confirm-denied'|'revoke'|'paginated'='ok'){
+  const offer=ceilingOffer();
+  let choices:OwnerCeilingChoice[]=mode==='revoke'?[ceilingWithdrawal(offer)]:[offer];
+  if(mode==='paginated')choices=Array.from({length:9},(_,n)=>({...offer,membershipId:'33333333-4444-4555-8666-'+String(n+1).padStart(12,'0')}));
+  const writes:Array<Record<string,string>>=[],reads:string[]=[];
+  const continuation='A'.repeat(112);
+  await page.route('**/api/v1/**',route=>route.fulfill({status:404,body:''}));
+  await page.route('**/api/v1/identity/browser/restore',route=>route.fulfill({json:{
+    csrfToken:'a'.repeat(64),expiresAtUtc:new Date(Date.now()+30*60_000).toISOString(),idleMinutes:30
+  }}));
+  await page.route('**/api/v1/identity/sessions/keepalive',route=>route.fulfill({json:{accepted:true}}));
+  await page.route('**/api/v1/identity/owner/ceilings/catalog',route=>{
+    const cursor=route.request().postDataJSON().cursor;
+    expect(route.request().postDataJSON()).toEqual({cursor});
+    reads.push(cursor);
+    if(mode==='denied')return route.fulfill({status:401,body:''});
+    expect(['start',continuation]).toContain(cursor);
+    return route.fulfill({json:{
+      items:mode==='malformed'?[{...offer,mayAssign:'false',mayRevoke:'false'}]:
+        cursor==='start'?choices.slice(0,8):choices.slice(8),
+      nextCursor:cursor==='start'&&choices.length>8?continuation:null
+    }});
+  });
+  await page.route('**/api/v1/identity/owner/ceilings/prepare',route=>{
+    const body=route.request().postDataJSON();writes.push(body);
+    expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
+    const choice=choices.find(c=>c.membershipId===body.membershipId);
+    expect(choice).toBeDefined();
+    expect(Object.keys(body).sort()).toEqual(Object.keys(choice!).sort());
+    if(choice!.command==='issue'){
+      expect({...body,mayAssign:choice!.mayAssign,mayRevoke:choice!.mayRevoke,expiresAtUtc:choice!.expiresAtUtc}).toEqual(choice);
+      expect(body.mayAssign==='true'||body.mayRevoke==='true').toBeTruthy();
+      expect(body.mayAssign!=='true'||choice!.mayAssign==='true').toBeTruthy();
+      expect(body.mayRevoke!=='true'||choice!.mayRevoke==='true').toBeTruthy();
+      expect(Date.parse(body.expiresAtUtc)).toBeLessThanOrEqual(Date.parse(choice!.expiresAtUtc));
+      expect(Date.parse(body.expiresAtUtc)).toBeGreaterThan(Date.now());
+    }else expect(body).toEqual(choice);
+    return route.fulfill({json:{challenge:'d'.repeat(64),expiresAtUtc:new Date(Date.now()+240_000).toISOString()}});
+  });
+  await page.route('**/api/v1/identity/owner/ceilings/confirm',route=>{
+    const body=route.request().postDataJSON();writes.push(body);
+    expect(body).toEqual({...writes[writes.length-2],challenge:'d'.repeat(64),code:'123456'});
+    if(mode==='confirm-denied')return route.fulfill({status:401,body:''});
+    choices=choices.flatMap(c=>c.membershipId!==body.membershipId?[c]:c.command==='issue'?[ceilingWithdrawal(c)]:[]);
+    return route.fulfill({json:{eventId:ownerChoice.roleId,revision:body.command==='issue'?'1':'2',
+      status:body.command==='issue'?'issued':'revoked'}});
+  });
+  await page.goto('/cuenta?vista=administracion');
+  await expect(page.getByRole('navigation',{name:'Mi cuenta'})).toBeVisible();
+  return {writes,reads,offer};
+}
+for(const viewport of sizes)test('C06 owner ceiling bounded issue and responsive MFA '+viewport.width,async({page},info)=>{
+  await page.setViewportSize(viewport);const {writes,offer}=await setupCeiling(page);
+  const section=page.getByRole('region',{name:'Límites de delegación'});
+  await expect(section).toBeVisible();
+  await section.getByRole('button',{name:'Gestionar límites'}).click();
+  await expect(section.getByRole('list',{name:'Límites autorizados'}).getByRole('listitem')).toHaveCount(1);
+  await expect(section).not.toContainText(offer.authorityId);
+  await expect(section).not.toContainText(offer.approvalReference);
+  await expect(section).not.toContainText(offer.rootApprovalReference);
+  await expect(section).not.toContainText(offer.sourceGrantId);
+  await capture(page,info,'owner-ceiling-catalog-'+viewport.width);
+  await section.getByRole('button',{name:/Revisar límite/}).click();
+  const dialog=page.getByRole('dialog',{name:'Revisión del límite'});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(offer.membershipId,{exact:true})).toBeVisible();
+  await dialog.getByRole('checkbox',{name:'Revocar permisos de consulta'}).uncheck();
+  await dialog.getByLabel('Vigencia solicitada').selectOption('60');
+  await capture(page,info,'owner-ceiling-review-'+viewport.width);
+  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await expect(dialog.getByText('Solo conceder',{exact:true})).toBeVisible();
+  await expectMfaInsideContent(page,'Revisión del límite','Confirmar límite');
+  await capture(page,info,'owner-ceiling-mfa-'+viewport.width);
+  await dialog.getByLabel('Código de seis dígitos').fill('123456');
+  await dialog.getByRole('button',{name:'Confirmar límite'}).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(section.getByText('Límite registrado por el servidor.',{exact:true})).toBeVisible();
+  await expect(section.getByRole('button',{name:/Revisar retiro/})).toBeVisible();
+  await expect(section.getByText('Alcances disponibles',{exact:true})).toBeFocused();
+  expect(writes).toHaveLength(2);expect(writes[0].mayAssign).toBe('true');expect(writes[0].mayRevoke).toBe('false');
+  expect(Date.parse(writes[0].expiresAtUtc)).toBeLessThanOrEqual(Date.parse(offer.expiresAtUtc));
+  expect(writes[1]).toEqual({...writes[0],challenge:'d'.repeat(64),code:'123456'});
+  const stored=await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}));
+  expect(stored).not.toContain(offer.approvalReference);expect(stored).not.toContain('d'.repeat(64));
+  await capture(page,info,'owner-ceiling-success-'+viewport.width);
+});
+test('C06 owner ceiling terminal withdrawal and focus recovery',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844});const {writes}=await setupCeiling(page,'revoke');
+  const section=page.getByRole('region',{name:'Límites de delegación'});
+  await section.getByRole('button',{name:'Gestionar límites'}).click();
+  await section.getByRole('button',{name:/Revisar retiro/}).click();
+  const dialog=page.getByRole('dialog',{name:'Revisión del límite'});
+  await expect(dialog.getByText('El retiro es definitivo.',{exact:false})).toBeVisible();
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await capture(page,info,'owner-ceiling-withdraw-review-390');
+  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await expectMfaInsideContent(page,'Revisión del límite','Confirmar retiro');
+  await capture(page,info,'owner-ceiling-withdraw-mfa-390');
+  await dialog.getByLabel('Código de seis dígitos').fill('123456');
+  await dialog.getByRole('button',{name:'Confirmar retiro'}).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(section.getByText('Límite retirado por el servidor.',{exact:true})).toBeVisible();
+  await expect(section.getByText('Sin acciones autorizadas',{exact:true})).toBeVisible();
+  await expect(section.getByText('Alcances disponibles',{exact:true})).toBeFocused();
+  expect(writes).toHaveLength(2);expect(writes[0].command).toBe('revoke');
+  await capture(page,info,'owner-ceiling-withdraw-success-390');
+});
+test('C06 owner ceiling invalid empty flags, cancellation and denial never retry',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844});const {writes}=await setupCeiling(page,'confirm-denied');
+  const section=page.getByRole('region',{name:'Límites de delegación'});
+  await section.getByRole('button',{name:'Gestionar límites'}).click();
+  await section.getByRole('button',{name:/Revisar límite/}).click();
+  const dialog=page.getByRole('dialog',{name:'Revisión del límite'});
+  await dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'}).uncheck();
+  await dialog.getByRole('checkbox',{name:'Revocar permisos de consulta'}).uncheck();
+  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await expect(dialog.getByText('Selecciona al menos una facultad',{exact:false})).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'}).check();
+  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await dialog.getByLabel('Código de seis dígitos').fill('123456');
+  await dialog.getByRole('button',{name:'Cerrar ventana'}).click();
+  await section.getByRole('button',{name:/Revisar límite/}).click();
+  await expect(dialog.getByLabel('Código de seis dígitos')).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await dialog.getByLabel('Código de seis dígitos').fill('123456');
+  await dialog.getByRole('button',{name:'Confirmar límite'}).click();
+  await expect(dialog.getByText('No se pudo confirmar el resultado.',{exact:false})).toBeVisible();
+  await expect(dialog.getByLabel('Código de seis dígitos')).toHaveCount(0);
+  await capture(page,info,'owner-ceiling-denial-390');
+  await dialog.getByRole('button',{name:'Cerrar ventana'}).click();
+  await expect(section.getByText('Límites no disponibles',{exact:true})).toBeVisible();
+  await expect(section.getByRole('list',{name:'Límites autorizados'})).toHaveCount(0);
+  await expect(section.getByText('Alcances disponibles',{exact:true})).toBeFocused();
+  expect(writes.map(x=>x.code??'prepare')).toEqual(['prepare','prepare','123456']);
+});
+test('C06 owner ceiling next page uses only server cursor and can restart',async({page})=>{
+  const {writes,reads}=await setupCeiling(page,'paginated');
+  const section=page.getByRole('region',{name:'Límites de delegación'});
+  await section.getByRole('button',{name:'Gestionar límites'}).click();
+  const items=section.getByRole('list',{name:'Límites autorizados'}).getByRole('listitem');
+  await expect(items).toHaveCount(8);
+  await section.getByRole('button',{name:'Siguientes límites'}).click();
+  await expect(items).toHaveCount(1);
+  await expect(section.getByRole('button',{name:'Siguientes límites'})).toHaveCount(0);
+  await expect(section.getByText('Alcances disponibles',{exact:true})).toBeFocused();
+  await section.getByRole('button',{name:'Actualizar límites'}).click();
+  await expect(items).toHaveCount(8);
+  expect(reads).toEqual(['start','start','A'.repeat(112),'start']);
+  expect(writes).toHaveLength(0);
+});
+for(const mode of ['denied','malformed'] as const)test('C06 owner ceiling editor hidden when '+mode,async({page})=>{
+  const received=page.waitForResponse(r=>r.url().endsWith('/owner/ceilings/catalog'));
+  await setupCeiling(page,mode);await received;
+  await expect(page.getByRole('region',{name:'Límites de delegación'})).toHaveCount(0);
 });
