@@ -58,6 +58,7 @@ on:
       - 'database/tests/c06_11_owner_ceiling_storage_fixture.sh'
       - 'database/tests/c06_11_owner_role_flow_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerRoles.cs'
+      - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerCeilings.cs'
       - 'backend/tests/Crecisol.C06Delegation.FlowTests/OwnerRoleFlowFixture.cs'
       - 'database/tests/c06_11_owner_authority_sources_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06OwnerAuthoritySources.cs'
