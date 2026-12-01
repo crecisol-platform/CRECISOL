@@ -139,7 +139,7 @@ public static class C06OwnerAdministrationPolicy
             p.MembershipId==id.MembershipId&&p.SessionId==c.SessionId&&p.SessionRevision==id.SessionRevision&&
             p.AccountRevision==id.AccountRevision&&p.MembershipRevision==id.MembershipRevision&&
             p.FactorId==c.FactorId&&p.FactorRevision==c.FactorRevision&&
-            p.HostRevision==id.HostRevision&&p.CatalogRevision==id.CatalogRevision&&p.ConsumedAtUtc==n;
+            p.HostRevision==id.HostRevision&&p.CatalogRevision==id.TenantCatalogRevision&&p.ConsumedAtUtc==n;
     }
 
     public static bool CanPrepareRole(C06LockedRoleAdminEvidence? e)=>RoleDecision(e,false)is not null;
