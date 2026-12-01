@@ -3,7 +3,7 @@
  */
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { decodeInspection } from '../src/app/identity/delegation-client.model';
+import { decodeDelegationPage, decodeInspection } from '../src/app/identity/delegation-client.model';
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const selector={branchId:'11111111-2222-4333-8444-555555555555',resourceId:'22222222-3333-4444-8555-666666666666',
   membershipId:'33333333-4444-4555-8666-777777777777',roleId:'44444444-5555-4666-8777-888888888888'};
@@ -19,6 +19,16 @@ test('C06 inspection decodes only canonical bounded lifecycle revisions',()=>{
     [true,'-2'],[true,'9223372036854775806'],[false,'9223372036854775807']] as const)
     expect(()=>decodeInspection(rev(command,version))).toThrow('delegation_invalid');
   expect(()=>decodeInspection({...rev(true),grantRevision:2})).toThrow('delegation_invalid');
+});
+
+test('C06 catalog decoder rejects continuation on incomplete pages',()=>{
+  const nextCursor='A'.repeat(134)+'==';
+  const row={...selector,inspection:rev(true)};
+  expect(()=>decodeDelegationPage({items:[],nextCursor})).toThrow('delegation_invalid');
+  expect(()=>decodeDelegationPage({items:[row],nextCursor})).toThrow('delegation_invalid');
+  const items=Array.from({length:8},(_,n)=>({...row,membershipId:'33333333-4444-4555-8666-'+String(n+1).padStart(12,'0')}));
+  expect(decodeDelegationPage({items,nextCursor}).items).toHaveLength(8);
+  expect(decodeDelegationPage({items:[row],nextCursor:null}).nextCursor).toBeNull();
 });
 
 async function setup(page:Page,denied=false,confirmDenied=false,reissue=false){
