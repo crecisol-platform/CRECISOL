@@ -61,7 +61,7 @@ export function decodeInspection(value: unknown): DelegationInspection {
 export function decodeDelegationPage(value: unknown): DelegationPage {
   const r = exact(value, ['items','nextCursor']);
   if (!Array.isArray(r['items']) || r['items'].length > 8 ||
-      (r['nextCursor'] !== null && !cursor(r['nextCursor']))) throw new Error('delegation_invalid');
+      (r['nextCursor'] !== null && (r['items'].length !== 8 || !cursor(r['nextCursor'])))) throw new Error('delegation_invalid');
   const seen = new Set<string>();
   const items = r['items'].map(item => {
     const row = exact(item, ['branchId','resourceId','membershipId','roleId','inspection']);
