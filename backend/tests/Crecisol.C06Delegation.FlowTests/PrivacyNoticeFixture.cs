@@ -218,6 +218,22 @@ internal static class PrivacyNoticeFixture
                 .First(code=>Enumerable.Range(-2,5).All(delta=>code!=TotpSha1Verifier.ComputeCode(seeds[2],TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow)+delta)));
             await Deny(confirm,Confirm(fields,proof,wrong),"incorrect real TOTP rejected");
             Check(Equals(before,await Counter())&&await Consumed()==0,"denials preserve factor and pending proof");
+            // Replace a genuinely current source after preparation, before
+            // the MFA is consumed. Neither the stale selector nor rebinding
+            // the previous challenge to the new revision may authorize it.
+            Check(await Exec("""
+                INSERT INTO c06_privacy_resolution_recipient
+                (tenant_id,request_id,recipient_id,revision,subject_account_id,verification_ref,valid_from_utc,valid_until_utc)
+                VALUES(@t,@q,@id,2,@subject,@ref,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 20 MINUTE)
+                """,("t",t),("q",q),("id",recipient),("subject",subject),("ref",Key(Guid.NewGuid())))==1,
+                "recipient source actually superseded after MFA preparation");
+            await Deny(confirm,Confirm(fields,proof,Code(2)),"superseded recipient invalidates pending notice proof");
+            var newFields=Change(fields,"recipientRevision","2");
+            await Deny(confirm,Confirm(newFields,proof,Code(2)),"old notice proof cannot bind to new recipient revision");
+            Check(await Notices()==0&&await Consumed()==0&&Equals(before,await Counter())&&await SuccessAudit()==0,
+                "source replacement denials preserve factor proof notice and audit");
+            fields=newFields;
+            proof=await Prepare(prepare,fields,2);
             try
             {
                 var failed=await Call(confirm,Confirm(fields,proof,Code(2)),target:rollbackFlow);
@@ -247,8 +263,12 @@ internal static class PrivacyNoticeFixture
             await Deny(read,Change(selector,"subjectId",Id("31").ToString("D")),"untrusted subject selector denied",3);
             Check(await Exec("""
                 UPDATE c06_privacy_resolution_recipient SET withdrawn_at_utc=UTC_TIMESTAMP(6)
-                WHERE tenant_id=@t AND request_id=@q AND recipient_id=@id AND revision=1
+                WHERE tenant_id=@t AND request_id=@q AND recipient_id=@id AND revision=2
                 """,("t",t),("q",q),("id",recipient))==1,"current recipient withdrawn");
+            Check(Convert.ToInt64(await Scalar("""
+                SELECT COUNT(*) FROM c06_privacy_resolution_recipient WHERE tenant_id=@t AND request_id=@q
+                  AND recipient_id=@id AND revision=1 AND withdrawn_at_utc IS NULL AND valid_until_utc>UTC_TIMESTAMP(6)
+                """,("t",t),("q",q),("id",recipient)))==1,"older recipient remains active but cannot revive");
             await Deny(read,selector,"withdrawn recipient fails closed",3);
             Check(await Notices()==1&&await Consumed()==1&&await SuccessAudit()==1,
                 "denials preserve immutable publication and exact proof");
