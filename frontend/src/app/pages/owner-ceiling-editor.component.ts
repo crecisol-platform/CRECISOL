@@ -8,7 +8,16 @@ import { InstitutionalStateComponent } from '../ui/institutional-system';
 @Component({
   selector:'cs-owner-ceiling-editor',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,
   imports:[InstitutionalModalComponent,InstitutionalStateComponent],
-  templateUrl:'./owner-ceiling-editor.component.html',styleUrl:'./delegation-editor.component.css'
+  templateUrl:'./owner-ceiling-editor.component.html',styleUrl:'./delegation-editor.component.css',
+  styles:[`
+    .owner-ceiling-faculties { display:grid; gap:.5rem; min-width:0; margin:0; padding:.75rem; border:1px solid var(--cs-color-border); border-radius:var(--cs-radius-sm); }
+    .owner-ceiling-faculties legend { padding-inline:.35rem; font-weight:650; font-size:var(--cs-text-sm); }
+    .owner-ceiling-faculties label { display:flex; gap:.7rem; align-items:center; min-height:var(--cs-hit-target); font-size:var(--cs-text-sm); line-height:var(--cs-line-body); }
+    .owner-ceiling-faculties input[type=checkbox] { flex:0 0 1.2rem; width:1.2rem; height:1.2rem; min-width:1.2rem; accent-color:var(--cs-color-action); }
+    .owner-ceiling-faculties input:focus-visible { outline:3px solid var(--cs-color-focus); outline-offset:3px; }
+    .owner-ceiling-faculties label:has(input:disabled) { color:var(--cs-color-muted); }
+    [tabindex='-1']:focus-visible { outline:3px solid var(--cs-color-focus); outline-offset:3px; }
+  `]
 })
 export class OwnerCeilingEditorComponent implements OnDestroy {
   private readonly identity=inject(IdentityApiService);
