@@ -147,6 +147,23 @@ public static class OperationalIdentityModule
             endpoints.MapPost("/api/v1/identity/" + selected,
                 (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
         }
+        // Structured publication has its own independent HTTP gate. The
+        // subject's read surface and the review overlay confer no resolver authority.
+        if (C06PrivacyNoticeWriteHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||
+            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||
+            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||
+            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||
+            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Privacy notice publication route inventory collision.");
+        if (C06PrivacyNoticeWriteHttpContract.Enabled)
+            foreach (var operation in C06PrivacyNoticeWriteHttpContract.Operations)
+            {
+                var selected = operation;
+                endpoints.MapPost("/api/v1/identity/" + selected,
+                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+            }
         // Notice discovery is a separate read-only laboratory surface.
         if (C06PrivacyNoticeHttpContract.Operations.Any(Operations.ContainsKey) ||
             C06PrivacyNoticeHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
@@ -211,7 +228,8 @@ public static class OperationalIdentityModule
         var review = C06PrivacyReviewHttpContract.TryFields(operation, out var reviewFields);
         var notice = C06PrivacyNoticeHttpContract.TryFields(operation, out var noticeFields);
         var ownerAdmin = C06OwnerAdminHttpContract.TryFields(operation, out var ownerFields);
-        var expectedFields = ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];
+        var noticeWrite = C06PrivacyNoticeWriteHttpContract.TryFields(operation, out var noticeWriteFields);
+        var expectedFields = noticeWrite ? noticeWriteFields! : ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];
         // All identity responses, including denials and neutral receipts, are private.
         context.Response.Headers.CacheControl = "no-store, private";
         context.Response.Headers.Pragma = "no-cache";
@@ -219,6 +237,7 @@ public static class OperationalIdentityModule
         if (privacy && !C06PrivacyRequestHttpContract.Enabled) return Results.NotFound();
         if (review && !C06PrivacyReviewHttpContract.Enabled) return Results.NotFound();
         if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();
+        if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.Enabled) return Results.NotFound();
         if (ownerAdmin && !C06OwnerAdminHttpContract.EnabledFor(operation)) return Results.NotFound();
         var browser = OperationalBrowserSessionTransport.IsBrowser(request);
         try
@@ -280,6 +299,8 @@ public static class OperationalIdentityModule
                         return Results.BadRequest();
                     if (ownerAdmin && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
                         return Results.BadRequest();
+                    if (noticeWrite && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
+                        return Results.BadRequest();
                     if ((delegated || privacy) && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
                         return Results.BadRequest();
                     if (name == "code" && !(operation == "invitations/accept" && value == "enroll") && !((value.Length == 6 && value.All(char.IsAsciiDigit)) ||
@@ -308,6 +329,13 @@ public static class OperationalIdentityModule
                     return Results.Unauthorized();
                 if (browser) return browserTransport.Receipt(context, operation, ownerSafe, browserSession);
                 return ownerSafe.Allowed ? Results.Ok(ownerSafe.Value) : Results.Unauthorized();
+            }
+            if (noticeWrite)
+            {
+                if (!C06PrivacyNoticeWriteHttpContract.TryApply(operation, fields, result, out var publicationSafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, publicationSafe, browserSession);
+                return publicationSafe.Allowed ? Results.Ok(publicationSafe.Value) : Results.Unauthorized();
             }
             if (notice)
             {
