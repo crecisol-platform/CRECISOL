@@ -43,3 +43,12 @@ public sealed record C06PrivacyNoticeReceipt(Guid RequestId,Guid PublicationId,l
 {
     public override string ToString()=>"C06PrivacyNoticeReceipt[redacted;not_legal_fulfilment]";
 }
+
+/// <summary>Exact current, server-verified notice preparation metadata.
+/// No subject identity, authority identifiers, proof, or permission.</summary>
+public sealed record C06PrivacyNoticeInspection(Guid RequestId,string Right,string Category,DateTimeOffset SubmittedAtUtc,
+    long ExpectedRevision,long PlanRevision,long RecipientRevision,long AuthorityRevision,long AttestationRevision,
+    Crecisol.Domain.Authorization.C06PrivacyReviewOutcome Outcome)
+{
+    public override string ToString()=>"C06PrivacyNoticeInspection[redacted;not_a_grant]";
+}

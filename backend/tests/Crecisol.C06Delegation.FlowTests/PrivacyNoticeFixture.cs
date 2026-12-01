@@ -180,7 +180,7 @@ internal static class PrivacyNoticeFixture
                 WHERE a.account_id=@a AND m.tenant_id=@t AND m.membership_id=@m
                 """,("t",t),("q",q),("id",authority),("ref",Key(Guid.NewGuid())),("a",accounts[2]),("m",members[2]))==1,
                 "independent notice authority provisioned");
-            const string prepare="privacy/notice/prepare",confirm="privacy/notice/confirm",read="privacy/notice/read";
+            const string prepare="privacy/notice/prepare",confirm="privacy/notice/confirm",read="privacy/notice/read",inspect="privacy/notice/inspect";
             var fields=new Dictionary<string,string>(StringComparer.Ordinal)
             {
                 ["requestId"]=requestId.ToString("D"),["expectedRevision"]="0",["planRevision"]="1",
@@ -206,6 +206,8 @@ internal static class PrivacyNoticeFixture
                 Check(response.StatusCode==HttpStatusCode.NotFound,"HTTP notice flag alone cannot register discovery");
                 using var write=await internalDisabled.Send(prepare,fields,tokens[2]);
                 Check(write.StatusCode==HttpStatusCode.NotFound,"HTTP publication flag alone cannot register writer");
+                using var hiddenInspect=await internalDisabled.Send(inspect,discovery,tokens[2]);
+                Check(hiddenInspect.StatusCode==HttpStatusCode.NotFound,"notice inspection needs both flags");
             }
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED",null);
@@ -237,6 +239,24 @@ internal static class PrivacyNoticeFixture
                 Check(response.StatusCode==status&&string.IsNullOrWhiteSpace(await response.Content.ReadAsStringAsync(ct))&&
                     response.Headers.CacheControl is {NoStore:true,Private:true},label);
             }
+            async Task InspectCurrent(long recipientRevision,bool browser=true)
+            {
+                using var response=await writeWire.Send(inspect,discovery,tokens[2],browser:browser);
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                    "notice resolver exact authorized inspection");
+                using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                var row=json.RootElement;
+                Check(row.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(
+                    new[]{"requestId","right","category","submittedAtUtc","expectedRevision","planRevision","recipientRevision",
+                        "authorityRevision","attestationRevision","outcome","disposition"})&&
+                    row.GetProperty("requestId").GetGuid()==requestId&&row.GetProperty("right").GetString()=="access"&&
+                    row.GetProperty("category").GetString()=="identity"&&row.GetProperty("expectedRevision").GetString()=="0"&&
+                    row.GetProperty("planRevision").GetString()=="1"&&
+                    row.GetProperty("recipientRevision").GetString()==recipientRevision.ToString(CultureInfo.InvariantCulture)&&
+                    row.GetProperty("authorityRevision").GetString()=="1"&&row.GetProperty("attestationRevision").GetString()=="2"&&
+                    row.GetProperty("outcome").GetString()=="needs-evidence"&&row.GetProperty("disposition").GetString()=="pending",
+                    "notice inspection exact minimal current metadata");
+            }
             async Task<C06PrivacyPreparation> WritePrepare(Dictionary<string,string> input)
             {
                 using var response=await writeWire.Send(prepare,input,tokens[2],browser:true);
@@ -256,6 +276,7 @@ internal static class PrivacyNoticeFixture
                 Check(hidden.StatusCode==HttpStatusCode.NotFound,"publication flag cannot register subject discovery");
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",null);
             await WriteDeny(prepare,fields,HttpStatusCode.NotFound,"notice publication disabled after registration");
+            await WriteDeny(inspect,discovery,HttpStatusCode.NotFound,"notice inspection disabled after registration");
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED","true");
             await WriteDeny(prepare,fields,HttpStatusCode.Unauthorized,"notice HTTP requires authenticated resolver",anonymous:true);
             await WriteDeny(prepare,fields,HttpStatusCode.Unauthorized,"notice HTTP denies assessor",who:0);
@@ -271,6 +292,20 @@ internal static class PrivacyNoticeFixture
             // Syntactically valid Int64 revisions reach authorization/CAS;
             // malformed revisions never reach the transactional writer.
             var validationCounter=await Counter();
+            var inspectionProofs=Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation"));
+            await WriteDeny(inspect,discovery,HttpStatusCode.Unauthorized,"notice inspection denies anonymous",anonymous:true);
+            await WriteDeny(inspect,discovery,HttpStatusCode.Unauthorized,"notice inspection denies assessor",who:0);
+            await WriteDeny(inspect,discovery,HttpStatusCode.Unauthorized,"notice inspection denies attester",who:1);
+            await WriteDeny(inspect,discovery,HttpStatusCode.Unauthorized,"notice inspection denies subject",who:3);
+            await WriteDeny(inspect,discovery,HttpStatusCode.Unauthorized,"notice inspection denies foreign host",host:"delegation-b.example.test");
+            await WriteDeny(inspect,Change(discovery,"requestId",Guid.NewGuid().ToString("D")),HttpStatusCode.Unauthorized,"notice inspection denies unknown request");
+            await WriteDeny(inspect,Change(discovery,"planRevision","1"),HttpStatusCode.BadRequest,"notice inspection denies revision override");
+            await WriteDeny(inspect,discovery,HttpStatusCode.BadRequest,"notice inspection requires CSRF",csrf:false);
+            await InspectCurrent(1,false);
+            await InspectCurrent(1);
+            Check(await Notices()==0&&await Consumed()==0&&await SuccessAudit()==0&&Equals(validationCounter,await Counter())&&
+                inspectionProofs==Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation")),
+                "notice inspection creates no proof consumes no MFA and publishes nothing");
             var validationProofs=Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation"));
             await WriteDeny(prepare,Change(fields,"expectedRevision","10000000000"),HttpStatusCode.Unauthorized,
                 "publication HTTP accepts canonical eleven-digit stale revision");
@@ -298,6 +333,14 @@ internal static class PrivacyNoticeFixture
                 new C06PrivacyPreparation(new string('A',64),shapeNow.AddMinutes(3))})
                 Check(!C06PrivacyNoticeWriteHttpContract.TryApply(prepare,fields,envelope with {Value=value},out _),
                     "publication projection rejects malformed untyped or out-of-session proof");
+            var shapedInspection=new C06PrivacyNoticeInspection(requestId,"access","identity",shapeNow,0,1,1,1,2,C06PrivacyReviewOutcome.NeedsEvidence);
+            Check(C06PrivacyNoticeWriteHttpContract.TryApply(inspect,discovery,envelope with {Value=shapedInspection},out var projectedInspection)&&
+                projectedInspection.Allowed,"notice inspection projection accepts exact typed scope");
+            foreach(var bad in new object[]{shapedInspection with {RequestId=Guid.NewGuid()},shapedInspection with {ExpectedRevision=long.MaxValue},
+                shapedInspection with {RecipientRevision=0},shapedInspection with {Outcome=C06PrivacyReviewOutcome.FurtherReview},
+                new {requestId,subject="not-public"}})
+                Check(!C06PrivacyNoticeWriteHttpContract.TryApply(inspect,discovery,envelope with {Value=bad},out _),
+                    "notice inspection projection rejects wrong scope revision outcome or type");
             var shapedIntent=Confirm(fields,shapeProof,"123456");
             var shapedNotice=new C06PrivacyNoticeReceipt(requestId,Guid.NewGuid(),1,C06PrivacyResolutionStatus.EvidenceRequested,shapeNow);
             Check(C06PrivacyNoticeWriteHttpContract.TryApply(confirm,shapedIntent,envelope with {Value=shapedNotice},out var projectedNotice)&&projectedNotice.Allowed,
@@ -331,6 +374,7 @@ internal static class PrivacyNoticeFixture
                 "recipient source actually superseded after MFA preparation");
             await Deny(confirm,Confirm(fields,proof,Code(2)),"superseded recipient invalidates pending notice proof");
             var newFields=Change(fields,"recipientRevision","2");
+            await InspectCurrent(2);
             await Deny(confirm,Confirm(newFields,proof,Code(2)),"old notice proof cannot bind to new recipient revision");
             Check(await Notices()==0&&await Consumed()==0&&Equals(before,await Counter())&&await SuccessAudit()==0,
                 "source replacement denials preserve factor proof notice and audit");
@@ -362,6 +406,7 @@ internal static class PrivacyNoticeFixture
             Check(receipt.Revision==1&&receipt.Status==C06PrivacyResolutionStatus.EvidenceRequested,
                 "actual notice MFA commits protected structured publication");
             await WriteDeny(confirm,Confirm(fields,proof,Code(2)),HttpStatusCode.Unauthorized,"notice HTTP committed proof cannot replay");
+            await WriteDeny(inspect,discovery,HttpStatusCode.Unauthorized,"notice inspection denies already published attestation");
             Check(receipt.RequestId==requestId&&receipt.PublicationId!=Guid.Empty&&
                 await Notices()==1&&await Consumed()==1&&await SuccessAudit()==1&&!Equals(before,await Counter()),
                 "exact one notice, proof, factor counter and audit committed");
@@ -400,6 +445,7 @@ internal static class PrivacyNoticeFixture
                     (status==HttpStatusCode.NotFound||(response.Headers.CacheControl?.NoStore==true&&response.Headers.CacheControl?.Private==true)),
                     label);
             }
+            await WireDeny(inspect,discovery,HttpStatusCode.NotFound,"subject notice flag cannot register resolver inspection");
             await WireDeny(prepare,fields,HttpStatusCode.NotFound,"notice preparation remains unregistered");
             await WireDeny(confirm,fields,HttpStatusCode.NotFound,"notice confirmation remains unregistered");
             await WireDeny(read,discovery,HttpStatusCode.Unauthorized,"notice HTTP requires authenticated subject",anonymous:true);

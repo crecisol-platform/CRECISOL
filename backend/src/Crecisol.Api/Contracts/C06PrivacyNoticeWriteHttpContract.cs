@@ -1,5 +1,6 @@
 using System.Globalization;
 using Crecisol.Application.Identity;
+using Crecisol.Domain.Authorization;
 
 namespace Crecisol.Api.Contracts;
 
@@ -12,6 +13,7 @@ public static class C06PrivacyNoticeWriteHttpContract
 {
     private static readonly IReadOnlyDictionary<string,string[]> Fields=new Dictionary<string,string[]>(StringComparer.Ordinal)
     {
+        ["privacy/notice/inspect"]=["requestId"],
         ["privacy/notice/prepare"]=["requestId","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision"],
         ["privacy/notice/confirm"]=["requestId","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision","challenge","code"]
     };
@@ -40,8 +42,9 @@ public static class C06PrivacyNoticeWriteHttpContract
         expected=0;
         if(!Fields.TryGetValue(operation,out var names)||intent.Count!=names.Length||
            names.Any(name=>!intent.ContainsKey(name))||
-           !Guid.TryParseExact(intent["requestId"],"D",out request)||request==Guid.Empty||
-           !Revision(intent["expectedRevision"],0,long.MaxValue-1,out expected)||
+           !Guid.TryParseExact(intent["requestId"],"D",out request)||request==Guid.Empty)return false;
+        if(operation=="privacy/notice/inspect")return true;
+        if(!Revision(intent["expectedRevision"],0,long.MaxValue-1,out expected)||
            !Revision(intent["planRevision"],1,long.MaxValue,out _)||
            !Revision(intent["recipientRevision"],1,long.MaxValue,out _)||
            !Revision(intent["authorityRevision"],1,long.MaxValue,out _)||
@@ -61,6 +64,30 @@ public static class C06PrivacyNoticeWriteHttpContract
         var now=DateTimeOffset.UtcNow;
         if(result.SessionIdleMinutes is not (>=5 and <=120)||result.SessionExpiresAtUtc is not {} until||
            until.Offset!=TimeSpan.Zero||until<=now)return false;
+        if(operation=="privacy/notice/inspect")
+        {
+            if(result.Value is not C06PrivacyNoticeInspection row||row.RequestId!=request||
+               !C06PrivacyRequestPolicy.IsRequest(row.Right,row.Category)||
+               row.SubmittedAtUtc.Offset!=TimeSpan.Zero||row.SubmittedAtUtc<=DateTimeOffset.UnixEpoch||
+               row.SubmittedAtUtc>now.AddSeconds(1)||row.ExpectedRevision<0||row.ExpectedRevision==long.MaxValue||
+               row.PlanRevision<=0||row.RecipientRevision<=0||row.AuthorityRevision<=0||row.AttestationRevision<=1)return false;
+            var outcome=row.Outcome switch
+            {
+                C06PrivacyReviewOutcome.NeedsEvidence=>"needs-evidence",
+                C06PrivacyReviewOutcome.Deferred=>"deferred",
+                C06PrivacyReviewOutcome.NotApplicable=>"not-applicable",
+                _=>null
+            };
+            if(outcome is null)return false;
+            safe=new(true,new {requestId=row.RequestId,right=row.Right,category=row.Category,submittedAtUtc=row.SubmittedAtUtc,
+                expectedRevision=row.ExpectedRevision.ToString(CultureInfo.InvariantCulture),
+                planRevision=row.PlanRevision.ToString(CultureInfo.InvariantCulture),
+                recipientRevision=row.RecipientRevision.ToString(CultureInfo.InvariantCulture),
+                authorityRevision=row.AuthorityRevision.ToString(CultureInfo.InvariantCulture),
+                attestationRevision=row.AttestationRevision.ToString(CultureInfo.InvariantCulture),outcome,disposition="pending"})
+                {SessionIdleMinutes=result.SessionIdleMinutes,SessionExpiresAtUtc=until};
+            return true;
+        }
         if(operation=="privacy/notice/prepare")
         {
             if(result.Value is not C06PrivacyPreparation p||p.Challenge is not {Length:64}||

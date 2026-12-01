@@ -7,7 +7,7 @@ using Crecisol.Domain.Authorization;
 namespace Crecisol.Infrastructure.Identity;
 
 // Internal, opt-in isolated notice operation. The source store contains
-// synthetic approvals in this laboratory. No HTTP mapping, actual legal
+// synthetic approvals in this laboratory. Opt-in HTTP only; no actual legal
 // approval, arbitrary message, category effect or external delivery.
 public sealed partial class MySqlOperationalIdentityFlow
 {
@@ -199,6 +199,59 @@ public sealed partial class MySqlOperationalIdentityFlow
         return evidence;
     }
 
+    // Read-only exact-request inspection. These selectors are obtained from
+    // the current database, then the same locked evidence loader used for
+    // prepare/confirm must approve them. Neither the row nor its revisions
+    // is an authority, challenge, subject disclosure or category action.
+    private async Task<OperationalIdentityResult> C06InspectNotice(Unit u,byte[] tenant,byte[] actor,
+        Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
+        Dictionary<string,object> factor,int idle,OperationalIdentityRequest r,CancellationToken ct)
+    {
+        if(r.Fields.Count!=1||!r.Fields.TryGetValue("requestId",out var selected)||
+           !Guid.TryParseExact(selected,"D",out var request)||request==Guid.Empty)return new(false);
+        var row=await u.One("""
+            SELECT au.revision AS authority_revision,
+              COALESCE((SELECT n.revision FROM c06_privacy_notice_event n
+                WHERE n.tenant_id=q.tenant_id AND n.request_id=q.request_id ORDER BY n.revision DESC LIMIT 1),0) AS expected_revision,
+              COALESCE((SELECT p.revision FROM c06_privacy_resolution_plan p
+                WHERE p.tenant_id=q.tenant_id AND p.request_id=q.request_id ORDER BY p.revision DESC LIMIT 1),0) AS plan_revision,
+              COALESCE((SELECT rp.revision FROM c06_privacy_resolution_recipient rp
+                WHERE rp.tenant_id=q.tenant_id AND rp.request_id=q.request_id ORDER BY rp.revision DESC LIMIT 1),0) AS recipient_revision,
+              COALESCE((SELECT e.revision FROM c06_privacy_review_event e
+                WHERE e.tenant_id=q.tenant_id AND e.request_id=q.request_id ORDER BY e.revision DESC LIMIT 1),0) AS attestation_revision
+            FROM c06_privacy_request q
+            JOIN c06_privacy_resolution_authority au ON au.tenant_id=q.tenant_id AND au.request_id=q.request_id
+            WHERE q.tenant_id=@t AND q.request_id=@q AND q.account_id<>@a AND q.identity_state='mfa-verified'
+              AND au.resolver_account_id=@a AND au.resolver_membership_id=@m
+              AND au.account_revision=@ar AND au.membership_revision=@mr
+              AND au.effect_code=1 AND au.revoked_at_utc IS NULL
+              AND au.valid_from_utc<=UTC_TIMESTAMP(6) AND au.valid_until_utc>UTC_TIMESTAMP(6)
+              AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_authority newer
+                WHERE newer.tenant_id=au.tenant_id AND newer.request_id=au.request_id
+                  AND newer.resolver_account_id=au.resolver_account_id AND newer.revision>au.revision)
+            LIMIT 1 FOR SHARE
+            """,("t",tenant),("q",request.ToByteArray(true)),("a",actor),("m",Bytes(member,"membership_id")),
+            ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")));
+        if(row is null)return new(false);
+        var selection=new NoticeSelection(request,Number(row,"expected_revision"),Number(row,"plan_revision"),
+            Number(row,"recipient_revision"),Number(row,"authority_revision"),Number(row,"attestation_revision"),null,null);
+        if(selection.ExpectedRevision<0||selection.ExpectedRevision==long.MaxValue||selection.PlanRevision<=0||
+           selection.RecipientRevision<=0||selection.AuthorityRevision<=0||selection.AttestationRevision<=1)return new(false);
+        // Same active SHA1 step-up factor eligibility as publication, but
+        // never call AcceptTotp, reserve a proof or access its protected seed.
+        var stepFactor=await u.One("""
+            SELECT factor_id FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_kind=1
+              AND factor_state=1 AND revoked_at_utc IS NULL FOR SHARE
+            """,("a",actor));
+        if(stepFactor is null)return new(false);
+        var evidence=await LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct);
+        if(evidence is null)return new(false);
+        var i=evidence.Intent;
+        return new(true,new C06PrivacyNoticeInspection(i.Scope.RequestId,i.Scope.Right,i.Scope.Category,
+            evidence.Request.SubmittedAtUtc,i.ExpectedResolutionRevision,i.Plan.Revision,i.Recipient.Revision,
+            i.Authority.Revision,i.Attestation.Revision,evidence.LatestAttestation.Outcome));
+    }
+
     private byte[] NoticeIntentDigest(C06LockedPrivacyResolutionEvidence e)
     {
         var i=e.Intent;var identity=e.Identity;
@@ -289,6 +342,7 @@ public sealed partial class MySqlOperationalIdentityFlow
            !r.Host.EndsWith(".example.test",StringComparison.Ordinal)||!u.VerifiedActor||u.VerifiedHost is null)
             return new(false);
         if(r.Operation=="privacy/notice/read")return await C06ReadOwnNotice(u,tenant,actor,r);
+        if(r.Operation=="privacy/notice/inspect")return await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,r,ct);
         if(r.Operation is not ("privacy/notice/prepare" or "privacy/notice/confirm"))return new(false);
         var selection=ParseNotice(r);if(selection is null)return new(false);
         var stepFactor=await u.One("""

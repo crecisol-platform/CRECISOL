@@ -419,6 +419,9 @@ HISTORICAL_EDITS["frontend/src/app/pages/identity-workspace.component.html"].ext
 HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].extend([["        // Notice discovery is a separate read-only laboratory surface.","        // Structured publication has its own independent HTTP gate. The\n        // subject's read surface and the review overlay confer no resolver authority.\n        if (C06PrivacyNoticeWriteHttpContract.Operations.Any(Operations.ContainsKey) ||\n            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||\n            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||\n            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||\n            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||\n            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||\n            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains))\n            throw new InvalidOperationException(\"Privacy notice publication route inventory collision.\");\n        if (C06PrivacyNoticeWriteHttpContract.Enabled)\n            foreach (var operation in C06PrivacyNoticeWriteHttpContract.Operations)\n            {\n                var selected = operation;\n                endpoints.MapPost(\"/api/v1/identity/\" + selected,\n                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));\n            }\n        // Notice discovery is a separate read-only laboratory surface."],["        var ownerAdmin = C06OwnerAdminHttpContract.TryFields(operation, out var ownerFields);\n        var expectedFields = ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];","        var ownerAdmin = C06OwnerAdminHttpContract.TryFields(operation, out var ownerFields);\n        var noticeWrite = C06PrivacyNoticeWriteHttpContract.TryFields(operation, out var noticeWriteFields);\n        var expectedFields = noticeWrite ? noticeWriteFields! : ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];"],["        if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();","        if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();\n        if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.Enabled) return Results.NotFound();"],["                    if (ownerAdmin && name == \"code\" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))\n                        return Results.BadRequest();","                    if (ownerAdmin && name == \"code\" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))\n                        return Results.BadRequest();\n                    if (noticeWrite && name == \"code\" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))\n                        return Results.BadRequest();"],["            if (notice)\n            {\n                if (!C06PrivacyNoticeHttpContract.TryApply","            if (noticeWrite)\n            {\n                if (!C06PrivacyNoticeWriteHttpContract.TryApply(operation, fields, result, out var publicationSafe))\n                    return Results.Unauthorized();\n                if (browser) return browserTransport.Receipt(context, operation, publicationSafe, browserSession);\n                return publicationSafe.Allowed ? Results.Ok(publicationSafe.Value) : Results.Unauthorized();\n            }\n            if (notice)\n            {\n                if (!C06PrivacyNoticeHttpContract.TryApply"]])
 # Validate publication input before calling the flow; leave the legacy parser intact.
 HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].append(["                    if (name is \"minutes\" or \"expectedRevision\" &&\n                        (value.Length > (review && name == \"expectedRevision\" ? 19 : 10) || !value.All(char.IsAsciiDigit))) return Results.BadRequest();\n                }\n            }\n            finally { CryptographicOperations.ZeroMemory(bytes); }","                    // Publication revisions use the independent canonical Int64\n                    // parser below; preserve the historic limits for other routes.\n                    if (noticeWrite && name == \"expectedRevision\") continue;\n                    if (name is \"minutes\" or \"expectedRevision\" &&\n                        (value.Length > (review && name == \"expectedRevision\" ? 19 : 10) || !value.All(char.IsAsciiDigit))) return Results.BadRequest();\n                }\n                if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();\n            }\n            finally { CryptographicOperations.ZeroMemory(bytes); }"])
+# Independent exact-request notice inspection; preserve historical routing and transaction guards.
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].append(["        // Internal laboratory notice transition: deliberately no public HTTP mapping.\n        if (r.Operation is \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\")","        // Isolated notice inspection/publication and separate subject read.\n        if (r.Operation is \"privacy/notice/inspect\" or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\")"])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["            or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\"","            or \"privacy/notice/inspect\" or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\""])
 HISTORICAL_MODS=frozenset(HISTORICAL_EDITS) | {"qa/c06_02_role_model_audit.py"}
 
 def historical_product_end():
@@ -953,25 +956,26 @@ def main():
          ceiling_catalog_row["cursor"]=="opaque_session_bound_5_minutes",
          "owner ceiling discovery must remain bounded and read-only")
     publication=load_catalog("docs/c06/C06_11_CATALOGO_PUBLICACION_AVISOS_V1.json")
-    publication_routes={"/api/v1/identity/privacy/notice/prepare","/api/v1/identity/privacy/notice/confirm"}
+    publication_routes={"/api/v1/identity/privacy/notice/inspect","/api/v1/identity/privacy/notice/prepare","/api/v1/identity/privacy/notice/confirm"}
     need(publication["schema_version"]==1 and publication["authority"]=="LAB_ONLY_NOT_GRANTABLE" and
          publication["scope"]=="structured_notice_publication_only" and publication["activated_normative"]==[] and
          publication["default_enabled"] is False and publication["writer_flag"]=="CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED" and
          publication["http_flag"]=="CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED" and
-         len(publication["actions"])==2 and {r["http_route"] for r in publication["actions"]}==publication_routes,
+         len(publication["actions"])==3 and {r["http_route"] for r in publication["actions"]}==publication_routes,
          "notice publication authority or inventory drift")
     for row in publication["actions"]:
         confirming=row["operation_code"]=="privacy/notice/confirm"
-        need(row["operation_code"] in ("privacy/notice/prepare","privacy/notice/confirm") and
+        inspecting=row["operation_code"]=="privacy/notice/inspect"
+        need(row["operation_code"] in ("privacy/notice/inspect","privacy/notice/prepare","privacy/notice/confirm") and
              row["http_route"]=="/api/v1/identity/"+row["operation_code"] and row["method"]=="POST" and
              row["requires_independent_resolver"] is True and row["requires_fresh_mfa"]==confirming and
              row["normative_grantable"] is False and row["cache_control"]=="no-store, private" and row["denied_payload"]=="empty" and
-             row["required_fields"]==["requestId","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision"]+(["challenge","code"] if confirming else []) and
-             row["response_fields"]==(["requestId","publicationId","revision","status","recordedAtUtc","disposition"] if confirming else ["challenge","expiresAtUtc"]),
+             row["required_fields"]==(["requestId"] if inspecting else ["requestId","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision"]+(["challenge","code"] if confirming else [])) and
+             row["response_fields"]==(["requestId","right","category","submittedAtUtc","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision","outcome","disposition"] if inspecting else ["requestId","publicationId","revision","status","recordedAtUtc","disposition"] if confirming else ["challenge","expiresAtUtc"]),
              "notice publication metadata drift")
     expected_routes.append(publication_routes)
-    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,3,2] and
-         len(set().union(*expected_routes))==100,"reviewed identity route inventory collision")
+    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,3,3] and
+         len(set().union(*expected_routes))==101,"reviewed identity route inventory collision")
     wire_fixture=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs").read_text(encoding="utf-8")
     for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice","OwnerRole","OwnerCeiling","NoticeWrite"),expected_routes):
         matches=re.findall(r"private static readonly string\[\] "+label+r"Routes\s*=\s*\[([\s\S]*?)\];",wire_fixture)
@@ -1159,7 +1163,7 @@ def main():
     publication_contract=(ROOT/"backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeWriteHttpContract.cs").read_text(encoding="utf-8")
     pairs=re.findall(r'\["([^"]+)"\]\s*=\s*\[([^\]]*)\]',publication_contract)
     need({op:re.findall(r'"([^"]+)"',fields) for op,fields in pairs}=={
-         row["operation_code"]:row["required_fields"] for row in publication["actions"]} and len(pairs)==2,
+         row["operation_code"]:row["required_fields"] for row in publication["actions"]} and len(pairs)==3,
          "publication contract fields drift")
     for invariant in ('GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED")=="true"&&',
                       'GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED")=="true"',
@@ -1205,6 +1209,32 @@ def main():
                       "actual notice HTTP MFA commits protected structured publication",
                       "notice HTTP confirm exact committed receipt without category fulfilment","notice HTTP committed proof cannot replay"):
         need(invariant in notice_test,"missing real publication oracle "+invariant)
+    inspection=notice_flow.split("private async Task<OperationalIdentityResult> C06InspectNotice",1)[1].split("private byte[] NoticeIntentDigest",1)[0]
+    for invariant in ('r.Fields.Count!=1','q.tenant_id=@t AND q.request_id=@q AND q.account_id<>@a',
+                      'au.resolver_account_id=@a AND au.resolver_membership_id=@m',
+                      'au.account_revision=@ar AND au.membership_revision=@mr',
+                      'au.effect_code=1 AND au.revoked_at_utc IS NULL',
+                      'newer.revision>au.revision','ORDER BY rp.revision DESC LIMIT 1',
+                      'LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct)',
+                      'new C06PrivacyNoticeInspection'):
+        need(invariant in inspection,"notice inspection current scope guard missing "+invariant)
+    need("await u.Run(" not in inspection and "await AcceptTotp(" not in inspection and "NoticeIntentDigest(" not in inspection and
+         "protected_secret" not in inspection and "new C06PrivacyNoticeReceipt" not in inspection,
+         "notice inspection must not issue proof, consume factor or publish")
+    for invariant in ("notice inspection needs both flags","notice inspection disabled after registration",
+                      "notice inspection denies anonymous","notice inspection denies assessor","notice inspection denies attester",
+                      "notice inspection denies subject","notice inspection denies foreign host","notice inspection denies unknown request",
+                      "notice inspection denies revision override","notice inspection requires CSRF",
+                      "notice resolver exact authorized inspection","notice inspection exact minimal current metadata",
+                      "notice inspection creates no proof consumes no MFA and publishes nothing",
+                      "notice inspection projection rejects wrong scope revision outcome or type","await InspectCurrent(2)",
+                      "notice inspection denies already published attestation","subject notice flag cannot register resolver inspection"):
+        need(invariant in notice_test,"missing exact notice inspection oracle "+invariant)
+    need('result.Value is not C06PrivacyNoticeInspection row||row.RequestId!=request' in publication_contract and
+         'C06PrivacyRequestPolicy.IsRequest(row.Right,row.Category)' in publication_contract and
+         'row.AttestationRevision<=1' in publication_contract and
+         'if(outcome is null)return false;' in publication_contract,
+         "notice inspection closed projection drift")
     notice_read=notice_flow.split("private async Task<OperationalIdentityResult> C06ReadOwnNotice",1)[1].split(
         "private async Task<OperationalIdentityResult> C06NoticeTransition",1)[0]
     for invariant in ('r.Fields.Count is not (1 or 2)','bool latest=r.Fields.Count==1',

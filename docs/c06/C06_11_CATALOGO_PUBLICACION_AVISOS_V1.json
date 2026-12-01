@@ -8,6 +8,32 @@
   "default_enabled": false,
   "actions": [
     {
+      "operation_code": "privacy/notice/inspect",
+      "http_route": "/api/v1/identity/privacy/notice/inspect",
+      "method": "POST",
+      "requires_independent_resolver": true,
+      "requires_fresh_mfa": false,
+      "required_fields": [
+        "requestId"
+      ],
+      "response_fields": [
+        "requestId",
+        "right",
+        "category",
+        "submittedAtUtc",
+        "expectedRevision",
+        "planRevision",
+        "recipientRevision",
+        "authorityRevision",
+        "attestationRevision",
+        "outcome",
+        "disposition"
+      ],
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty"
+    },
+    {
       "operation_code": "privacy/notice/prepare",
       "http_route": "/api/v1/identity/privacy/notice/prepare",
       "method": "POST",
