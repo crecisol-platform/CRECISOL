@@ -63,11 +63,11 @@ public sealed partial class MySqlOperationalIdentityFlow
         // Two exact unique-key lookups, including absent-key range locks.
         var byId=await u.One("""
             SELECT tenant_id,role_id,role_code,revision,created_at_utc,retired_at_utc
-            FROM c06_delegation_role WHERE tenant_id=@t AND role_id=@role FOR UPDATE
+            FROM c06_delegation_role WHERE tenant_id=@t AND role_id=@role FOR SHARE
             """,("t",tenant),("role",i.RoleId.ToByteArray(true)));
         var byCode=await u.One("""
             SELECT tenant_id,role_id,role_code,revision,created_at_utc,retired_at_utc
-            FROM c06_delegation_role WHERE tenant_id=@t AND role_code=@code FOR UPDATE
+            FROM c06_delegation_role WHERE tenant_id=@t AND role_code=@code FOR SHARE
             """,("t",tenant),("code",i.RoleCode));
         return (OwnerRoleRow(byId),OwnerRoleRow(byCode));
     }
