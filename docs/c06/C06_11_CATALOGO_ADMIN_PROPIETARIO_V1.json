@@ -52,6 +52,25 @@
     },
     {
       "family": "ceilings",
+      "http_route": "/api/v1/identity/owner/ceilings/catalog",
+      "method": "POST",
+      "normative_grantable": false,
+      "requires_verified_owner": true,
+      "requires_mfa": false,
+      "default_enabled": false,
+      "writer_flag": "CRECISOL_C06_OWNER_CEILING_LAB_ENABLED",
+      "http_flag": "CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",
+      "response": [
+        "items",
+        "nextCursor"
+      ],
+      "read_only": true,
+      "maximum_items": 8,
+      "continuation": "ninth_fully_authorized_scope_only",
+      "cursor": "opaque_session_bound_5_minutes"
+    },
+    {
+      "family": "ceilings",
       "http_route": "/api/v1/identity/owner/ceilings/prepare",
       "method": "POST",
       "normative_grantable": false,
