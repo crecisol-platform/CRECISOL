@@ -3,6 +3,7 @@ import { decodeDelegationPage, decodeInspection, decodeDelegationChallenge, deco
   exactSelection, type DelegationSelection, type DelegationIntent, type DelegationPage,
   type DelegationInspection, type DelegationChallenge } from './delegation-client.model';
 import { decodePrivacyPage, decodePrivacyReceipt, type PrivacyIntent, type PrivacyPage, type PrivacyReceipt } from './privacy-request-client.model';
+import { decodePrivacyNotice, type PrivacyNoticeReceipt } from './privacy-notice-client.model';
 import { decodeReviewPage, decodeReviewCandidate, decodeReviewReceipt, type ReviewIntent, type ReviewCandidate,
   type ReviewPage, type ReviewReceipt } from './privacy-review-client.model';
 import { createTotpQr } from './totp-setup-qr';
@@ -508,6 +509,15 @@ export class IdentityApiService {
   }
   async privacyConfirm(intent:PrivacyIntent,challenge:string,code:string):Promise<PrivacyReceipt>{
     return decodePrivacyReceipt(await this.privacyPost('confirm',{...intent,challenge,code}));
+  }
+
+  async privacyNotice(requestId:string):Promise<PrivacyNoticeReceipt>{
+    const revision=this.sessionRevision,context=this.delegationContext();
+    if(this.state()!=='authenticated')throw new Error('identity_unavailable');
+    const response=await this.post<unknown>('privacy/notice/read',{requestId});
+    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+      throw new Error('identity_unavailable');
+    return decodePrivacyNotice(response,requestId);
   }
 
   private async privacyReviewPost(operation:'catalog'|'inspect'|'prepare'|'confirm',body:object):Promise<unknown>{
