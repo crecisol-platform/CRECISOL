@@ -26,3 +26,17 @@ public sealed record C06OwnerRoleCatalog(IReadOnlyList<C06OwnerRoleChoice> Items
 {
     public override string ToString()=>"C06OwnerRoleCatalog[redacted;not_authorization]";
 }
+
+// Exact authorized ceiling intent; never a standing permission. Opaque
+// technical references are returned solely to an authorized owner.
+public sealed record C06OwnerCeilingChoice(Guid AuthorityId,Guid ApprovalReference,string AuthorityRevision,
+    string EntitlementRevision,string Command,string ExpectedRevision,Guid BranchId,Guid ResourceId,Guid MembershipId,
+    string MembershipRevision,string AccountRevision,string MayAssign,string MayRevoke,string ExpiresAtUtc,
+    string RootApprovalReference,string SourceGrantId,string SourceRevision,string PriorIssueEventId)
+{
+    public override string ToString()=>"C06OwnerCeilingChoice[redacted;not_authorization]";
+}
+public sealed record C06OwnerCeilingCatalog(IReadOnlyList<C06OwnerCeilingChoice> Items,string? NextCursor)
+{
+    public override string ToString()=>"C06OwnerCeilingCatalog[redacted;not_authorization]";
+}
