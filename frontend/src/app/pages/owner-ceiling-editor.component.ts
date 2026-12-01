@@ -18,6 +18,7 @@ import { InstitutionalStateComponent } from '../ui/institutional-system';
     .owner-ceiling-faculties label:has(input:disabled) { color:var(--cs-color-muted); }
     [tabindex='-1']:focus-visible { outline:3px solid var(--cs-color-focus); outline-offset:3px; }
     .owner-ceiling-selection-error { margin:0; padding:.7rem .85rem; border:1px solid var(--cs-color-warning-border); border-radius:var(--cs-radius-sm); color:var(--cs-color-text-strong); background:var(--cs-color-warning-bg); font-size:var(--cs-text-sm); line-height:var(--cs-line-body); }
+    .owner-ceiling-actions { display:grid; gap:inherit; min-width:0; }
     .owner-ceiling-mfa-summary { display:grid; gap:.25rem; }
     .owner-ceiling-mfa-summary p { margin:0; }
     .owner-ceiling-mfa-summary .owner-ceiling-terms { font-size:var(--cs-text-sm); line-height:1.35; color:var(--cs-color-text); }
@@ -34,6 +35,7 @@ export class OwnerCeilingEditorComponent implements OnDestroy {
   private readonly review=viewChild<InstitutionalModalComponent>('review');
   private readonly heading=viewChild<ElementRef<HTMLElement>>('catalogHeading');
   private readonly selectionFeedback=viewChild<ElementRef<HTMLElement>>('selectionFeedback');
+  private readonly selectionActions=viewChild<ElementRef<HTMLElement>>('selectionActions');
   readonly available=signal(false);
   readonly opened=signal(false);
   readonly status=signal<'idle'|'loading'|'ready'|'error'>('idle');
@@ -136,8 +138,22 @@ export class OwnerCeilingEditorComponent implements OnDestroy {
     const g=this.generation;
     this.selectionError.set('Selecciona al menos una facultad permitida y una vigencia disponible. Si el límite caducó, actualiza el catálogo.');
     afterNextRender(()=>{
-      if(this.current(g)&&this.selected()&&this.step()===1&&this.selectionError())
+      if(this.current(g)&&this.selected()&&this.step()===1&&this.selectionError()){
         this.selectionFeedback()?.nativeElement.focus();
+        // Keep the focused alert and the next action together when the
+        // modal viewport can contain both. Never scroll the underlying page.
+        const actions=this.selectionActions()?.nativeElement;
+        const content=actions?.closest<HTMLElement>('.cs-modal__content');
+        if(actions&&content){
+          const bounds=actions.getBoundingClientRect();
+          const top=content.getBoundingClientRect().top+content.clientTop;
+          const bottom=top+content.clientHeight;
+          if(bounds.height<=content.clientHeight){
+            const delta=bounds.bottom>bottom?bounds.bottom-bottom:bounds.top<top?bounds.top-top:0;
+            if(delta)content.scrollTop+=delta;
+          }
+        }
+      }
     },{injector:this.injector});
   }
   async prepare(event:Event):Promise<void>{

@@ -84,15 +84,17 @@
                 <select class="cs-ui-control" id="owner-ceiling-duration" name="duration" [disabled]="busy()" (change)="clearSelectionError()">
                   <option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option>
                 </select>
-                <p class="delegation-help">Máximo autorizado: {{ date(choice.expiresAtUtc) }}. La vigencia se recorta a este límite.</p>
+                <p class="delegation-help">La vigencia se ajusta al máximo autorizado: {{ date(choice.expiresAtUtc) }}</p>
                 <p class="delegation-help">Conceder estas facultades no otorga acceso directo a información privada ni permite crear otros límites.</p>
               } @else {
                 <p class="delegation-warning" role="note">El retiro es definitivo. Los permisos que dependan exclusivamente de este límite dejarán de ser efectivos. No se elimina el historial.</p>
               }
-              @if (selectionError()) {
-                <p #selectionFeedback id="owner-ceiling-selection-error" class="owner-ceiling-selection-error" role="alert" tabindex="-1">{{ selectionError() }}</p>
-              }
-              <button class="delegation-primary" type="submit" [disabled]="busy() || status() === 'error'">Preparar confirmación</button>
+              <div #selectionActions class="owner-ceiling-actions">
+                @if (selectionError()) {
+                  <p #selectionFeedback id="owner-ceiling-selection-error" class="owner-ceiling-selection-error" role="alert" tabindex="-1">{{ selectionError() }}</p>
+                }
+                <button class="delegation-primary" type="submit" [disabled]="busy() || status() === 'error'">Preparar confirmación</button>
+              </div>
             </form>
           } @else if (challenge(); as proof) {
             @if (intent(); as prepared) {
@@ -103,7 +105,7 @@
                 </p>
               </div>
               <form class="delegation-form owner-ceiling-mfa" (submit)="confirm($event)">
-                <p class="delegation-help">Confirmación válida hasta {{ date(proof.expiresAtUtc) }}. Usa un código nuevo de tu autenticador.</p>
+                <p class="delegation-help">Usa un código nuevo de tu autenticador antes de {{ date(proof.expiresAtUtc) }}</p>
                 <label for="owner-ceiling-code">Código de seis dígitos</label>
                 <input class="cs-ui-control" id="owner-ceiling-code" name="code" type="password" inputmode="numeric"
                   autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required>

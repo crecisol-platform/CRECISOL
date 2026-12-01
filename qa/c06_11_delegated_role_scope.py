@@ -2250,8 +2250,13 @@ def main():
          "locator('.delegation-review__summary')).toHaveCount(1)" in owner_spec and
          owner_spec.count("locator('#owner-ceiling-selection-error')).toBeFocused()")==2 and
          "owner-ceiling-selection-required-390" in owner_spec and
-         "owner-ceiling-narrow-selection-required-390" in owner_spec,
-         "ceiling editor must show focused local validation and a single compact MFA summary")
+         "owner-ceiling-narrow-selection-required-390" in owner_spec and
+         '#selectionActions class="owner-ceiling-actions"' in ceiling_template and
+         "bounds.height<=content.clientHeight" in ceiling_editor and "content.scrollTop+=delta" in ceiling_editor and
+         owner_spec.count("await expectCeilingSelectionActionInsideContent(page);")==2 and
+         "La vigencia se ajusta al máximo autorizado: {{ date(choice.expiresAtUtc) }}" in ceiling_template and
+         "Usa un código nuevo de tu autenticador antes de {{ date(proof.expiresAtUtc) }}" in ceiling_template,
+         "ceiling editor must keep focused validation and next action visible, and a single compact MFA summary")
     print("PASS C06-11 DELEGATION 140 isolated paths; bounded owner administration and independent structured notice publication; no normative activation")
 
 if __name__=="__main__":

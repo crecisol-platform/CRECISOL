@@ -501,6 +501,19 @@ test('C06 owner ceiling terminal withdrawal and focus recovery',async({page},inf
   expect(writes).toHaveLength(2);expect(writes[0].command).toBe('revoke');
   await capture(page,info,'owner-ceiling-withdraw-success-390');
 });
+async function expectCeilingSelectionActionInsideContent(page:Page){
+  const modal=page.getByRole('dialog',{name:'Revisión del límite'});
+  const content=modal.getByRole('region',{name:'Contenido de la operación'});
+  const alert=modal.locator('#owner-ceiling-selection-error');
+  const submit=modal.getByRole('button',{name:'Preparar confirmación',exact:true});
+  await expect.poll(async()=>{
+    const frame=await content.boundingBox(),message=await alert.boundingBox(),button=await submit.boundingBox();
+    if(!frame||!message||!button)return false;
+    const inside=(box:typeof message)=>box.x>=frame.x-1&&box.y>=frame.y-1&&
+      box.x+box.width<=frame.x+frame.width+1&&box.y+box.height<=frame.y+frame.height+1;
+    return inside(message)&&inside(button)&&button.height>=43;
+  }).toBe(true);
+}
 test('C06 owner ceiling invalid empty flags, cancellation and denial never retry',async({page},info)=>{
   await page.setViewportSize({width:390,height:844});const {writes}=await setupCeiling(page,'confirm-denied');
   const section=page.getByRole('region',{name:'Límites de delegación'});
@@ -513,6 +526,7 @@ test('C06 owner ceiling invalid empty flags, cancellation and denial never retry
   await expect(dialog.getByText('Selecciona al menos una facultad',{exact:false})).toBeVisible();
   await expect(dialog.locator('#owner-ceiling-selection-error')).toBeFocused();
   expect(writes).toHaveLength(0);
+  await expectCeilingSelectionActionInsideContent(page);
   await capture(page,info,'owner-ceiling-selection-required-390');
   await dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'}).check();
   await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
@@ -569,6 +583,7 @@ test('C06 owner ceiling does not preselect power and disables unapproved faculty
   await expect(dialog.getByText('Selecciona al menos una facultad',{exact:false})).toBeVisible();
   await expect(dialog.locator('#owner-ceiling-selection-error')).toBeFocused();
   expect(writes).toHaveLength(0);
+  await expectCeilingSelectionActionInsideContent(page);
   await capture(page,info,'owner-ceiling-narrow-selection-required-390');
   await dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'}).check();
   await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
