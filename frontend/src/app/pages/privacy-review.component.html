@@ -28,9 +28,12 @@
         </div>
       }
       <div class="review-toolbar">
-        <div><h4 #queueHeading tabindex="-1">{{ noticeMode()?'Avisos disponibles':'Solicitudes asignadas' }}</h4><p>Resultados disponibles de esta página; no es un directorio de datos.</p></div>
+        <div>
+          <h4 #queueHeading tabindex="-1">{{ noticeMode()?'Avisos disponibles':'Solicitudes asignadas' }}</h4>
+          <p class="review-page-summary" aria-live="polite" aria-atomic="true">{{ pageSummary() }}</p>
+        </div>
         <button type="button" class="review-secondary" [disabled]="busy() || status()==='loading'"
-          (click)="load()">Actualizar bandeja</button>
+          (click)="load('start',true)">{{ pageNumber()>1?'Volver al inicio':'Actualizar bandeja' }}</button>
       </div>
       @switch (status()) {
         @case ('loading') {<cs-ui-state kind="loading" [heading]="noticeMode()?'Consultando avisos':'Consultando asignaciones'" message="Validamos tu autorización actual."/>}
@@ -46,7 +49,7 @@
                   <div class="review-row__copy">
                     <span class="review-tag">{{ commandLabel(row) }}</span>
                     <h5>{{ rightLabel(row.right) }} · {{ categoryLabel(row.category) }}</h5>
-                    <p><time [attr.datetime]="row.submittedAtUtc">{{ date(row.submittedAtUtc) }}</time> · {{ reference(row.requestId) }}</p>
+                    <p class="review-meta"><time [attr.datetime]="row.submittedAtUtc">{{ date(row.submittedAtUtc) }}</time><span>{{ reference(row.requestId) }}</span></p>
                     <p class="review-outcome"><strong>{{ outcomeLabel(row.outcome) }}</strong></p>
                   </div>
                   <button type="button" class="review-secondary" [disabled]="busy()"
@@ -57,7 +60,7 @@
             </ol>
           }
           @if (cursor(); as next) {
-            <button type="button" class="review-secondary review-next" [disabled]="busy()" (click)="load(next)">Siguiente página</button>
+            <button type="button" class="review-secondary review-next" [disabled]="busy()" (click)="load(next,true)">Siguiente página</button>
           }
         }
       }

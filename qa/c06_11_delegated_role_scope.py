@@ -867,6 +867,26 @@ def main():
          review_template.index("Preparar verificación")<review_template.index("Fecha y versiones verificadas"),
          "review initial action and expiry must be tested without hiding exact scope")
     need("tests/c06-privacy-review.spec.ts" in workflow,"review Chromium gate missing")
+    for invariant in ("readonly pageNumber=signal(1)","readonly pageSummary=computed(",
+                      "const count=this.items().length","cursor!==this.cursor()",
+                      "if(moveFocus)this.heading()?.nativeElement.focus({preventScroll:false});",
+                      "this.pageNumber.set(targetPage)"):
+        need(invariant in review_ui,"review pagination focus or scope missing "+invariant)
+    load_ui=review_ui.split("async load(cursor='start',moveFocus=false)",1)[1].split("date(value:",1)[0]
+    need(load_ui.index("if(moveFocus)")<load_ui.index("this.items.set([])") and
+         load_ui.index("if(!this.current(g))return;")<load_ui.index("this.pageNumber.set(targetPage)") and
+         'privacyReviewPrepare(' not in load_ui and 'privacyNoticePrepare(' not in load_ui,
+         "catalog navigation cannot restore stale page or create a write")
+    need('aria-live="polite" aria-atomic="true">{{ pageSummary() }}' in review_template and
+         'load(next,true)' in review_template and "load('start',true)" in review_template and
+         'Volver al inicio' in review_template and 'grid-template-columns:minmax(0,1fr) auto' in review_css,
+         "catalog pagination accessible controls and stable card layout required")
+    for invariant in ("notice pagination keyboard focus and compact cards","Página 1 · 3 avisos disponibles",
+                      "Página 2 · 1 aviso disponible","Página 2 · 1 evaluación disponible",
+                      "resolver-page1-three-cards-","resolver-page2-keyboard-",
+                      "review-page2-390","await expect(heading).toBeFocused()",
+                      "await restart.focus();await page.keyboard.press('Enter')","expect(writes).toHaveLength(0)"):
+        need(invariant in review_spec,"missing catalog keyboard oracle "+invariant)
     abac_sql=(ROOT/"database/tests/c06_04_abac_mysql.sh").read_text(encoding="utf-8")
     abac_denials=re.findall(r'^reject ".*" ".*" (\d+) "([^"]+)"$',abac_sql,re.M)
     need(len(abac_denials)==22 and {code for code,_ in abac_denials}=={"1452","3819","1062","1644"},
