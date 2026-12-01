@@ -14,7 +14,7 @@ public enum C06RoleAdminCommand { Create=1, Retire=2 }
 public enum C06CeilingAdminCommand { Issue=1, Revoke=2 }
 
 public sealed record C06OwnerAdminBinding(
-    TenantId Tenant, Guid AuthorityId, long AuthorityRevision, long EntitlementRevision)
+    TenantId Tenant, Guid AuthorityId, long AuthorityRevision, Guid ApprovalReference, long EntitlementRevision)
 {
     public override string ToString() => "C06OwnerAdminBinding[redacted]";
 }
@@ -31,7 +31,7 @@ public sealed record C06CeilingAdminIntent(
     C06DelegationScope Scope,TenantActorId Recipient,Guid RecipientMembershipId,
     long RecipientMembershipRevision,long RecipientAccountRevision,
     bool MayAssign,bool MayRevoke,DateTimeOffset? UntilUtc,
-    long ParentCeilingRevision,Guid SourceGrantId,long SourceGrantRevision)
+    long ParentCeilingRevision,Guid ParentRootApprovalReference,Guid SourceGrantId,long SourceGrantRevision)
     : C06OwnerAdminIntent(Binding,ExpectedRevision)
 {
     public override string ToString() => "C06CeilingAdminIntent[redacted]";
@@ -93,7 +93,7 @@ public sealed record C06LockedCeilingAdminEvidence(
     C06OwnerAdminContext Context,C06CeilingAdminIntent Intent,C06DelegationScope VerifiedScope,
     bool BranchActive,bool ResourceActive,C06CeilingRecipient Recipient,
     C06DelegationCeiling? Existing,C06DelegationCeiling? ParentCeiling,
-    C06CaseAbacEvidence? OwnerRead,Guid SourceGrantId)
+    C06CaseAbacEvidence? OwnerRead,Guid ParentRootApprovalReference,Guid SourceGrantId)
 {
     public override string ToString() => "C06LockedCeilingAdminEvidence[redacted]";
 }
@@ -128,7 +128,7 @@ public static class C06OwnerAdministrationPolicy
            a.Owner!=id.ActorId||a.OwnerMembershipId!=id.MembershipId||
            a.OwnerAccountRevision!=id.AccountRevision||a.OwnerMembershipRevision!=id.MembershipRevision||
            b.AuthorityId==Guid.Empty||b.AuthorityId!=a.AuthorityId||b.AuthorityRevision<=0||b.AuthorityRevision!=a.Revision||
-           a.ApprovalReference==Guid.Empty||a.RevokedAtUtc is not null||
+           a.ApprovalReference==Guid.Empty||b.ApprovalReference!=a.ApprovalReference||a.RevokedAtUtc is not null||
            !Window(a.FromUtc,a.UntilUtc,n)||(a.Actions&required)!=required||(a.Actions&~allowed)!=0||
            ent.Tenant!=id.TenantId||!ent.Enabled||b.EntitlementRevision<=0||ent.Revision!=b.EntitlementRevision||
            !Window(ent.FromUtc,ent.UntilUtc,n))
@@ -187,8 +187,8 @@ public static class C06OwnerAdministrationPolicy
             // An exact terminal transition may close an expired/inactive
             // recipient or inactive resource. No need to read private content.
             if(i.ExpectedRevision!=1||i.MayAssign||i.MayRevoke||i.UntilUtc is not null||
-               i.ParentCeilingRevision!=0||i.SourceGrantId!=Guid.Empty||i.SourceGrantRevision!=0||
-               e.ParentCeiling is not null||e.OwnerRead is not null||e.SourceGrantId!=Guid.Empty||
+               i.ParentCeilingRevision!=0||i.ParentRootApprovalReference!=Guid.Empty||i.SourceGrantId!=Guid.Empty||i.SourceGrantRevision!=0||
+               e.ParentCeiling is not null||e.OwnerRead is not null||e.ParentRootApprovalReference!=Guid.Empty||e.SourceGrantId!=Guid.Empty||
                e.Existing is not { } existing||existing.Scope!=i.Scope||existing.Actor!=i.Recipient||
                existing.ActorMembershipId!=i.RecipientMembershipId||existing.Revision!=1||
                existing.RevokedAtUtc is not null||(!existing.MayAssign&&!existing.MayRevoke)||
@@ -203,7 +203,8 @@ public static class C06OwnerAdministrationPolicy
                !recipient.AccountActive||!recipient.MailboxVerified||!Window(recipient.FromUtc,recipient.UntilUtc,n)||
                (!i.MayAssign&&!i.MayRevoke)||(i.MayAssign&&!auth.MayAssign)||(i.MayRevoke&&!auth.MayRevoke)||
                parent is null||parent.Scope!=i.Scope||parent.Actor!=c.Identity.ActorId||
-               parent.ActorMembershipId!=c.Identity.MembershipId||i.ParentCeilingRevision<=0||
+               parent.ActorMembershipId!=c.Identity.MembershipId||i.ParentCeilingRevision!=1||
+               i.ParentRootApprovalReference==Guid.Empty||i.ParentRootApprovalReference!=e.ParentRootApprovalReference||
                parent.Revision!=i.ParentCeilingRevision||parent.RevokedAtUtc is not null||
                !Window(parent.FromUtc,parent.UntilUtc,n)||(i.MayAssign&&!parent.MayAssign)||(i.MayRevoke&&!parent.MayRevoke)||
                i.SourceGrantId==Guid.Empty||i.SourceGrantId!=e.SourceGrantId||i.SourceGrantRevision<=0||
