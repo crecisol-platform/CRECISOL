@@ -2059,6 +2059,9 @@ def main():
     need("owner discovery never appends hidden confirmation" in live_sql and
          "owner ambiguity witness withdrawn without changing original source" in live_sql and
          "eighty-two synthetic eligible ADMIN rows retained" in live_sql and
+         "MEASURE C06-11 OWNER CEILING EXACT CANDIDATE PLAN synthetic_admins=82" in live_sql and
+         "EXPLAIN ANALYZE $owner_candidate_sql" in live_sql and
+         "exact owner candidate SQL extraction failed" in live_sql and
          "owner discovery never mints independent authority" in live_sql,
          "durable owner ceiling catalog no-mutation oracle")
     need("this.catalogHeading()?.nativeElement.focus()" in owner_editor and
