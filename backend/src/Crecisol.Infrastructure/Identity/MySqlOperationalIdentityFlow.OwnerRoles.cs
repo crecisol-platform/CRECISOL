@@ -63,6 +63,87 @@ public sealed partial class MySqlOperationalIdentityFlow
             """,("t",tenant),("code",i.RoleCode));
         return (OwnerRoleRow(byId),OwnerRoleRow(byCode));
     }
+
+    // Bounded discovery for the exact existing writer. No raw directory,
+    // private payload, challenge, grant or factor consumption. The writer
+    // re-reads all sources and requires its own operation-specific MFA.
+    private async Task<OperationalIdentityResult> C06OwnerRoleCatalogRead(Unit u,byte[] tenant,byte[] actor,
+        Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
+        Dictionary<string,object> sessionFactor,int idle,OperationalIdentityRequest r,CancellationToken ct)
+    {
+        if(Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED")!="true"||
+           !r.Host.EndsWith(".example.test",StringComparison.Ordinal)||!u.VerifiedActor||u.VerifiedHost is null||
+           Text(member,"role_code") is not ("OWNER" or "tenant-owner")||r.Fields.Count!=0||
+           !await HasCurrentTerms(u,tenant,actor))return new(false);
+        var stepFactor=await u.One("""
+            SELECT factor_id,factor_revision FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_kind=1
+              AND factor_state=1 AND revoked_at_utc IS NULL FOR SHARE
+            """,("a",actor));
+        var clock=await u.One("SELECT UTC_TIMESTAMP(6) AS trusted_now_utc");
+        if(stepFactor is null||clock is null)return new(false);
+        var now=Utc(clock,"trusted_now_utc");
+        var identity=ResolveC06TenantContextFromLockedRows(u.VerifiedHost,tenant,account,member,session,sessionFactor,idle,now);
+        var membership=Bytes(member,"membership_id");
+        // For each of the two actions select one eligible live approval,
+        // preferring the latest expiry, then a stable key. Never enumerate
+        // or return alternative approvals. ReadAuthority revalidates the
+        // exact selected row with all canonical checks and locks.
+        async Task<(C06OwnerAdminBinding Binding,C06OwnerAdminContext Context)?> Source(C06RoleAdminCommand command)
+        {
+            var mask=command==C06RoleAdminCommand.Create?1:2;
+            var row=await u.One("""
+                SELECT au.authority_id,au.approval_ref,au.revision,au.entitlement_revision
+                FROM c06_owner_admin_authority au
+                JOIN c06_delegation_lab_entitlement e ON e.tenant_id=au.tenant_id
+                WHERE au.tenant_id=@t AND au.owner_account_id=@a AND au.owner_membership_id=@m
+                  AND au.account_revision=@ar AND au.membership_revision=@mr
+                  AND au.revision=1 AND au.revoked_at_utc IS NULL
+                  AND au.action_mask IN(1,2,3) AND (au.action_mask & @mask)=@mask
+                  AND au.branch_id IS NULL AND au.resource_id IS NULL AND au.action_id IS NULL
+                  AND au.may_assign=0 AND au.may_revoke=0
+                  AND au.recorded_at_utc<=@now AND au.valid_from_utc<=@now AND au.valid_until_utc>@now
+                  AND au.valid_from_utc>=@memberFrom AND au.valid_until_utc<=@memberUntil
+                  AND e.enabled=1 AND e.revision=au.entitlement_revision
+                  AND e.valid_from_utc<=au.valid_from_utc AND e.valid_until_utc>=au.valid_until_utc
+                ORDER BY au.valid_until_utc DESC,au.authority_id
+                LIMIT 1 FOR SHARE
+                """,("t",tenant),("a",actor),("m",membership),("ar",identity.AccountRevision),("mr",identity.MembershipRevision),
+                ("mask",mask),("now",now.UtcDateTime),("memberFrom",Utc(member,"granted_at_utc").UtcDateTime),
+                ("memberUntil",Utc(member,"expires_at_utc").UtcDateTime));
+            if(row is null)return null;
+            var binding=new C06OwnerAdminBinding(identity.TenantId,DbId(Bytes(row,"authority_id")),
+                Number(row,"revision"),DbId(Bytes(row,"approval_ref")),Number(row,"entitlement_revision"));
+            var source=await u.OwnerAuthoritySources().ReadAuthorityAsync(identity,binding,null,ct);
+            if(source is null)return null;
+            return (binding,new C06OwnerAdminContext(identity,Text(member,"role_code"),source.OwnerMembershipUntilUtc,
+                DbId(Bytes(session,"session_id")),DbId(Bytes(stepFactor,"factor_id")),Number(stepFactor,"factor_revision"),
+                source.Authority,source.Entitlement,null,now));
+        }
+        var create=await Source(C06RoleAdminCommand.Create);
+        var retire=await Source(C06RoleAdminCommand.Retire);
+        var items=new List<C06OwnerRoleChoice>(3);
+        foreach(var code in new[]{"tenant-staff","tenant-viewer","tenant-branch-manager"})
+        {
+            ct.ThrowIfCancellationRequested();
+            var role=OwnerRoleRow(await u.One("""
+                SELECT tenant_id,role_id,role_code,revision,created_at_utc,retired_at_utc
+                FROM c06_delegation_role WHERE tenant_id=@t AND role_code=@code FOR SHARE
+                """,("t",tenant),("code",code)));
+            if(role is not null&&(role.Revision!=1||role.RetiredAtUtc is not null))continue;
+            var source=role is null?create:retire;
+            if(source is not { } selected)continue;
+            var command=role is null?C06RoleAdminCommand.Create:C06RoleAdminCommand.Retire;
+            var intent=new C06RoleAdminIntent(selected.Binding,role is null?0:1,command,role?.RoleId??Guid.NewGuid(),code);
+            var locked=await LockOwnerRole(u,intent);
+            var evidence=new C06LockedRoleAdminEvidence(selected.Context,intent,locked.ById,locked.ByCode);
+            if(!C06OwnerAdministrationPolicy.CanPrepareRole(evidence))continue;
+            items.Add(new(intent.Binding.AuthorityId,intent.Binding.ApprovalReference,"1",
+                intent.Binding.EntitlementRevision.ToString(CultureInfo.InvariantCulture),intent.RoleId,code,
+                command==C06RoleAdminCommand.Create?"create":"retire",intent.ExpectedRevision.ToString(CultureInfo.InvariantCulture)));
+        }
+        return new(true,new C06OwnerRoleCatalog(items));
+    }
+
     private byte[] OwnerRoleBinding(C06LockedRoleAdminEvidence e,string host,Dictionary<string,object> sessionFactor)
     {
         using var stream=new MemoryStream();using var writer=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
