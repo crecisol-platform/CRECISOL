@@ -127,14 +127,7 @@ public sealed partial class MySqlOperationalIdentityFlow
             SELECT tenant_id,role_id,role_code,revision,created_at_utc,retired_at_utc
             FROM c06_delegation_role WHERE tenant_id=@t AND role_id=@role FOR SHARE
             """,("t",tenant),("role",roleId));
-        var ceiling=await u.One("""
-            SELECT tenant_id,actor_membership_id,branch_id,resource_id,action_id,revision,
-                   may_assign,may_revoke,valid_from_utc,valid_until_utc,revoked_at_utc
-            FROM c06_delegation_ceiling
-            WHERE tenant_id=@t AND actor_membership_id=@m AND branch_id=@b
-              AND resource_id=@r AND action_id='identity.private.read' FOR SHARE
-            """,("t",tenant),("m",actorMembership),("b",branch),("r",resource));
-        if(scoped is null || subject is null || role is null || ceiling is null) return new(false);
+        if(scoped is null || subject is null || role is null) return new(false);
 
         Dictionary<string,object>? own=null;
         if(s.Command==C06DelegationCommand.Assign)
@@ -185,6 +178,13 @@ public sealed partial class MySqlOperationalIdentityFlow
             return new(false);
         var verifiedScope=new C06DelegationScope(DbTenant(Bytes(scoped,"tenant_id")),
             DbBranch(Bytes(scoped,"branch_id")),DbResource(Bytes(scoped,"resource_id")),scope.Action);
+        // Raw ceilings are not authority. Reconstruct the independent OWNER
+        // root or ADMIN issuance under the same Serializable transaction for
+        // every inspection, preparation and confirmation. No fallback.
+        var effectiveCeiling=await u.EffectiveCeilingSources().ReadEffectiveAsync(verifiedScope,identity.ActorId,
+            identity.MembershipId,inspecting?1:s.CeilingRevision,identity.AccountRevision,
+            identity.MembershipRevision,identity.TenantCatalogRevision,now,ct);
+        if(effectiveCeiling is null) return new(false);
         var actorRole=Text(member,"role_code");
         C06CaseAbacEvidence? ownRead=own is null ? null : new()
         {
@@ -216,11 +216,7 @@ public sealed partial class MySqlOperationalIdentityFlow
             VerifiedRoleId=DbId(Bytes(role,"role_id")),RoleTenant=DbTenant(Bytes(role,"tenant_id")),
             RoleRevision=Number(role,"revision"),TargetRoleCode=Text(role,"role_code"),
             RoleActive=role["retired_at_utc"] is DBNull && Utc(role,"created_at_utc")<=now,
-            Ceiling=new(new(DbTenant(Bytes(ceiling,"tenant_id")),DbBranch(Bytes(ceiling,"branch_id")),
-                DbResource(Bytes(ceiling,"resource_id")),TenantRequiredAction.FromServerPolicy(Text(ceiling,"action_id"))),
-                identity.ActorId,DbId(Bytes(ceiling,"actor_membership_id")),Number(ceiling,"revision"),
-                Number(ceiling,"may_assign")==1,Number(ceiling,"may_revoke")==1,
-                Utc(ceiling,"valid_from_utc"),Utc(ceiling,"valid_until_utc"),DbNullableUtc(ceiling,"revoked_at_utc")),
+            Ceiling=effectiveCeiling,
             ActorEffectiveRead=ownRead,Existing=existing,NowUtc=now,
             // The preparation check cannot return a mutation decision.
             // A real StepUp is constructed ONLY after the locked C05 verifier succeeds.
@@ -367,10 +363,15 @@ public sealed partial class MySqlOperationalIdentityFlow
         {
             using var stream=new MemoryStream();
             using var writer=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-            // Old challenges prepared before the migration cannot authorize
-            // a cycle-aware transition. The digest binds the exact head ID.
-            writer.Write("CRECISOL/C06/delegation/confirmation/v3");
+            // v4 rejects challenges made before effective provenance was
+            // required. The intent already binds revisions and cycle head;
+            // additionally bind the narrowed flags and exact validity window.
+            writer.Write("CRECISOL/C06/delegation/confirmation/v4");
             writer.Write(intent);
+            writer.Write(e.Ceiling.MayAssign);
+            writer.Write(e.Ceiling.MayRevoke);
+            writer.Write(e.Ceiling.FromUtc.UtcTicks);
+            writer.Write(e.Ceiling.UntilUtc.UtcTicks);
             writer.Write(resourceOwner);
             writer.Write(subjectAccountRevision);
             writer.Write(Bytes(factor,"factor_id"));
