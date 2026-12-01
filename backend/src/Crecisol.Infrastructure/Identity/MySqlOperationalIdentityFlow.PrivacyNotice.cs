@@ -239,12 +239,19 @@ public sealed partial class MySqlOperationalIdentityFlow
 
     private async Task<OperationalIdentityResult> C06ReadOwnNotice(Unit u,byte[] tenant,byte[] actor,OperationalIdentityRequest r)
     {
-        if(r.Fields.Count!=2||!r.Fields.TryGetValue("requestId",out var q)||
-           !Guid.TryParseExact(q,"D",out var request)||request==Guid.Empty||
-           !r.Fields.TryGetValue("publicationId",out var p)||!Guid.TryParseExact(p,"D",out var publication)||publication==Guid.Empty)
+        // Two closed selector shapes: own request alone discovers its latest
+        // publication; own request plus publicationId reads that exact receipt.
+        // Never treat an invalid explicit publicationId as a discovery request.
+        if(r.Fields.Count is not (1 or 2)||!r.Fields.TryGetValue("requestId",out var q)||
+           !Guid.TryParseExact(q,"D",out var request)||request==Guid.Empty)
+            return new(false);
+        bool latest=r.Fields.Count==1;
+        Guid publication=Guid.Empty;
+        if(!latest&&(!r.Fields.TryGetValue("publicationId",out var p)||
+           !Guid.TryParseExact(p,"D",out publication)||publication==Guid.Empty))
             return new(false);
         var row=await u.One("""
-            SELECT n.revision,n.status_code,n.recorded_at_utc
+            SELECT n.publication_id,n.revision,n.status_code,n.recorded_at_utc
             FROM c06_privacy_notice_event n
             JOIN c06_privacy_request q ON q.tenant_id=n.tenant_id AND q.request_id=n.request_id
               AND q.account_id=n.subject_account_id
@@ -252,7 +259,11 @@ public sealed partial class MySqlOperationalIdentityFlow
               AND c.request_id=n.request_id
             JOIN c06_privacy_resolution_recipient rp ON rp.tenant_id=c.tenant_id AND rp.request_id=c.request_id
               AND rp.recipient_id=c.recipient_id AND rp.revision=c.recipient_revision AND rp.subject_account_id=q.account_id
-            WHERE n.tenant_id=@t AND n.request_id=@q AND n.publication_id=@p AND n.subject_account_id=@a
+            WHERE n.tenant_id=@t AND n.request_id=@q AND n.subject_account_id=@a
+              AND (@latest=1 OR n.publication_id=@p)
+              AND (@latest=0 OR NOT EXISTS(SELECT 1 FROM c06_privacy_notice_event newer_notice
+                WHERE newer_notice.tenant_id=n.tenant_id AND newer_notice.request_id=n.request_id
+                  AND newer_notice.revision>n.revision))
               AND q.identity_state='mfa-verified' AND rp.withdrawn_at_utc IS NULL
               AND c.consumed_at_utc=n.recorded_at_utc AND c.accepted_step IS NOT NULL
               AND c.outcome_code=n.status_code AND c.expected_revision=n.revision-1
@@ -260,13 +271,14 @@ public sealed partial class MySqlOperationalIdentityFlow
               AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_recipient newer WHERE newer.tenant_id=rp.tenant_id
                 AND newer.request_id=rp.request_id AND newer.revision>rp.revision)
             LIMIT 1 FOR SHARE
-            """,("t",tenant),("q",request.ToByteArray(true)),("p",publication.ToByteArray(true)),("a",actor));
+            """,("t",tenant),("q",request.ToByteArray(true)),("p",publication.ToByteArray(true)),("a",actor),
+            ("latest",latest?1:0));
         if(row is null)return new(false);
         var status=(C06PrivacyResolutionStatus)Number(row,"status_code");
         if(status is not (C06PrivacyResolutionStatus.EvidenceRequested or C06PrivacyResolutionStatus.Deferred or
             C06PrivacyResolutionStatus.NonApplicabilityResponseRecorded))return new(false);
         u.Subject=actor;
-        return new(true,new C06PrivacyNoticeReceipt(request,publication,Number(row,"revision"),status,Utc(row,"recorded_at_utc")));
+        return new(true,new C06PrivacyNoticeReceipt(request,DbId(Bytes(row,"publication_id")),Number(row,"revision"),status,Utc(row,"recorded_at_utc")));
     }
 
     private async Task<OperationalIdentityResult> C06NoticeTransition(Unit u,byte[] tenant,byte[] actor,
