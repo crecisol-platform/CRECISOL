@@ -713,6 +713,37 @@ try {
     check((await api('logout',{},secondApprover)).status===200,'C06-10 supplemental approver session revoked explicitly');
   }
   if (c06Abac) {
+    // The positive owner-read and negative ABAC assertions must exercise
+    // authorization, not the independent rate limiter. Read real counters
+    // before the cohort, wait for a natural window if needed, and reject
+    // quota-contaminated results rather than retrying or clearing counters.
+    const abacBuckets=['peer:::ffff:127.0.0.1','tenant','route:private/read:::ffff:127.0.0.1']
+      .map(bucket=>createHmac('sha256',Buffer.from(keys.CRECISOL_C05_TOKEN_HMAC_KEY,'hex')).update('C05/quota:'+bucket).digest('hex'));
+    const abacWindow=()=>Number(sql('SELECT FLOOR(UNIX_TIMESTAMP()/60)'));
+    const abacPeaks=window=>{
+      assert.ok(Number.isSafeInteger(window)&&window>0,'invalid disposable quota window');
+      const columns=abacBuckets.map(bucket=>`COALESCE(MAX(CASE WHEN bucket_hmac=UNHEX('${bucket}') THEN attempts END),0)`);
+      const values=sql(`SELECT ${columns.join(',')} FROM c05_identity_attempt_quota WHERE window_utc>=${window}`).split('\t').map(Number);
+      assert.ok(values.length===3&&values.every(value=>Number.isSafeInteger(value)&&value>=0),'invalid quota counter snapshot');
+      return values;
+    };
+    const limits=[80,400,40];
+    const capacity=[20,20,12];
+    let abacStart=abacWindow();
+    const room=()=>abacPeaks(abacStart).every((used,index)=>used+capacity[index]<=limits[index]);
+    for(let wait=0;wait<2&&!room();wait++){
+      console.log('INFO waiting for natural ABAC quota window; no counter or server clock changes');
+      await until(()=>abacWindow()>abacStart,'ABAC quota window rollover',70000);
+      abacStart=abacWindow();
+    }
+    assert.ok(room(),'ABAC cohort has no clean quota budget');
+    const abacRead=async(fields,host='tenant-a.example.test')=>{
+      const response=await api('private/read',fields,token,host);
+      const used=abacPeaks(abacStart);
+      assert.ok(used.every((value,index)=>value<=limits[index]),
+        'ABAC oracle contaminated by quota; peer/tenant/route='+used.join('/'));
+      return response;
+    };
     // Synthetic MySQL rows tested through the real Angular/Kestrel/C05 flow.
     const coworker = accountId('approver@example.test');
     const assignedCase = '30000000-0000-4000-8000-000000000001';
@@ -720,15 +751,15 @@ try {
     sql(`INSERT INTO c05_identity_private_resource VALUES
       (UNHEX('${A}'),UUID_TO_BIN('${branch}',0),UUID_TO_BIN('${assignedCase}',0),UNHEX('${coworker}'),1,'LOCAL-C06-ASSIGNED-001'),
       (UNHEX('${A}'),UUID_TO_BIN('${branch}',0),UUID_TO_BIN('${unassignedCase}',0),UNHEX('${coworker}'),1,'LOCAL-C06-UNASSIGNED-002');`);
-    check((await api('private/read', { branchId: branch, resourceId: assignedCase }, token)).status === 401,
+    check((await abacRead({ branchId: branch, resourceId: assignedCase })).status === 401,
       'C06-04 same tenant and branch, coworker case denied without grant');
     sql(`INSERT INTO c05_identity_resource_grant VALUES(
       UNHEX('${A}'),UUID_TO_BIN(UUID(),0),UNHEX('${actor}'),UUID_TO_BIN('${branch}',0),
       NULL,2,'RESOURCE_READ',UNHEX('${coworker}'),
       UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 HOUR,NULL,1);`);
-    check((await api('private/read', { branchId: branch, resourceId: assignedCase }, token)).status === 401,
+    check((await abacRead({ branchId: branch, resourceId: assignedCase })).status === 401,
       'C06-04 broad branch grant alone cannot read a coworker case');
-    check((await api('private/read', { branchId: branch, resourceId: resource }, token)).status === 401,
+    check((await abacRead({ branchId: branch, resourceId: resource })).status === 401,
       'C06-04 duplicate matching owner and branch grants fail closed');
     sql(`INSERT INTO c06_case_resource_assignment(
       tenant_id,assignment_id,branch_id,resource_id,account_id,approved_by_account_id,
@@ -736,25 +767,27 @@ try {
       VALUES(UNHEX('${A}'),UUID_TO_BIN(UUID(),0),UUID_TO_BIN('${branch}',0),
       UUID_TO_BIN('${assignedCase}',0),UNHEX('${actor}'),UNHEX('${coworker}'),
       'identity.private.read',1,1,UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,UTC_TIMESTAMP(6)+INTERVAL 1 HOUR);`);
-    const assignedRead = await api('private/read', { branchId: branch, resourceId: assignedCase }, token);
+    const assignedRead = await abacRead({ branchId: branch, resourceId: assignedCase });
     check(assignedRead.status === 200 && assignedRead.data?.reference === 'LOCAL-C06-ASSIGNED-001',
       'C06-04 exact assignment allows only the intended coworker case');
-    check((await api('private/read', { branchId: branch, resourceId: unassignedCase }, token)).status === 401,
+    check((await abacRead({ branchId: branch, resourceId: unassignedCase })).status === 401,
       'C06-04 second coworker case in the same branch remains private');
-    check((await api('private/read', { branchId: otherBranch, resourceId: assignedCase }, token)).status === 401,
+    check((await abacRead({ branchId: otherBranch, resourceId: assignedCase })).status === 401,
       'C06-04 assignment cannot extend to another branch');
-    check((await api('private/read', { branchId: branch, resourceId: assignedCase }, token, 'tenant-b.example.test')).status === 401,
+    check((await abacRead({ branchId: branch, resourceId: assignedCase }, 'tenant-b.example.test')).status === 401,
       'C06-04 assignment cannot extend to another tenant');
     sql(`UPDATE c06_case_resource_assignment
       SET assignment_state=3,revision=revision+1,revoked_at_utc=UTC_TIMESTAMP(6)
       WHERE tenant_id=UNHEX('${A}') AND resource_id=UUID_TO_BIN('${assignedCase}',0);`);
-    check((await api('private/read', { branchId: branch, resourceId: assignedCase }, token)).status === 401,
+    check((await abacRead({ branchId: branch, resourceId: assignedCase })).status === 401,
       'C06-04 assignment revocation immediately denies future read');
     sql(`UPDATE c05_identity_resource_grant SET revoked_at_utc=UTC_TIMESTAMP(6)
       WHERE tenant_id=UNHEX('${A}') AND account_id=UNHEX('${actor}')
         AND permission_code='RESOURCE_READ' AND scope_kind=2;`);
-    check((await api('private/read', { branchId: branch, resourceId: resource }, token)).status === 200,
+    check((await abacRead({ branchId: branch, resourceId: resource })).status === 200,
       'C06-04 original owner-only grant still works after broad grant revocation');
+    check(abacPeaks(abacStart).every((value,index)=>value<=limits[index]),
+      'C06-04 ABAC cohort ran independently of peer tenant and route quotas');
   }
 
   if (c06Exceptional) await verifyExceptionalAccess({platform,api,sql,check,provisionPlatformOperator,
