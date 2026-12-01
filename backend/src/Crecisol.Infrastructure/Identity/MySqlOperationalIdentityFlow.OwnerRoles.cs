@@ -7,22 +7,14 @@ using Crecisol.Domain.Tenancy;
 
 namespace Crecisol.Infrastructure.Identity;
 
-// Internal laboratory operations only. Never mapped to HTTP or registered
-// as normative authority. All real C05 authentication and TOTP remain in
-// the existing transactional flow.
+// Laboratory writer only. HTTP, when independently opted in, projects
+// closed Application receipts; no normative authority is registered.
+// C05 authentication and TOTP remain in the transactional flow.
 public sealed partial class MySqlOperationalIdentityFlow
 {
     private sealed record OwnerRoleSelection(C06RoleAdminIntent Intent,string? Challenge,string? Code)
     {
         public override string ToString()=>"OwnerRoleSelection[redacted]";
-    }
-    private sealed record OwnerRolePreparation(string Challenge,DateTimeOffset ExpiresAtUtc)
-    {
-        public override string ToString()=>"OwnerRolePreparation[redacted]";
-    }
-    private sealed record OwnerRoleReceipt(Guid RoleId,string Revision,string Status)
-    {
-        public override string ToString()=>"OwnerRoleReceipt[redacted]";
     }
     private static OwnerRoleSelection? ParseOwnerRole(OperationalIdentityRequest r,TenantId tenant)
     {
@@ -151,7 +143,7 @@ public sealed partial class MySqlOperationalIdentityFlow
                         ("code",i.RoleCode),("command",(int)i.Command),("expected",i.ExpectedRevision),
                         ("binding",binding),("now",now.UtcDateTime),("until",until.UtcDateTime))!=1)
                         throw new InvalidOperationException("Owner role preparation not appended.");
-                    return new(true,new OwnerRolePreparation(challenge,until));
+                    return new(true,new C06OwnerAdminPreparation(challenge,until));
                 }
                 finally{CryptographicOperations.ZeroMemory(hash);}
             }
@@ -201,7 +193,7 @@ public sealed partial class MySqlOperationalIdentityFlow
                      (role.CreatedAtUtc!=rows.ById!.CreatedAtUtc||role.RetiredAtUtc!=now)))
                     throw new InvalidOperationException("Owner role event receipt mismatch.");
                 // ExecuteCoreAsync appends the C05 audit and commits once.
-                return new(true,new OwnerRoleReceipt(i.RoleId,decision.NextRevision.ToString(CultureInfo.InvariantCulture),
+                return new(true,new C06OwnerRoleReceipt(i.RoleId,decision.NextRevision.ToString(CultureInfo.InvariantCulture),
                     i.Command==C06RoleAdminCommand.Create?"created":"retired"));
             }
             finally{CryptographicOperations.ZeroMemory(h);}
