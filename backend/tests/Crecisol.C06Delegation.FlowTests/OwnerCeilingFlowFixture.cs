@@ -1,0 +1,306 @@
+using System.Globalization;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Crecisol.Application.Identity;
+using Crecisol.CredentialSecurity;
+using Crecisol.Infrastructure.Identity;
+using MySqlConnector;
+
+namespace Crecisol.C06Delegation.FlowTests;
+
+internal static class OwnerCeilingFlowFixture
+{
+    internal static async Task Run()
+    {
+        static MySqlConnectionStringBuilder Isolated(string variable,string principal)
+        {
+            var cfg=new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable(variable)
+                ??throw new InvalidOperationException("Disposable owner ceiling fixture DSN required."));
+            if(cfg.Server!="127.0.0.1"||cfg.Database!="crecisol_c05"||cfg.UserID!=principal||cfg.Port is 0 or 3306)
+                throw new InvalidOperationException("Only isolated owner ceiling fixture allowed.");
+            return cfg;
+        }
+        var fixture=Isolated("C06_OWNER_CEILING_FIXTURE_DSN","c06_owner_ceiling_fixture");
+        var runtime=Isolated("C06_OWNER_CEILING_FLOW_DSN","c06_owner_ceiling_flow");
+        var rollback=Isolated("C06_OWNER_CEILING_ROLLBACK_DSN","c06_owner_ceiling_rollback");
+        if(fixture.Port!=runtime.Port||fixture.Port!=rollback.Port)throw new InvalidOperationException("Owner role fixture port mismatch.");
+        await using var db=new MySqlConnection(fixture.ConnectionString);await db.OpenAsync();
+        static Guid Id(string hex)=>new(Convert.FromHexString(string.Concat(Enumerable.Repeat(hex,16))),true);
+        static byte[] Key(Guid id)=>id.ToByteArray(true);
+        static string Hex(byte[] bytes)=>Convert.ToHexString(bytes);
+        var t=Key(Id("11"));var foreign=Key(Id("22"));
+        var owner=Key(Id("31"));var member=Key(Id("41"));var employee=Key(Id("34"));var employeeMember=Key(Id("44"));
+        var administrator=Key(Id("e1"));var administratorMember=Key(Id("e3"));
+        var factor=Key(Guid.NewGuid());var employeeFactor=Key(Guid.NewGuid());
+        var seed=TotpSha1Verifier.GenerateSeed();var employeeSeed=TotpSha1Verifier.GenerateSeed();
+        var adminFactor=Key(Guid.NewGuid());var adminSeed=TotpSha1Verifier.GenerateSeed();
+        var tokens=Enumerable.Range(0,4).Select(_=>Hex(RandomNumberGenerator.GetBytes(32))).ToArray();
+        var tokenKey=RandomNumberGenerator.GetBytes(32);var encryption=RandomNumberGenerator.GetBytes(32);
+        var login=RandomNumberGenerator.GetBytes(32);var mailbox=RandomNumberGenerator.GetBytes(32);
+        var ct=CancellationToken.None;int checks=0;
+        void Check(bool ok,string label)
+        {
+            if(!ok)throw new InvalidOperationException("C06-11 OWNER CEILING FLOW FAIL "+label);
+            Interlocked.Increment(ref checks);Console.WriteLine("PASS C06-11 OWNER CEILING FLOW "+label);
+        }
+        async Task<int> Exec(string sql,params (string,object)[] ps)
+        {
+            await using var cmd=new MySqlCommand(sql,db);
+            foreach(var (name,value) in ps)cmd.Parameters.AddWithValue("@"+name,value);
+            return await cmd.ExecuteNonQueryAsync(ct);
+        }
+        async Task<object?> Scalar(string sql,params (string,object)[] ps)
+        {
+            await using var cmd=new MySqlCommand(sql,db);
+            foreach(var (name,value) in ps)cmd.Parameters.AddWithValue("@"+name,value);
+            return await cmd.ExecuteScalarAsync(ct);
+        }
+        async Task Factor(byte[] account,byte[] factorId,byte[] secret)
+        {
+            var nonce=RandomNumberGenerator.GetBytes(12);var cipher=new byte[secret.Length];var tag=new byte[16];
+            try
+            {
+                using(var aes=new AesGcm(encryption,16))
+                    aes.Encrypt(nonce,secret,cipher,tag,Encoding.UTF8.GetBytes("C05/operational/v1/factor:"+Hex(account)+Hex(factorId)));
+                Check(await Exec("""
+                    INSERT INTO c05_identity_mfa_factor
+                    (account_id,factor_id,factor_kind,protected_secret,secret_nonce,secret_tag,key_version,factor_state,enrolled_at_utc)
+                    VALUES(@a,@f,1,@cipher,@nonce,@tag,1,1,UTC_TIMESTAMP(6)-INTERVAL 2 MINUTE)
+                    """,("a",account),("f",factorId),("cipher",cipher),("nonce",nonce),("tag",tag))==1,"isolated TOTP factor");
+            }
+            finally{CryptographicOperations.ZeroMemory(cipher);}
+        }
+        async Task Session(byte[] account,byte[] membership,byte[] factorId,string token)
+        {
+            var session=Key(Guid.NewGuid());var hash=HMACSHA256.HashData(tokenKey,Encoding.UTF8.GetBytes("C05/session:"+token));
+            try
+            {
+                Check(await Exec("""
+                    INSERT INTO c05_identity_session
+                    (tenant_id,session_id,account_id,membership_id,token_hmac,session_family,mfa_factor_id,
+                     account_revision,membership_revision,mfa_verified_at_utc,issued_at_utc,expires_at_utc,last_seen_at_utc,auth_method)
+                    SELECT @t,@s,a.account_id,m.membership_id,@h,@s,@f,a.security_revision,m.approval_revision,
+                      UTC_TIMESTAMP(6)-INTERVAL 2 MINUTE,UTC_TIMESTAMP(6)-INTERVAL 2 MINUTE,
+                      UTC_TIMESTAMP(6)+INTERVAL 25 MINUTE,UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,'TOTP'
+                    FROM c05_identity_account a JOIN c05_identity_membership m ON m.account_id=a.account_id
+                    WHERE a.account_id=@a AND m.tenant_id=@t AND m.membership_id=@m
+                    """,("t",t),("s",session),("a",account),("m",membership),("h",hash),("f",factorId))==1,
+                    "actual current isolated session");
+            }
+            finally{CryptographicOperations.ZeroMemory(hash);}
+        }
+
+        const string prepare="owner/ceilings/prepare",confirm="owner/ceilings/confirm";
+        var jsonOptions=new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        static string Expiry(int minutes)
+        {
+            var now=DateTimeOffset.UtcNow.AddMinutes(minutes);
+            return new DateTimeOffset(now.UtcTicks-now.UtcTicks%10,TimeSpan.Zero).ToString("O",CultureInfo.InvariantCulture);
+        }
+        static Dictionary<string,string> Change(Dictionary<string,string> src,string key,string value)=>
+            new(src,StringComparer.Ordinal){[key]=value};
+        static Dictionary<string,string> Confirm(Dictionary<string,string> src,string challenge,string code)=>
+            new(src,StringComparer.Ordinal){["challenge"]=challenge,["code"]=code};
+        string Code()=>TotpSha1Verifier.ComputeCode(seed,TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow));
+        async Task<long> Count(string sql,params (string,object)[] ps)=>Convert.ToInt64(await Scalar(sql,ps),CultureInfo.InvariantCulture);
+        async Task<object?> Accepted()=>await Scalar("SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f",("a",owner),("f",factor));
+        async Task<long> Events()=>await Count("SELECT COUNT(*) FROM c06_owner_ceiling_event");
+        async Task<long> Consumed()=>await Count("SELECT COUNT(*) FROM c06_owner_ceiling_confirmation WHERE consumed_at_utc IS NOT NULL");
+        async Task<long> Audits()=>await Count("SELECT COUNT(*) FROM c05_identity_audit WHERE tenant_id=@t AND actor_account_id=@a AND action_code='owner/ceilings/confirm' AND outcome_code=1",("t",t),("a",owner));
+        async Task<long> Children()=>await Count("SELECT COUNT(*) FROM c06_delegation_ceiling WHERE actor_membership_id=@m",("m",administratorMember));
+        async Task Verify(Guid ev,long revision,long step,long expected)
+        {
+            Check(await Events()==expected&&await Consumed()==expected&&await Audits()==expected,"one durable event, proof and success audit per transition");
+            Check(Convert.ToInt64(await Accepted(),CultureInfo.InvariantCulture)==step,"committed exact fresh TOTP step");
+            Check(await Count("""
+                SELECT COUNT(*) FROM c06_owner_ceiling_event e
+                JOIN c06_owner_ceiling_confirmation p ON p.tenant_id=e.tenant_id AND p.challenge_hmac=e.challenge_hmac
+                JOIN c06_delegation_ceiling c ON c.tenant_id=e.tenant_id AND c.actor_membership_id=e.recipient_membership_id
+                    AND c.branch_id=e.branch_id AND c.resource_id=e.resource_id AND c.action_id=e.action_id
+                WHERE e.tenant_id=@t AND e.event_id=@e AND e.recipient_membership_id=@m
+                    AND p.owner_account_id=@a AND p.owner_membership_id=@om AND p.factor_id=@f
+                    AND p.consumed_at_utc=e.recorded_at_utc AND p.accepted_step=@step
+                    AND e.revision=@rev AND c.revision=e.revision AND c.may_assign=1 AND c.may_revoke=0
+                    AND ((e.revision=1 AND c.valid_from_utc=e.recorded_at_utc AND c.valid_until_utc=p.ceiling_until_utc AND c.revoked_at_utc IS NULL)
+                        OR (e.revision=2 AND c.revoked_at_utc=e.recorded_at_utc AND p.prior_issue_event_id IS NOT NULL))
+                """,("t",t),("e",Key(ev)),("m",administratorMember),("a",owner),("om",member),("f",factor),("step",step),("rev",revision))==1,
+                "event proof exact child and factor provenance committed");
+        }
+        async Task<(long Step,string Value)> FreshCode(byte[] factorSeed,long previous)
+        {
+            // Leave enough time for real rollback/retry and avoid the rare
+            // adjacent-step six-digit collision in synthetic fixture seeds.
+            using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(95));
+            while(true)
+            {
+                var utc=DateTimeOffset.UtcNow;var step=TotpSha1Verifier.StepAt(utc);
+                var value=TotpSha1Verifier.ComputeCode(factorSeed,step);
+                if(step>previous&&utc.ToUnixTimeSeconds()%TotpSha1Verifier.IntervalSeconds<20&&
+                   value!=TotpSha1Verifier.ComputeCode(factorSeed,step+1)&&
+                   (previous<0||value!=TotpSha1Verifier.ComputeCode(factorSeed,previous)))
+                    return (step,value);
+                await Task.Delay(TimeSpan.FromMilliseconds(250),limit.Token);
+            }
+        }
+        try
+        {
+            await Exec("""
+                INSERT INTO c04_verified_tenant_host
+                VALUES('owner-a.example.test',@t,2,2,1,UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,
+                     UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,UTC_TIMESTAMP(6)+INTERVAL 1 DAY),
+                      ('owner-b.example.test',@u,2,2,1,UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,
+                     UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,UTC_TIMESTAMP(6)+INTERVAL 1 DAY)
+                """,("t",t),("u",foreign));
+            await Factor(owner,factor,seed);await Factor(employee,employeeFactor,employeeSeed);
+            await Session(owner,member,factor,tokens[0]);await Session(owner,member,factor,tokens[1]);
+            await Session(employee,employeeMember,employeeFactor,tokens[2]);
+            await Factor(administrator,adminFactor,adminSeed);await Session(administrator,administratorMember,adminFactor,tokens[3]);
+            var termsHash=SHA256.HashData(Encoding.UTF8.GetBytes("Synthetic owner ceiling terms"));
+            await Exec("""
+                INSERT INTO c05_identity_terms(tenant_id,terms_version,content_text,content_hash,published_at_utc,active)
+                VALUES(@t,'owner-ceiling-v1','Synthetic owner ceiling terms',@h,UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,1)
+                """,("t",t),("h",termsHash));
+            foreach(var actor in new[]{owner,employee,administrator})
+                await Exec("INSERT INTO c05_identity_terms_acceptance VALUES(@t,@a,'owner-ceiling-v1',@h,UTC_TIMESTAMP(6))",
+                    ("t",t),("a",actor),("h",termsHash));
+            var crypto=new OperationalIdentityCrypto(new Argon2idPasswordHasher(PasswordHashingPolicy.Default,new KnownCompromisedPasswordScreen()));
+            using var flow=new MySqlOperationalIdentityFlow(runtime.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox);
+            using var rollbackFlow=new MySqlOperationalIdentityFlow(rollback.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox);
+            Task<OperationalIdentityResult> Call(string operation,Dictionary<string,string> fields,int who=0,
+                string host="owner-a.example.test",MySqlOperationalIdentityFlow? target=null)=>
+                (target??flow).ExecuteAsync(new(host,"::ffff:127.0.0.6",operation,fields,tokens[who]),ct);
+            async Task Deny(string operation,Dictionary<string,string> fields,string label,int who=0,string host="owner-a.example.test")
+            {
+                var result=await Call(operation,fields,who,host);
+                Check(!result.Allowed&&result.Value is null,label);
+            }
+
+            async Task<string> Prepare(Dictionary<string,string> fields)
+            {
+                var result=await Call(prepare,fields);
+                Check(result.Allowed&&result.Value is not null,"actual owner ceiling preparation");
+                var json=JsonSerializer.SerializeToElement(result.Value,jsonOptions);
+                Check(json.EnumerateObject().Select(x=>x.Name).ToHashSet(StringComparer.Ordinal)
+                    .SetEquals(new[]{"challenge","expiresAtUtc"}),"exact opaque preparation receipt");
+                var challenge=json.GetProperty("challenge").GetString();
+                Check(challenge is {Length:64}&&challenge.All(Uri.IsHexDigit),"one-use challenge");
+                return challenge!;
+            }
+            Guid Receipt(OperationalIdentityResult result,string revision,string status)
+            {
+                Check(result.Allowed&&result.Value is not null,"actual committed ceiling "+status);
+                var json=JsonSerializer.SerializeToElement(result.Value,jsonOptions);
+                var ev=json.GetProperty("eventId").GetGuid();
+                Check(ev!=Guid.Empty&&json.EnumerateObject().Select(x=>x.Name).ToHashSet(StringComparer.Ordinal)
+                    .SetEquals(new[]{"eventId","revision","status"})&&json.GetProperty("revision").GetString()==revision&&
+                    json.GetProperty("status").GetString()==status,"exact ceiling event receipt "+status);
+                return ev;
+            }
+            var issue=new Dictionary<string,string>(StringComparer.Ordinal)
+            {
+                ["authorityId"]=Id("91").ToString("D"),["approvalReference"]=Id("96").ToString("D"),
+                ["authorityRevision"]="1",["entitlementRevision"]="1",["command"]="issue",["expectedRevision"]="0",
+                ["branchId"]=Id("71").ToString("D"),["resourceId"]=Id("73").ToString("D"),
+                ["membershipId"]=Id("e3").ToString("D"),["membershipRevision"]="1",["accountRevision"]="1",
+                ["mayAssign"]="true",["mayRevoke"]="false",["expiresAtUtc"]=Expiry(15),
+                ["rootApprovalReference"]=Id("9a").ToString("D"),["sourceGrantId"]=Id("9c").ToString("D"),
+                ["sourceRevision"]="1",["priorIssueEventId"]="none"
+            };
+            var read=new Dictionary<string,string>{{"branchId",issue["branchId"]},{"resourceId",issue["resourceId"]}};
+            var inspect=new Dictionary<string,string>(read){{"membershipId",Id("44").ToString("D")},{"roleId",Id("61").ToString("D")}};
+            var assign=new Dictionary<string,string>(inspect)
+            {
+                ["command"]="assign",["roleRevision"]="1",["membershipRevision"]="1",["ceilingRevision"]="1",
+                ["grantRevision"]="0",["expiresAtUtc"]=Expiry(5),["reason"]="Synthetic bounded subordinate grant"
+            };
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED",null);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_DELEGATION_LAB_ENABLED","true");
+            await Deny(prepare,issue,"writer disabled by default");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED","true");
+            await Deny(prepare,issue,"administrator cannot borrow owner approval",who:3);
+            await Deny(prepare,issue,"ordinary employee cannot issue",who:2);
+            await Deny(prepare,issue,"foreign host cannot use owner session",host:"owner-b.example.test");
+            await Deny(prepare,Change(issue,"membershipId",Id("44").ToString("D")),"ordinary recipient cannot acquire ceiling");
+            await Deny(prepare,Change(issue,"mayRevoke","true"),"child cannot amplify root revocation authority");
+            await Deny(prepare,Change(issue,"expiresAtUtc",Expiry(45)),"child cannot exceed root window");
+            await Deny(prepare,Change(issue,"rootApprovalReference",Guid.NewGuid().ToString("D")),"invented root denied");
+            await Deny(prepare,Change(issue,"sourceGrantId",Guid.NewGuid().ToString("D")),"substituted source denied");
+            await Deny("delegation/inspect",inspect,"administrator own grant without child approval cannot delegate",who:3);
+            await Deny("delegation/read",read,"recipient has no delegated access",who:2);
+            await using var wire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
+            using(var response=await wire.Send(prepare,issue,tokens[0],host:"owner-a.example.test"))
+                Check(response.StatusCode==HttpStatusCode.NotFound,"owner writer not registered in HTTP");
+            var challenge=await Prepare(issue);
+            Check(await Events()==0&&await Consumed()==0&&await Accepted() is DBNull&&await Children()==0,"prepare has no committed authority or factor step");
+            await Deny(confirm,Confirm(issue,challenge,Code()),"proof bound to owner session",who:1);
+            await Deny(confirm,Confirm(Change(issue,"expiresAtUtc",Expiry(10)),challenge,Code()),"proof bound to exact expiry");
+            await Deny(confirm,Confirm(issue,Hex(RandomNumberGenerator.GetBytes(32)),Code()),"unregistered proof denied");
+            var bad=Enumerable.Range(0,100).Select(n=>n.ToString("D6",CultureInfo.InvariantCulture))
+                .First(code=>Enumerable.Range(-2,5).All(delta=>code!=TotpSha1Verifier.ComputeCode(seed,TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow)+delta)));
+            await Deny(confirm,Confirm(issue,challenge,bad),"wrong cryptographic TOTP denied");
+            Check(await Events()==0&&await Consumed()==0&&await Accepted() is DBNull&&await Children()==0,"denials leave no authority");
+            var first=await FreshCode(seed,-1);bool lateFailure=false;
+            try{await Call(confirm,Confirm(issue,challenge,first.Value),target:rollbackFlow);}
+            catch(MySqlException ex) when(ex.Number==1142&&ex.Message.Contains("c06_owner_ceiling_event",StringComparison.Ordinal))
+            {lateFailure=true;}
+            Check(lateFailure,"actual late event INSERT privilege failure");
+            Check(await Events()==0&&await Consumed()==0&&await Accepted() is DBNull&&await Children()==0&&await Audits()==0,
+                "late failure rolls back factor, proof, event, child and successful audit");
+            var eventId=Receipt(await Call(confirm,Confirm(issue,challenge,first.Value)),"1","issued");
+            await Verify(eventId,1,first.Step,1);
+            await Deny(confirm,Confirm(issue,challenge,first.Value),"one-use ceiling proof cannot replay");
+            async Task<JsonElement> HttpOk(string op,Dictionary<string,string> fields,int who)
+            {
+                using var response=await wire.Send(op,fields,tokens[who],host:"owner-a.example.test");
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},"actual HTTP "+op);
+                using var json=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
+                return json.RootElement.Clone();
+            }
+            async Task HttpDenied(string op,Dictionary<string,string> fields,int who)
+            {
+                using var response=await wire.Send(op,fields,tokens[who],host:"owner-a.example.test");
+                Check(response.StatusCode==HttpStatusCode.Unauthorized&&
+                    (await response.Content.ReadAsByteArrayAsync()).Length==0&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                    "neutral HTTP denial "+op);
+            }
+            var offer=await HttpOk("delegation/inspect",inspect,3);
+            Check(offer.GetProperty("canAssign").GetBoolean(),"issued child permits exact subordinate assignment");
+            var prepared=await HttpOk("delegation/prepare",assign,3);
+            var adminProof=await FreshCode(adminSeed,-1);
+            var granted=await HttpOk("delegation/confirm",Confirm(assign,prepared.GetProperty("challenge").GetString()!,adminProof.Value),3);
+            Check(granted.GetProperty("accepted").GetBoolean(),"administrator confirmation commits with independent MFA");
+            var access=await HttpOk("delegation/read",read,2);
+            Check(access.GetProperty("reference").GetString()=="SYNTHETIC-A","employee exact scoped private read through real HTTP");
+            Check(await Exec("UPDATE c06_owner_root_ceiling SET revision=2,revoked_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=@t AND root_approval_ref=@r AND revision=1",("t",t),("r",Key(Id("9a"))))==1,"fixture withdraws independent root");
+            await HttpDenied("delegation/read",read,2);
+            await HttpDenied("delegation/inspect",inspect,3);
+            await HttpDenied("delegation/prepare",assign,3);
+            var revoke=new Dictionary<string,string>(issue,StringComparer.Ordinal)
+            {
+                ["authorityId"]=Id("92").ToString("D"),["approvalReference"]=Id("97").ToString("D"),["command"]="revoke",
+                ["expectedRevision"]="1",["mayAssign"]="false",["mayRevoke"]="false",["expiresAtUtc"]="none",
+                ["rootApprovalReference"]="none",["sourceGrantId"]="none",["sourceRevision"]="0",["priorIssueEventId"]=eventId.ToString("D")
+            };
+            await Deny(prepare,Change(revoke,"priorIssueEventId",Guid.NewGuid().ToString("D")),"revocation requires exact original event");
+            var retirement=await Prepare(revoke);
+            await Deny(confirm,Confirm(revoke,retirement,first.Value),"old successful step cannot revoke");
+            var next=await FreshCode(seed,first.Step);
+            var retirementId=Receipt(await Call(confirm,Confirm(revoke,retirement,next.Value)),"2","revoked");
+            await Verify(retirementId,2,next.Step,2);
+            await Deny(prepare,revoke,"terminal revocation cannot repeat");
+            await Deny(prepare,issue,"terminal child cannot be revived");
+            await HttpDenied("delegation/read",read,2);
+            Check(await Count("SELECT COUNT(*) FROM c06_delegation_grant")==1,"one immutable subordinate grant retained");
+            Console.WriteLine($"PASS C06-11 OWNER CEILING FLOW checks={checks}; actual C05 MFA, child authority, HTTP, root withdrawal and independent revocation");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED",null);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_DELEGATION_LAB_ENABLED",null);
+            foreach(var bytes in new[]{seed,employeeSeed,adminSeed,tokenKey,encryption,login,mailbox})
+                CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+}
