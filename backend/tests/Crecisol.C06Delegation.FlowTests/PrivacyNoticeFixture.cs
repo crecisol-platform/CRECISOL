@@ -192,7 +192,9 @@ internal static class PrivacyNoticeFixture
                 SELECT COUNT(*) FROM c05_identity_audit WHERE tenant_id=@t AND actor_account_id=@a
                     AND action_code='privacy/notice/confirm' AND outcome_code=1
                 """,("t",t),("a",accounts[2])));
+            var discovery=new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=requestId.ToString("D")};
             await Deny(prepare,fields,"notice disabled by default");
+            await Deny(read,discovery,"notice discovery disabled by default",3);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","true");
             await using(var wire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
             {
@@ -210,6 +212,7 @@ internal static class PrivacyNoticeFixture
             await Deny(prepare,Change(fields,"planRevision","2"),"stale or invented plan revision denied");
             await Deny(prepare,Change(fields,"attestationRevision","1"),"non-attestation denied");
             await Deny(prepare,Change(fields,"recipientRevision","01"),"noncanonical revision denied");
+            await Deny(read,discovery,"no discovery before publication",3);
             var proof=await Prepare(prepare,fields,2);var before=await Counter();
             Check(await Notices()==0&&await Consumed()==0,"preparation alone does not publish or consume");
             await Deny(confirm,Confirm(fields,proof,Code(2)),"same actor another session cannot consume",4);
@@ -256,6 +259,16 @@ internal static class PrivacyNoticeFixture
             var own=await Call(read,selector,3);
             Check(own.Allowed&&own.Value is C06PrivacyNoticeReceipt ownReceipt&&ownReceipt==receipt,
                 "only verified subject obtains exact publication receipt");
+            var discovered=await Call(read,discovery,3);
+            Check(discovered.Allowed&&discovered.Value is C06PrivacyNoticeReceipt found&&found==receipt,
+                "subject discovers own latest receipt without publication identifier");
+            await Deny(read,discovery,"resolver cannot discover subject notice",2);
+            await Deny(read,discovery,"same-tenant reviewer cannot discover subject notice",0);
+            await Deny(read,discovery,"cross-tenant discovery denied",3,"delegation-b.example.test");
+            await Deny(read,Change(discovery,"requestId",Guid.NewGuid().ToString("D")),"invented request discovery denied",3);
+            await Deny(read,Change(discovery,"subjectId",Id("31").ToString("D")),"untrusted subject discovery selector denied",3);
+            await Deny(read,Change(discovery,"publicationId","invalid"),"invalid explicit publication cannot fall back to discovery",3);
+            await Deny(read,Change(discovery,"publicationId",Guid.Empty.ToString("D")),"empty explicit publication cannot fall back to discovery",3);
             await Deny(read,selector,"resolver cannot read subject inbox");
             await Deny(read,selector,"same-tenant reviewer cannot read subject inbox",0);
             await Deny(read,selector,"subject cross-tenant host denied",3,"delegation-b.example.test");
@@ -270,6 +283,7 @@ internal static class PrivacyNoticeFixture
                   AND recipient_id=@id AND revision=1 AND withdrawn_at_utc IS NULL AND valid_until_utc>UTC_TIMESTAMP(6)
                 """,("t",t),("q",q),("id",recipient)))==1,"older recipient remains active but cannot revive");
             await Deny(read,selector,"withdrawn recipient fails closed",3);
+            await Deny(read,discovery,"withdrawn recipient discovery fails closed",3);
             Check(await Notices()==1&&await Consumed()==1&&await SuccessAudit()==1,
                 "denials preserve immutable publication and exact proof");
             Console.WriteLine($"PASS C06-11 PRIVACY NOTICE MFA MYSQL checks={checks}; structured internal publication only, no legal fulfilment");
