@@ -7,7 +7,7 @@ using MySqlConnector;
 
 // Synthetic disposable schema only. No actual bearer, customer data or MFA.
 // This tests the real internal writer, not the still-unimplemented proof loader.
-if(Environment.GetEnvironmentVariable("C06_SUBORDINATE_READER_PHASE") is "missing" or "current" or "withdrawn" or "terminal" or "stale")
+if(Environment.GetEnvironmentVariable("C06_SUBORDINATE_READER_PHASE") is "missing" or "current" or "withdrawn" or "terminal" or "ambiguous" or "stale")
 {
     await SubordinateCeilingSourcesFixture.Run();
     return;
