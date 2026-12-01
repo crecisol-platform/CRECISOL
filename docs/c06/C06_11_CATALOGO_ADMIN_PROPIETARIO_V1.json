@@ -5,6 +5,22 @@
   "actions": [
     {
       "family": "roles",
+      "http_route": "/api/v1/identity/owner/roles/catalog",
+      "method": "POST",
+      "normative_grantable": false,
+      "requires_verified_owner": true,
+      "requires_mfa": false,
+      "default_enabled": false,
+      "writer_flag": "CRECISOL_C06_OWNER_ROLE_LAB_ENABLED",
+      "http_flag": "CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",
+      "response": [
+        "items"
+      ],
+      "read_only": true,
+      "maximum_items": 3
+    },
+    {
+      "family": "roles",
       "http_route": "/api/v1/identity/owner/roles/prepare",
       "method": "POST",
       "normative_grantable": false,
