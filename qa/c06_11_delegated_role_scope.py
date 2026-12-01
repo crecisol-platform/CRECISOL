@@ -1170,7 +1170,7 @@ def main():
     for invariant in ('c.OwnerRole is not ("OWNER" or "tenant-owner")',
                       "a.Owner!=id.ActorId","a.OwnerMembershipId!=id.MembershipId",
                       "a.OwnerAccountRevision!=id.AccountRevision","a.OwnerMembershipRevision!=id.MembershipRevision",
-                      "b.AuthorityRevision!=a.Revision","a.ApprovalReference==Guid.Empty","a.RevokedAtUtc is not null",
+                      "b.AuthorityRevision!=a.Revision","a.ApprovalReference==Guid.Empty","b.ApprovalReference!=a.ApprovalReference","a.RevokedAtUtc is not null",
                       "(a.Actions&required)!=required","(a.Actions&~allowed)!=0","ent.Revision!=b.EntitlementRevision",
                       "p.Intent==i","p.SessionId==c.SessionId","p.FactorId==c.FactorId","p.FactorRevision==c.FactorRevision",
                       "p.HostRevision==id.HostRevision","p.CatalogRevision==id.TenantCatalogRevision","p.ConsumedAtUtc==n",
@@ -1182,22 +1182,25 @@ def main():
                       'recipient.RoleCode is not ("ADMIN" or "tenant-admin")',
                       "parent.Scope!=i.Scope","parent.Actor!=c.Identity.ActorId",
                       "parent.Revision!=i.ParentCeilingRevision","parent.RevokedAtUtc is not null",
+                      "i.ParentCeilingRevision!=1","i.ParentRootApprovalReference==Guid.Empty",
+                      "i.ParentRootApprovalReference!=e.ParentRootApprovalReference",
                       "(i.MayAssign&&!auth.MayAssign)","(i.MayRevoke&&!auth.MayRevoke)",
                       "(i.MayAssign&&!parent.MayAssign)","(i.MayRevoke&&!parent.MayRevoke)",
                       "i.SourceGrantId!=e.SourceGrantId","own.GrantRevision!=i.SourceGrantRevision",
                       "C06CaseAbacPolicy.Allows(own)","until>ownUntil","until>parent.UntilUtc","until>auth.UntilUtc",
                       "until>recipient.UntilUtc","until>c.OwnerMembershipUntilUtc","until>c.Entitlement.UntilUtc",
                       "existing.RevokedAtUtc is not null","i.ExpectedRevision!=0||e.Existing is not null",
-                      "i.ParentCeilingRevision!=0||i.SourceGrantId!=Guid.Empty||i.SourceGrantRevision!=0"):
+                      "i.ParentCeilingRevision!=0||i.ParentRootApprovalReference!=Guid.Empty||i.SourceGrantId!=Guid.Empty||i.SourceGrantRevision!=0"):
         need(invariant in owner_policy,"owner administration decision invariant missing "+invariant)
     for invariant in ("owner admin creates only absent bounded role","owner admin retires exact current role",
                       "owner admin issues exact subordinate ceiling","owner admin revokes exact current ceiling",
                       "owner admin terminal revocation needs no private read","administrator cannot administer owner ceilings or catalogue",
-                      "missing independent approval provenance","owner label is not authority",
+                      "missing independent approval provenance","replaced independent approval provenance","owner label is not authority",
                       "role preparation never authorizes mutation","ceiling preparation never authorizes mutation",
                       "retired code never resurrects","role retirement is tenant-bound",
                       "owner cannot issue own ceiling","cannot amplify administrative assign flag",
                       "cannot amplify parent revoke flag","ceiling cannot substitute actual owner ABAC",
+                      "parent must have trusted root approval","parent approval changed after preparation","terminal parent generation cannot issue",
                       "cannot reactivate revoked ceiling","cannot repeat ceiling revocation",
                       "ceiling cannot outlive ","owner administration evidence redacted"):
         need(invariant in owner_contracts,"missing owner administration contract "+invariant)
