@@ -3,6 +3,7 @@ import { identityDateLabel, identityEventLabel, identityOutcomeLabel, identityRe
 import { IdentityApiService } from '../identity/identity-api.service';
 import { DelegationEditorComponent } from './delegation-editor.component';
 import { OwnerRoleEditorComponent } from './owner-role-editor.component';
+import { OwnerCeilingEditorComponent } from './owner-ceiling-editor.component';
 import { PrivacyRequestsComponent } from './privacy-requests.component';
 import { PrivacyReviewComponent } from './privacy-review.component';
 import { InstitutionalModalComponent } from '../ui/institutional-modal/institutional-modal.component';
@@ -47,7 +48,7 @@ export class IdentityMfaComponent {
 
 @Component({
   selector: 'cs-identity-workspace', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [InstitutionalModalComponent, InstitutionalCardComponent, InstitutionalStateComponent, SecureFieldFeedbackDirective, DelegationEditorComponent, PrivacyRequestsComponent, PrivacyReviewComponent, OwnerRoleEditorComponent],
+  imports: [InstitutionalModalComponent, InstitutionalCardComponent, InstitutionalStateComponent, SecureFieldFeedbackDirective, DelegationEditorComponent, PrivacyRequestsComponent, PrivacyReviewComponent, OwnerRoleEditorComponent, OwnerCeilingEditorComponent],
   templateUrl: './identity-workspace.component.html',
   styleUrls: ['./identity-flow.component.css', './identity-workspace.component.css']
 })
