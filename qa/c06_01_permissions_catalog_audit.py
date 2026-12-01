@@ -263,6 +263,58 @@ def verify_privacy_review_overlay(source):
          "ReviewerMembershipId" not in contract,"review response discloses internal evidence")
 
 
+def verify_privacy_notice_overlay(source):
+    path=ROOT/"docs/c06/C06_11_CATALOGO_AVISOS_PRIVACIDAD_V1.json"
+    contract_path=ROOT/"backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeHttpContract.cs"
+    marker="foreach (var operation in C06PrivacyNoticeHttpContract.Operations)"
+    if marker not in source:
+        need(not path.exists() and not contract_path.exists(),"unregistered notice overlay")
+        return
+    need(source.count(marker)==1 and path.is_file() and contract_path.is_file(),"notice overlay missing")
+    data=json.loads(path.read_text(encoding="utf-8"))
+    contract=contract_path.read_text(encoding="utf-8")
+    op="privacy/notice/read"
+    pairs=re.findall(r'\["([^"]+)"\]\s*=\s*\[([^\]]*)\]',contract)
+    need(len(pairs)==1 and pairs[0][0]==op and re.findall(r'"([^"]+)"',pairs[0][1])==["requestId"],
+         "notice request contract drift")
+    need(data["schema_version"]==1 and data["authority"]=="DOCUMENTATION_ONLY_NOT_RUNTIME_AUTHORIZATION" and
+         data["scope"]=="laboratory_own_notice_discovery_only" and data["activated_normative"]==[] and
+         data["feature_gate"]=="CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED=true_and_CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED=true_and_C05_LOCAL_IDENTITY_ENABLED=true_and_local_isolation",
+         "notice gate or premature normative activation")
+    need(len(data["actions"])==1,"notice operation count drift")
+    row=data["actions"][0]
+    need(row=={"operation_code":op,"action_id":"identity.privacy.notice.read","http_method":"POST",
+         "http_route":"/api/v1/identity/"+op,"source_file":SOURCE,"realm":"tenant",
+         "authorization_from":"backend_only","denied_payload":"empty","cache_control":"no-store, private",
+         "required_fields":["requestId"],"response_fields":["requestId","publicationId","revision","status","recordedAtUtc","disposition"],
+         "boundary":"exact_own_latest_current_recipient_notice_not_fulfilment"},"notice catalog boundary drift")
+    for token in ("if (C06PrivacyNoticeHttpContract.Enabled)",marker,
+                  "if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();",
+                  'C06PrivacyNoticeHttpContract.TryApply(operation, fields["requestId"], result, out var noticeSafe)',
+                  "browserTransport.Receipt(context, operation, noticeSafe, browserSession)",
+                  "notice ? noticeFields! : review ? reviewFields!",
+                  "C06PrivacyNoticeHttpContract.Operations.Any(Operations.ContainsKey)",
+                  "C06PrivacyNoticeHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey)",
+                  "C06PrivacyNoticeHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains)",
+                  "C06PrivacyNoticeHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains)",
+                  "C06PrivacyNoticeHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains)"):
+        need(token in source,"notice transport gate missing "+token)
+    for token in ('GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED")=="true"&&',
+                  'GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED")=="true"',
+                  'Guid.TryParseExact(requestId,"D",out var selected)','r.RequestId!=selected',
+                  "if(!result.Allowed)return true","result.Value is not C06PrivacyNoticeReceipt",
+                  "r.PublicationId==Guid.Empty","r.Revision<=0","r.RecordedAtUtc.Offset!=TimeSpan.Zero",
+                  'C06PrivacyResolutionStatus.EvidenceRequested=>"evidence-requested"',
+                  'C06PrivacyResolutionStatus.Deferred=>"deferred"',
+                  'C06PrivacyResolutionStatus.NonApplicabilityResponseRecorded=>"non-applicability-recorded"',
+                  "if(status is null)return false","r.Revision.ToString(CultureInfo.InvariantCulture)",
+                  'disposition="pending"'):
+        need(token in contract,"notice closed projection missing "+token)
+    need("JsonSerializer.Serialize" not in contract and "privacy/notice/prepare" not in contract and
+         "privacy/notice/confirm" not in contract and "AuthorityEvidenceId" not in contract and
+         "CategoryExecutionId" not in contract,"notice exposes execution or internal evidence")
+
+
 def verify_catalog(data, source, program):
     need(data.get("schema_version") == 1 and data.get("authority") == "DOCUMENTATION_ONLY_NOT_RUNTIME_AUTHORIZATION",
          "inventory masquerades as a runtime authorization service")
@@ -278,6 +330,7 @@ def verify_catalog(data, source, program):
     verify_delegation_overlay(source)
     verify_privacy_requests_overlay(source)
     verify_privacy_review_overlay(source)
+    verify_privacy_notice_overlay(source)
     rows = data.get("api_actions")
     need(isinstance(rows, list), "missing catalog")
     ids, routes, codes, extras = set(), set(), set(), []
