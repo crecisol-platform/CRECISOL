@@ -116,14 +116,30 @@ public sealed partial class MySqlOperationalIdentityFlow
         finally{CryptographicOperations.ZeroMemory(data);if(stream.TryGetBuffer(out var buffer))CryptographicOperations.ZeroMemory(buffer.AsSpan());}
     }
 
-    private async Task<OperationalIdentityResult> C06OwnerCeilingTransition(Unit u,byte[] tenant,byte[] actor,
-        Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
-        Dictionary<string,object> sessionFactor,int idle,OperationalIdentityRequest r,CancellationToken ct)
+    private static async Task<C06DelegationCeiling?> ReadOwnerCeilingTarget(Unit u,byte[] tenant,byte[] recipientId,
+        byte[] branch,byte[] resource,C06DelegationScope scope,C06CeilingRecipient recipient)
     {
-        if(Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED")!="true"||
-           !r.Host.EndsWith(".example.test",StringComparison.Ordinal)||!u.VerifiedActor||u.VerifiedHost is null||
-           !await HasCurrentTerms(u,tenant,actor))return new(false);
-        var selected=ParseOwnerCeiling(r,DbTenant(tenant));if(selected is null)return new(false);
+        var row=await u.One("""
+            SELECT revision,may_assign,may_revoke,valid_from_utc,valid_until_utc,revoked_at_utc
+            FROM c06_delegation_ceiling WHERE tenant_id=@t AND actor_membership_id=@m AND branch_id=@b
+              AND resource_id=@r AND action_id='identity.private.read' FOR SHARE
+            """,("t",tenant),("m",recipientId),("b",branch),("r",resource));
+        return OwnerCeilingRow(row,scope,recipient.Actor,recipient.MembershipId);
+    }
+
+    private sealed record OwnerCeilingEvidence(C06LockedCeilingAdminEvidence Evidence,byte[] ResourceOwner,
+        Dictionary<string,object> StepFactor)
+    {
+        public override string ToString()=>"OwnerCeilingEvidence[redacted]";
+    }
+
+    // Shared read-only, locked validation for discovery and mutation.
+    // The mutation separately consumes operation-specific MFA and appends its event.
+    private async Task<OwnerCeilingEvidence?> ReadOwnerCeilingEvidence(Unit u,byte[] tenant,byte[] actor,
+        Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
+        Dictionary<string,object> sessionFactor,int idle,OwnerCeilingSelection selected,CancellationToken ct)
+    {
+        if(!u.VerifiedActor||u.VerifiedHost is null)return null;
         var issuing=selected.Command==C06CeilingAdminCommand.Issue;
         var branch=selected.Branch.ToByteArray(true);var resource=selected.Resource.ToByteArray(true);
         var recipientId=selected.RecipientMembership.ToByteArray(true);
@@ -140,7 +156,7 @@ public sealed partial class MySqlOperationalIdentityFlow
             FROM c05_identity_membership m JOIN c05_identity_account a ON a.account_id=m.account_id
             WHERE m.tenant_id=@t AND m.membership_id=@m FOR SHARE
             """,("t",tenant),("m",recipientId));
-        if(scoped is null||target is null)return new(false);
+        if(scoped is null||target is null)return null;
         var targetAccount=Bytes(target,"account_id");var resourceOwner=Bytes(scoped,"owner_account_id");
         var recipient=new C06CeilingRecipient(DbTenant(Bytes(target,"tenant_id")),DbActor(targetAccount),
             DbId(Bytes(target,"membership_id")),Number(target,"approval_revision"),Number(target,"security_revision"),
@@ -150,16 +166,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         var i=new C06CeilingAdminIntent(selected.Binding,selected.ExpectedRevision,selected.Command,scope,recipient.Actor,
             selected.RecipientMembership,selected.RecipientMembershipRevision,selected.RecipientAccountRevision,
             selected.MayAssign,selected.MayRevoke,selected.Until,issuing?1:0,selected.Root,selected.Source,selected.SourceRevision);
-        async Task<C06DelegationCeiling?> LockTarget()
-        {
-            var row=await u.One("""
-                SELECT revision,may_assign,may_revoke,valid_from_utc,valid_until_utc,revoked_at_utc
-                FROM c06_delegation_ceiling WHERE tenant_id=@t AND actor_membership_id=@m AND branch_id=@b
-                  AND resource_id=@r AND action_id='identity.private.read' FOR SHARE
-                """,("t",tenant),("m",recipientId),("b",branch),("r",resource));
-            return OwnerCeilingRow(row,scope,recipient.Actor,recipient.MembershipId);
-        }
-        var existing=await LockTarget();
+        var existing=await ReadOwnerCeilingTarget(u,tenant,recipientId,branch,resource,scope,recipient);
         // Terminal withdrawal must name the immutable exact issuance. Do not
         // demand that the withdrawn root or original grant remain live.
         if(!issuing)
@@ -180,18 +187,18 @@ public sealed partial class MySqlOperationalIdentityFlow
                 LIMIT 2 FOR SHARE
                 """,("t",tenant),("prior",selected.PriorIssue.ToByteArray(true)),("m",recipientId),
                 ("b",branch),("r",resource),("recipient",targetAccount));
-            if(prior is null)return new(false);
+            if(prior is null)return null;
         }
         var stepFactor=await u.One("""
             SELECT * FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_kind=1
               AND factor_state=1 AND revoked_at_utc IS NULL FOR UPDATE
             """,("a",actor));
-        if(stepFactor is null)return new(false);
-        var clock=await u.One("SELECT UTC_TIMESTAMP(6) AS trusted_now_utc");if(clock is null)return new(false);
+        if(stepFactor is null)return null;
+        var clock=await u.One("SELECT UTC_TIMESTAMP(6) AS trusted_now_utc");if(clock is null)return null;
         var now=Utc(clock,"trusted_now_utc");
         var identity=ResolveC06TenantContextFromLockedRows(u.VerifiedHost,tenant,account,member,session,sessionFactor,idle,now);
         var authority=await u.OwnerAuthoritySources().ReadAuthorityAsync(identity,i.Binding,scope,ct);
-        if(authority is null)return new(false);
+        if(authority is null)return null;
         var context=new C06OwnerAdminContext(identity,Text(member,"role_code"),authority.OwnerMembershipUntilUtc,
             DbId(Bytes(session,"session_id")),DbId(Bytes(stepFactor,"factor_id")),Number(stepFactor,"factor_revision"),
             authority.Authority,authority.Entitlement,null,now);
@@ -200,7 +207,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         {
             var root=await u.OwnerAuthoritySources().ReadRootAsync(identity,scope,selected.Root,1,
                 selected.Source,selected.SourceRevision,i.Binding.EntitlementRevision,ct);
-            if(root is null)return new(false);
+            if(root is null)return null;
             parent=root.EffectiveCeiling;
             var own=await u.One("""
                 SELECT grant_id,tenant_id,account_id,branch_id,resource_id,permission_code,scope_kind,grant_revision,
@@ -212,7 +219,7 @@ public sealed partial class MySqlOperationalIdentityFlow
                 LIMIT 2 FOR SHARE
                 """,("t",tenant),("a",actor),("b",branch),("r",resource),("now",now.UtcDateTime));
             if(own is null||DbId(Bytes(own,"grant_id"))!=root.SourceGrantId||
-               Number(own,"grant_revision")!=root.SourceRevision)return new(false);
+               Number(own,"grant_revision")!=root.SourceRevision)return null;
             ownRead=new()
             {
                 Identity=identity,ResourceTenant=scope.Tenant,ResourceBranch=scope.Branch,ResourceId=scope.Resource,
@@ -229,7 +236,28 @@ public sealed partial class MySqlOperationalIdentityFlow
         }
         var evidence=new C06LockedCeilingAdminEvidence(context,i,scope,Number(scoped,"branch_active")==1,
             Number(scoped,"resource_state")==1,recipient,existing,parent,ownRead,selected.Root,selected.Source);
-        if(!C06OwnerAdministrationPolicy.CanPrepareCeiling(evidence))return new(false);
+        if(!C06OwnerAdministrationPolicy.CanPrepareCeiling(evidence))return null;
+        return new(evidence,resourceOwner,stepFactor);
+    }
+
+    private async Task<OperationalIdentityResult> C06OwnerCeilingTransition(Unit u,byte[] tenant,byte[] actor,
+        Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
+        Dictionary<string,object> sessionFactor,int idle,OperationalIdentityRequest r,CancellationToken ct)
+    {
+        if(Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED")!="true"||
+           !r.Host.EndsWith(".example.test",StringComparison.Ordinal)||!u.VerifiedActor||u.VerifiedHost is null||
+           !await HasCurrentTerms(u,tenant,actor))return new(false);
+        var selected=ParseOwnerCeiling(r,DbTenant(tenant));if(selected is null)return new(false);
+        var loaded=await ReadOwnerCeilingEvidence(u,tenant,actor,account,member,session,sessionFactor,idle,selected,ct);
+        if(loaded is null)return new(false);
+        var evidence=loaded.Evidence;var context=evidence.Context;var identity=context.Identity;var now=context.NowUtc;
+        var i=evidence.Intent;var scope=evidence.VerifiedScope;var recipient=evidence.Recipient;var existing=evidence.Existing;
+        var issuing=selected.Command==C06CeilingAdminCommand.Issue;
+        var branch=selected.Branch.ToByteArray(true);var resource=selected.Resource.ToByteArray(true);
+        var recipientId=selected.RecipientMembership.ToByteArray(true);
+        var targetAccount=recipient.Actor.Value.ToByteArray(true);
+        var resourceOwner=loaded.ResourceOwner;var stepFactor=loaded.StepFactor;
+        Task<C06DelegationCeiling?> LockTarget()=>ReadOwnerCeilingTarget(u,tenant,recipientId,branch,resource,scope,recipient);
         var binding=OwnerCeilingBinding(evidence,selected.PriorIssue,resourceOwner,r.Host,sessionFactor);
         var sessionId=Bytes(session,"session_id");var membership=Bytes(member,"membership_id");var factorId=Bytes(stepFactor,"factor_id");
         try
