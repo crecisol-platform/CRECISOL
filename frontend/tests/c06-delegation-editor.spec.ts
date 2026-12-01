@@ -3,7 +3,7 @@
  */
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { decodeDelegationPage, decodeInspection } from '../src/app/identity/delegation-client.model';
+import { decodeDelegationPage, decodeInspection, decodeOwnerRoleCatalog, decodeOwnerRoleReceipt, type OwnerRoleChoice } from '../src/app/identity/delegation-client.model';
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const selector={branchId:'11111111-2222-4333-8444-555555555555',resourceId:'22222222-3333-4444-8555-666666666666',
   membershipId:'33333333-4444-4555-8666-777777777777',roleId:'44444444-5555-4666-8777-888888888888'};
@@ -185,4 +185,140 @@ test('C06 later revocation preserves revision three in both requests',async({pag
   await expect(dialog).not.toBeVisible();
   expect(writes).toHaveLength(2);expect(writes[0].grantRevision).toBe('3');
   expect(writes[0].command).toBe('revoke');expect(writes[1].grantRevision).toBe('3');
+});
+
+
+// Separate owner role workflow. Mocked transport proves presentation only;
+// E2 exercises the real authenticated MySQL and MFA implementation.
+const ownerChoice:OwnerRoleChoice={
+  authorityId:'91000000-1111-4111-8111-111111111111',
+  approvalReference:'96000000-1111-4111-8111-111111111111',
+  authorityRevision:'1',entitlementRevision:'9007199254740993',
+  roleId:'66000000-1111-4111-8111-111111111111',
+  roleCode:'tenant-viewer',command:'create',expectedRevision:'0'
+};
+const ownerRetire:OwnerRoleChoice={...ownerChoice,roleId:'61000000-1111-4111-8111-111111111111',
+  roleCode:'tenant-staff',command:'retire',expectedRevision:'1'};
+test('C06 owner role decoder accepts exact intents and rejects malformed catalog or receipt',()=>{
+  expect(decodeOwnerRoleCatalog({items:[ownerChoice,ownerRetire]})).toHaveLength(2);
+  expect(decodeOwnerRoleCatalog({items:[]})).toHaveLength(0);
+  for(const items of [[ownerChoice,ownerChoice],[ownerChoice,{...ownerRetire,roleId:ownerChoice.roleId.toUpperCase()}],
+    [{...ownerChoice,roleCode:'tenant-owner'}],[{...ownerChoice,expectedRevision:'1'}],
+    [{...ownerChoice,entitlementRevision:'01'}],[{...ownerChoice,entitlementRevision:'9223372036854775808'}],
+    [{...ownerChoice,authorityId:ownerChoice.approvalReference}],[{...ownerChoice,tenantId:selector.branchId}],
+    [{...ownerChoice,roleId:'00000000-0000-0000-0000-000000000000'}]])
+    expect(()=>decodeOwnerRoleCatalog({items})).toThrow('delegation_invalid');
+  expect(()=>decodeOwnerRoleReceipt({roleId:ownerChoice.roleId,revision:'1',status:'created'},ownerChoice)).not.toThrow();
+  for(const value of [{roleId:ownerRetire.roleId,revision:'1',status:'created'},
+    {roleId:ownerChoice.roleId,revision:'2',status:'retired'},
+    {roleId:ownerChoice.roleId,revision:'1',status:'created',secret:'unexpected'}])
+    expect(()=>decodeOwnerRoleReceipt(value,ownerChoice)).toThrow('delegation_invalid');
+});
+
+async function setupOwner(page:Page,mode:'ok'|'denied'|'malformed'|'confirm-denied'='ok'){
+  let choices:readonly OwnerRoleChoice[]=[ownerChoice,ownerRetire];
+  const writes:Array<Record<string,string>>=[];
+  await page.route('**/api/v1/**',route=>route.fulfill({status:404,body:''}));
+  await page.route('**/api/v1/identity/browser/restore',route=>route.fulfill({json:{
+    csrfToken:'a'.repeat(64),expiresAtUtc:new Date(Date.now()+30*60_000).toISOString(),idleMinutes:30
+  }}));
+  await page.route('**/api/v1/identity/sessions/keepalive',route=>route.fulfill({json:{accepted:true}}));
+  await page.route('**/api/v1/identity/owner/roles/catalog',route=>{
+    expect(route.request().postDataJSON()).toEqual({});
+    if(mode==='denied')return route.fulfill({status:401,body:''});
+    return route.fulfill({json:{items:mode==='malformed'?[{...ownerChoice,roleCode:'tenant-owner'}]:choices}});
+  });
+  await page.route('**/api/v1/identity/owner/roles/prepare',route=>{
+    const body=route.request().postDataJSON();writes.push(body);
+    expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
+    expect(choices).toContainEqual(body);
+    return route.fulfill({json:{challenge:'c'.repeat(64),expiresAtUtc:new Date(Date.now()+240_000).toISOString()}});
+  });
+  await page.route('**/api/v1/identity/owner/roles/confirm',route=>{
+    const body=route.request().postDataJSON();writes.push(body);
+    expect(body).toEqual({...writes[writes.length-2],challenge:'c'.repeat(64),code:'123456'});
+    if(mode==='confirm-denied')return route.fulfill({status:401,body:''});
+    choices=choices.flatMap(c=>c.roleId!==body.roleId?[c]:c.command==='create'?[{...c,command:'retire' as const,expectedRevision:'1' as const}]:[]);
+    return route.fulfill({json:{roleId:body.roleId,revision:body.command==='create'?'1':'2',
+      status:body.command==='create'?'created':'retired'}});
+  });
+  await page.goto('/cuenta?vista=administracion');
+  await expect(page.getByRole('navigation',{name:'Mi cuenta'})).toBeVisible();
+  return writes;
+}
+for(const viewport of sizes)test('C06 owner roles accessible secure workflow '+viewport.width,async({page},info)=>{
+  await page.setViewportSize(viewport);const writes=await setupOwner(page);
+  const section=page.getByRole('region',{name:'Administración de roles'});
+  await expect(section).toBeVisible();
+  await section.getByRole('button',{name:'Gestionar roles'}).click();
+  await expect(section.getByRole('list',{name:'Roles autorizados'}).getByRole('listitem')).toHaveCount(2);
+  const ratio=await section.evaluate(el=>{
+    const grid=el.closest('.identity-workspace');if(!grid)return 0;
+    const style=getComputedStyle(grid);
+    const available=grid.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+    return available>0?el.getBoundingClientRect().width/available:0;
+  });
+  expect(ratio).toBeGreaterThanOrEqual(.95);
+  await expect(section).not.toContainText(ownerChoice.authorityId);
+  await expect(section).not.toContainText(ownerChoice.approvalReference);
+  await expect(section).not.toContainText(ownerChoice.roleId);
+  await capture(page,info,'owner-role-catalog-'+viewport.width);
+  await section.getByRole('button',{name:'Revisar registro de Consulta'}).click();
+  const dialog=page.getByRole('dialog',{name:'Revisión de rol'});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('El registro no asigna permisos', {exact:false})).toBeVisible();
+  await capture(page,info,'owner-role-review-'+viewport.width);
+  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await expect(dialog.getByLabel('Código de seis dígitos')).toBeVisible();
+  await expectMfaInsideContent(page,'Revisión de rol','Confirmar registro');
+  await capture(page,info,'owner-role-mfa-'+viewport.width);
+  await dialog.getByLabel('Código de seis dígitos').fill('123456');
+  await dialog.getByRole('button',{name:'Confirmar registro'}).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(section.getByText('Rol registrado por el servidor.',{exact:true})).toBeVisible();
+  await expect(section.getByRole('button',{name:'Revisar retiro de Consulta'})).toBeVisible();
+  expect(writes).toEqual([ownerChoice,{...ownerChoice,challenge:'c'.repeat(64),code:'123456'}]);
+  const stored=await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}));
+  expect(stored).not.toContain(ownerChoice.approvalReference);expect(stored).not.toContain('c'.repeat(64));
+  await capture(page,info,'owner-role-success-'+viewport.width);
+});
+test('C06 owner retirement warns about terminal change and clears failed MFA',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844});const writes=await setupOwner(page,'confirm-denied');
+  const section=page.getByRole('region',{name:'Administración de roles'});
+  await section.getByRole('button',{name:'Gestionar roles'}).click();
+  await section.getByRole('button',{name:'Revisar retiro de Colaborador'}).click();
+  const dialog=page.getByRole('dialog',{name:'Revisión de rol'});
+  await expect(dialog.getByText('El retiro es definitivo.',{exact:false})).toBeVisible();
+  await capture(page,info,'owner-role-retire-review-390');
+  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await expectMfaInsideContent(page,'Revisión de rol','Confirmar retiro');
+  await capture(page,info,'owner-role-retire-mfa-390');
+  await dialog.getByLabel('Código de seis dígitos').fill('123456');
+  await dialog.getByRole('button',{name:'Confirmar retiro'}).click();
+  await expect(dialog.getByText('No se pudo confirmar el resultado.',{exact:false})).toBeVisible();
+  await expect(dialog.getByLabel('Código de seis dígitos')).toHaveCount(0);
+  await capture(page,info,'owner-role-denial-390');
+  await dialog.getByRole('button',{name:'Cerrar ventana'}).click();
+  await expect(section.getByRole('list',{name:'Roles autorizados'})).toHaveCount(0);
+  await expect(section.getByText('Roles no disponibles',{exact:true})).toBeVisible();
+  expect(writes).toEqual([ownerRetire,{...ownerRetire,challenge:'c'.repeat(64),code:'123456'}]);
+});
+for(const mode of ['denied','malformed'] as const)test('C06 owner role feature is hidden when '+mode,async({page})=>{
+  const received=page.waitForResponse(r=>r.url().endsWith('/owner/roles/catalog'));
+  await setupOwner(page,mode);await received;
+  await expect(page.getByRole('region',{name:'Administración de roles'})).toHaveCount(0);
+});
+test('C06 canceling role confirmation never repeats MFA or retains the challenge',async({page})=>{
+  const writes=await setupOwner(page);
+  const section=page.getByRole('region',{name:'Administración de roles'});
+  await section.getByRole('button',{name:'Gestionar roles'}).click();
+  await section.getByRole('button',{name:'Revisar registro de Consulta'}).click();
+  const dialog=page.getByRole('dialog',{name:'Revisión de rol'});
+  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await expect(dialog.getByLabel('Código de seis dígitos')).toBeVisible();
+  await dialog.getByLabel('Código de seis dígitos').fill('123456');
+  await dialog.getByRole('button',{name:'Cerrar ventana'}).click();
+  await section.getByRole('button',{name:'Revisar retiro de Colaborador'}).click();
+  await expect(dialog.getByLabel('Código de seis dígitos')).toHaveCount(0);
+  expect(writes).toEqual([ownerChoice]);
 });
