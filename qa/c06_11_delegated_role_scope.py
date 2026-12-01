@@ -8,6 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 BASE="076118ab5370e1fcbc7bfe0f1caefe07a664365b"
 PATHS=frozenset(["backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md",".github/workflows/c06-11-delegated-role-policy.yml","qa/c06_11_delegated_role_scope.py","qa/c06_02_role_model_audit.py","database/migrations/024_c06_delegated_role_ledger.sql","database/migrations/024_c06_delegated_role_ledger.down.sql","database/tests/c06_11_delegated_role_mysql.sh","qa/c06_07_privacy_scope.py","qa/c06_08_query_scope.py","qa/c06_09_delivery_scope.py","qa/c06_10_offensive_scope.py","qa/c06_07_privacy_audits.py","qa/c06_09_delivery_audits.py","qa/c06_10_offensive_audits.py","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06DelegationLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj","backend/tests/Crecisol.C06Delegation.MySqlTests/Program.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Delegation.cs","backend/src/Crecisol.Application/Identity/C06DelegationPreparation.cs","database/migrations/025_c06_delegation_confirmation.sql","database/migrations/025_c06_delegation_confirmation.down.sql","backend/tests/Crecisol.C06Delegation.FlowTests/Program.cs","backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj","qa/c06_03_context_audits.py","qa/c06_04_abac_audits.py","qa/c06_05_stepup_audits.py","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs","database/migrations/026_c06_delegation_authority.sql","database/migrations/026_c06_delegation_authority.down.sql","qa/c05_sha1_exclusive_audits.py","backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs","backend/src/Crecisol.Api/Contracts/C06DelegationHttpContract.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V1.json","qa/c06_01_permissions_catalog_audit.py","backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs","qa/c06_06_exceptional_scope.py","backend/src/Crecisol.Application/Identity/C06DelegationInspection.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V2.json","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegationCatalog.cs","backend/src/Crecisol.Application/Identity/C06DelegationCatalog.cs","docs/c06/C06_11_CATALOGO_DELEGACION_V3.json","frontend/src/app/identity/identity-api.service.ts","frontend/src/app/identity/delegation-client.model.ts","frontend/src/app/pages/delegation-editor.component.ts","frontend/src/app/pages/delegation-editor.component.html","frontend/src/app/pages/delegation-editor.component.css","frontend/src/app/pages/identity-flow-views.component.ts","frontend/src/app/pages/identity-workspace.component.html","frontend/tests/c06-delegation-editor.spec.ts","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyRequests.cs","backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs","backend/src/Crecisol.Application/Identity/C06PrivacyRequestContracts.cs","backend/src/Crecisol.Api/Contracts/C06PrivacyRequestHttpContract.cs","database/migrations/027_c06_privacy_requests.sql","database/migrations/027_c06_privacy_requests.down.sql","docs/c06/C06_11_CATALOGO_PRIVACIDAD_V1.json","backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyRequestFixture.cs","frontend/src/app/identity/privacy-request-client.model.ts","frontend/src/app/pages/privacy-requests.component.ts","frontend/src/app/pages/privacy-requests.component.html","frontend/src/app/pages/privacy-requests.component.css","frontend/tests/c06-privacy-requests.spec.ts","database/migrations/028_c06_delegation_cycle_head.sql","database/migrations/028_c06_delegation_cycle_head.down.sql","qa/c06_08_query_audits.py","qa/c06_06_exceptional_audits.py","database/migrations/029_c06_privacy_review_ledger.sql","database/migrations/029_c06_privacy_review_ledger.down.sql","database/tests/c06_11_privacy_review_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyReviewLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/PrivacyReviewWriterFixture.cs","database/migrations/030_c06_privacy_review_confirmation.sql","database/migrations/030_c06_privacy_review_confirmation.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReview.cs","backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyReviewMfaFixture.cs","database/tests/c06_11_privacy_review_mfa_fixture.sh","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReviewCatalog.cs","backend/src/Crecisol.Api/Contracts/C06PrivacyReviewHttpContract.cs","database/migrations/031_c06_privacy_review_queue_index.sql","database/migrations/031_c06_privacy_review_queue_index.down.sql","docs/c06/C06_11_CATALOGO_REVISION_PRIVACIDAD_V1.json","frontend/src/app/identity/privacy-review-client.model.ts","frontend/src/app/pages/privacy-review.component.ts","frontend/src/app/pages/privacy-review.component.html","frontend/src/app/pages/privacy-review.component.css","frontend/tests/c06-privacy-review.spec.ts","database/tests/c06_04_abac_mysql.sh","docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json","backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs","database/migrations/032_c06_privacy_resolution_evidence.sql","database/migrations/032_c06_privacy_resolution_evidence.down.sql","database/tests/c06_11_privacy_resolution_sources_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyResolutionSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/PrivacyResolutionSourcesFixture.cs","database/migrations/033_c06_privacy_notice.sql","database/migrations/033_c06_privacy_notice.down.sql","database/tests/c06_11_privacy_notice_fixture.sh","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyNotice.cs","backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyNoticeFixture.cs","backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeHttpContract.cs","docs/c06/C06_11_CATALOGO_AVISOS_PRIVACIDAD_V1.json","frontend/src/app/identity/privacy-notice-client.model.ts","backend/src/Crecisol.Domain/Authorization/C06OwnerAdministrationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/OwnerAdministrationContracts.cs","qa/c05_operational_flow_e2e.mjs","database/migrations/034_c06_owner_authority_sources.sql","database/migrations/034_c06_owner_authority_sources.down.sql","database/tests/c06_11_owner_authority_sources_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06OwnerAuthoritySources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/OwnerAuthoritySourcesFixture.cs","database/migrations/035_c06_owner_role_transition.sql","database/migrations/035_c06_owner_role_transition.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerRoles.cs","backend/tests/Crecisol.C06Delegation.FlowTests/OwnerRoleFlowFixture.cs","database/tests/c06_11_owner_role_flow_fixture.sh","backend/src/Crecisol.Domain/Authorization/C06SubordinateCeilingUsePolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/SubordinateCeilingUseContracts.cs","database/migrations/036_c06_owner_ceiling_transition.sql","database/migrations/036_c06_owner_ceiling_transition.down.sql","database/tests/c06_11_owner_ceiling_storage_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06SubordinateCeilingSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/SubordinateCeilingSourcesFixture.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerCeilings.cs"])
 PATHS=PATHS | {"backend/tests/Crecisol.C06Delegation.FlowTests/OwnerCeilingFlowFixture.cs","database/tests/c06_11_owner_ceiling_flow_fixture.sh"}
+PATHS=PATHS | {"backend/src/Crecisol.Application/Identity/C06OwnerAdministrationContracts.cs","backend/src/Crecisol.Api/Contracts/C06OwnerAdminHttpContract.cs","docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json"}
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -401,6 +402,7 @@ HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalI
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].extend([["return await C06ReadDelegatedCase(u, tenant, actor, account, member, session, factor, idle, r);","return await C06ReadDelegatedCase(u, tenant, actor, account, member, session, factor, idle, r, ct);"]])
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].extend([["            or \"owner/roles/prepare\" or \"owner/roles/confirm\"","            or \"owner/roles/prepare\" or \"owner/roles/confirm\"\n            or \"owner/ceilings/prepare\" or \"owner/ceilings/confirm\""]])
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].extend([["        // Explicit C06-11 laboratory overlay; historical HTTP operations remain unchanged.","        // Internal ceiling administration: default-denied laboratory only, no HTTP route.\n        if (r.Operation is \"owner/ceilings/prepare\" or \"owner/ceilings/confirm\")\n            return await C06OwnerCeilingTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);\n        // Explicit C06-11 laboratory overlay; historical HTTP operations remain unchanged."]])
+HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].extend([["        // Notice discovery is a separate read-only laboratory surface.","        // Owner administration is a separate, default-disabled laboratory\n        // surface. It neither registers a normative action nor confers authority.\n        if (C06OwnerAdminHttpContract.Operations.Any(Operations.ContainsKey) ||\n            C06OwnerAdminHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||\n            C06OwnerAdminHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||\n            C06OwnerAdminHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||\n            C06OwnerAdminHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||\n            C06OwnerAdminHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains))\n            throw new InvalidOperationException(\"Owner administration route inventory collision.\");\n        foreach (var operation in C06OwnerAdminHttpContract.Operations.Where(C06OwnerAdminHttpContract.EnabledFor))\n        {\n            var selected = operation;\n            endpoints.MapPost(\"/api/v1/identity/\" + selected,\n                (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));\n        }\n        // Notice discovery is a separate read-only laboratory surface."],["        var expectedFields = notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];","        var ownerAdmin = C06OwnerAdminHttpContract.TryFields(operation, out var ownerFields);\n        var expectedFields = ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];"],["        if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();","        if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();\n        if (ownerAdmin && !C06OwnerAdminHttpContract.EnabledFor(operation)) return Results.NotFound();"],["                    if (review && name == \"code\" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))","                    if ((review || ownerAdmin) && name == \"code\" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))"],["            if (notice)\n            {","            if (ownerAdmin)\n            {\n                if (!C06OwnerAdminHttpContract.TryApply(operation, fields, result, out var ownerSafe))\n                    return Results.Unauthorized();\n                if (browser) return browserTransport.Receipt(context, operation, ownerSafe, browserSession);\n                return ownerSafe.Allowed ? Results.Ok(ownerSafe.Value) : Results.Unauthorized();\n            }\n            if (notice)\n            {"]])
 HISTORICAL_MODS=frozenset(HISTORICAL_EDITS) | {"qa/c06_02_role_model_audit.py"}
 
 def historical_product_end():
@@ -910,10 +912,24 @@ def main():
     notice_overlay=load_catalog("docs/c06/C06_11_CATALOGO_AVISOS_PRIVACIDAD_V1.json")
     need(notice_overlay["activated_normative"]==[],"notice activated normative permissions")
     expected_routes.append({r["http_route"] for r in notice_overlay["actions"]})
-    need([len(group) for group in expected_routes]==[75,4,5,3,4,1] and
-         len(set().union(*expected_routes))==92,"reviewed identity route inventory collision")
+    owner_overlay=load_catalog("docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json")
+    need(owner_overlay["activated_normative"]==[] and owner_overlay["authority"]=="LAB_ONLY_NOT_GRANTABLE" and
+         owner_overlay["schema_version"]==1 and len(owner_overlay["actions"])==4,
+         "owner administrative transport cannot activate normative actions")
+    for family in ("roles","ceilings"):
+        expected_group={"/api/v1/identity/owner/"+family+"/"+command for command in ("prepare","confirm")}
+        rows=[row for row in owner_overlay["actions"] if row["family"]==family]
+        need(len(rows)==2 and {r["http_route"] for r in rows}==expected_group and
+             all(r["method"]=="POST" and r["normative_grantable"] is False and r["requires_verified_owner"] is True and
+                 r["requires_mfa"]==(r["http_route"].endswith("/confirm")) and r["default_enabled"] is False and
+                 r["writer_flag"]=="CRECISOL_C06_OWNER_"+("ROLE" if family=="roles" else "CEILING")+"_LAB_ENABLED" and
+                 r["http_flag"]=="CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED" for r in rows),
+             "owner transport metadata drift")
+        expected_routes.append(expected_group)
+    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,2,2] and
+         len(set().union(*expected_routes))==96,"reviewed identity route inventory collision")
     wire_fixture=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs").read_text(encoding="utf-8")
-    for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice"),expected_routes):
+    for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice","OwnerRole","OwnerCeiling"),expected_routes):
         matches=re.findall(r"private static readonly string\[\] "+label+r"Routes\s*=\s*\[([\s\S]*?)\];",wire_fixture)
         need(len(matches)==1,"missing route oracle "+label)
         routes=re.findall(r'"([^"]+)"',matches[0])
@@ -1221,8 +1237,8 @@ def main():
     need("OwnerAdministrationContracts.Run(Check,identity,scope,OwnRead());" in owner_runner and
          "OWNER ADMINISTRATION DOMAIN contracts=" in owner_runner,
          "owner administration contract runner missing")
-    need("C06OwnerAdministrationPolicy" not in transport and "C06OwnerAdmin" not in wire_fixture,
-         "owner administration domain must not activate routes or grants")
+    need("C06OwnerAdministrationPolicy" not in transport and "C06OwnerAdministrationPolicy" not in wire_fixture,
+         "owner domain policy must not be substituted by HTTP")
     quota_oracle=(ROOT/"qa/c05_operational_flow_e2e.mjs").read_text(encoding="utf-8")
     for invariant in ("const abacBuckets=","const limits=[80,400,40]","const capacity=[20,20,12]",
                       "await until(()=>abacWindow()>abacStart","const response=await api('private/read',fields,token,host)",
@@ -1366,8 +1382,9 @@ def main():
                       "INSERT INTO c06_owner_role_event","stored.ByCode!=role","role.Revision!=decision.NextRevision"):
         need(invariant in role_flow,"owner role flow guard missing "+invariant)
     need("INSERT INTO c06_delegation_role" not in role_flow and "UPDATE c06_delegation_role" not in role_flow and
-         "CommitAsync" not in role_flow and "owner/roles/" not in transport and "owner/roles/" not in wire_fixture,
-         "owner role flow must use atomic event and remain unregistered")
+         "CommitAsync" not in role_flow and "owner/roles/" not in transport and
+         "new C06OwnerRoleReceipt(" in role_flow and "new C06OwnerAdminPreparation(" in role_flow,
+         "owner role flow must use atomic event and closed receipts only")
     for invariant in ("role composition disabled by default","employee cannot borrow owner authority",
                       "foreign host cannot use owner session","owner role cannot be minted",
                       "owner role preparation not registered in HTTP","another session cannot consume exact challenge",
@@ -1799,8 +1816,9 @@ def main():
     need(auth_flow.count('if (r.Operation is "owner/ceilings/prepare" or "owner/ceilings/confirm")')==1 and
          auth_flow.count("return await C06OwnerCeilingTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);")==1 and
          'Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED")!="true"' in ceiling_writer and
-         "owner/ceilings/" not in transport and "C06OwnerCeilingTransition" not in transport,
-         "only default-denied internal laboratory dispatch; no new HTTP registration")
+         "owner/ceilings/" not in transport and "C06OwnerCeilingTransition" not in transport and
+         "new C06OwnerCeilingReceipt(" in ceiling_writer and "new C06OwnerAdminPreparation(" in ceiling_writer,
+         "only default-denied laboratory dispatch and closed receipts")
     live_ceiling=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/OwnerCeilingFlowFixture.cs").read_text(encoding="utf-8")
     live_sql=(ROOT/"database/tests/c06_11_owner_ceiling_flow_fixture.sh").read_text(encoding="utf-8")
     for invariant in ("writer disabled by default","administrator cannot borrow owner approval",
@@ -1848,7 +1866,50 @@ def main():
          "test writer cannot mint raw ceilings or approvals; rollback principal cannot insert final event")
     need("backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerCeilings.cs" in workflow,
          "candidate ceiling writer must trigger isolated compilation")
-    print("PASS C06-11 DELEGATION 131 isolated paths; effective provenance gates all delegated operations; internal owner ceiling lab flow candidate")
+    admin_http=(ROOT/"backend/src/Crecisol.Api/Contracts/C06OwnerAdminHttpContract.cs").read_text(encoding="utf-8")
+    admin_receipts=(ROOT/"backend/src/Crecisol.Application/Identity/C06OwnerAdministrationContracts.cs").read_text(encoding="utf-8")
+    for invariant in ('Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED")=="true"',
+                      'Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED")=="true"',
+                      'Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED")=="true"',
+                      "names.Any(n=>!intent.ContainsKey(n))","if(!result.Allowed)return true;",
+                      "result.Value is not C06OwnerAdminPreparation proof",
+                      "proof.ExpiresAtUtc>sessionUntil","proof.ExpiresAtUtc>now.AddMinutes(5)",
+                      "result.Value is not C06OwnerRoleReceipt receipt","receipt.RoleId!=roleId",
+                      "result.Value is not C06OwnerCeilingReceipt receipt","receipt.EventId==Guid.Empty",
+                      'receipt.Status!=(command=="issue"?"issued":"revoked")',
+                      'receipt.Status!=(command=="create"?"created":"retired")'):
+        need(invariant in admin_http,"closed owner transport invariant missing "+invariant)
+    need(admin_receipts.count("public sealed record C06Owner")==3 and admin_receipts.count("redacted;not_authorization")==3 and
+         "JsonSerializer" not in admin_http and "value=result.Value" not in admin_http,
+         "owner HTTP must project only sealed typed receipts")
+    for invariant in ("C06OwnerAdminHttpContract.Operations.Where(C06OwnerAdminHttpContract.EnabledFor)",
+                      "ownerAdmin && !C06OwnerAdminHttpContract.EnabledFor(operation)",
+                      "C06OwnerAdminHttpContract.TryApply(operation, fields, result, out var ownerSafe)",
+                      "browserTransport.Receipt(context, operation, ownerSafe, browserSession)",
+                      '(review || ownerAdmin) && name == "code"'):
+        need(invariant in transport,"owner transport gate missing "+invariant)
+    for invariant in ('GetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED")=="true"',
+                      'Include("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED",OwnerRoleRoutes)',
+                      'Include("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED",OwnerCeilingRoutes)'):
+        need(invariant in wire_fixture,"independent route oracle missing "+invariant)
+    for source in (role_tests,live_ceiling):
+        for invariant in ("HTTP opt-in alone cannot enable owner writer","owner HTTP denial is neutral",
+                          "owner HTTP receipt never cacheable","owner HTTP preserves authenticated browser session",
+                          "owner HTTP preparation exposes only exact challenge and expiry",
+                          "owner HTTP challenge opaque","csrf:false",
+                          'origin:"https://untrusted.example.test"','extraHeader:"X-Tenant-Id"',
+                          'new string(\'A\',32)','await OwnerReject('):
+            need(invariant in source,"real owner HTTP oracle missing "+invariant)
+    need('Receipt(await OwnerHttp(confirm,Confirm(create,challenge,firstCode))' in role_tests and
+         'Receipt(await OwnerHttp(confirm,Confirm(retire,retirement,second.Value),browser:false)' in role_tests and
+         'OwnerHttp(confirm,Confirm(issue,proof,first.Value),who,browser:false)' in live_ceiling and
+         'Receipt(await OwnerHttp(confirm,Confirm(revoke,retirement,next.Value))' in live_ceiling,
+         "owner HTTP must exercise real positive transitions")
+    for path in ("backend/src/Crecisol.Api/Contracts/C06OwnerAdminHttpContract.cs",
+                 "backend/src/Crecisol.Application/Identity/C06OwnerAdministrationContracts.cs",
+                 "docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json"):
+        need(path in workflow,"missing owner HTTP gate path")
+    print("PASS C06-11 DELEGATION 134 isolated paths; owner administration HTTP double opt-in; no normative activation")
 
 if __name__=="__main__":
     main()
