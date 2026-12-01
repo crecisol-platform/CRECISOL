@@ -102,3 +102,42 @@ export function delegationKey(row: DelegationSelection): string {
 export function delegationExpiry(value: number): string {
   return new Date(value).toISOString().replace(/Z$/, '0000+00:00');
 }
+
+// Owner role management: exact selections returned by the authenticated
+// backend. These references are not credentials and never become UI labels.
+export interface OwnerRoleChoice {
+  readonly authorityId:string; readonly approvalReference:string;
+  readonly authorityRevision:'1'; readonly entitlementRevision:string;
+  readonly roleId:string; readonly roleCode:DelegationInspection['roleCode'];
+  readonly command:'create'|'retire'; readonly expectedRevision:'0'|'1';
+}
+export function decodeOwnerRoleCatalog(value:unknown):readonly OwnerRoleChoice[] {
+  const r=exact(value,['items']);
+  if(!Array.isArray(r['items'])||r['items'].length>3)throw new Error('delegation_invalid');
+  const codes=new Set<string>(),ids=new Set<string>();
+  const choices=r['items'].map(item=>{
+    const c=exact(item,['authorityId','approvalReference','authorityRevision','entitlementRevision',
+      'roleId','roleCode','command','expectedRevision']);
+    const authority=c['authorityId'],approval=c['approvalReference'],id=c['roleId'],role=c['roleCode'],er=c['entitlementRevision'];
+    if(!guid(authority)||!guid(approval)||authority.toLowerCase()===approval.toLowerCase()||
+       !guid(id)||ids.has(id.toLowerCase())||
+       typeof role!=='string'||!['tenant-staff','tenant-viewer','tenant-branch-manager'].includes(role)||codes.has(role)||
+       c['authorityRevision']!=='1'||typeof er!=='string'||!/^[1-9][0-9]{0,18}$/.test(er)||BigInt(er)>9223372036854775807n||
+       (c['command']!=='create'&&c['command']!=='retire')||c['expectedRevision']!==(c['command']==='create'?'0':'1'))
+      throw new Error('delegation_invalid');
+    codes.add(role);ids.add(id.toLowerCase());
+    return Object.freeze({...c}) as unknown as OwnerRoleChoice;
+  });
+  return Object.freeze(choices);
+}
+export function exactOwnerRoleChoice(choice:OwnerRoleChoice):OwnerRoleChoice {
+  return Object.freeze({authorityId:choice.authorityId,approvalReference:choice.approvalReference,
+    authorityRevision:choice.authorityRevision,entitlementRevision:choice.entitlementRevision,
+    roleId:choice.roleId,roleCode:choice.roleCode,command:choice.command,expectedRevision:choice.expectedRevision});
+}
+export function decodeOwnerRoleReceipt(value:unknown,choice:OwnerRoleChoice):void {
+  const r=exact(value,['roleId','revision','status']);
+  if(!guid(r['roleId'])||r['roleId'].toLowerCase()!==choice.roleId.toLowerCase()||
+     r['revision']!==(choice.command==='create'?'1':'2')||
+     r['status']!==(choice.command==='create'?'created':'retired'))throw new Error('delegation_invalid');
+}
