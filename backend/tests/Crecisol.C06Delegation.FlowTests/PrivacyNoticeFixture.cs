@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Crecisol.Api.Contracts;
 using Crecisol.Application.Identity;
 using Crecisol.CredentialSecurity;
 using Crecisol.Domain.Authorization;
@@ -194,14 +195,19 @@ internal static class PrivacyNoticeFixture
                     AND action_code='privacy/notice/confirm' AND outcome_code=1
                 """,("t",t),("a",accounts[2])));
             var discovery=new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=requestId.ToString("D")};
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",null);
             await Deny(prepare,fields,"notice disabled by default");
             await Deny(read,discovery,"notice discovery disabled by default",3);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED","true");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED","true");
             await using(var internalDisabled=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
             {
                 using var response=await internalDisabled.Send(read,discovery,tokens[3]);
                 Check(response.StatusCode==HttpStatusCode.NotFound,"HTTP notice flag alone cannot register discovery");
+                using var write=await internalDisabled.Send(prepare,fields,tokens[2]);
+                Check(write.StatusCode==HttpStatusCode.NotFound,"HTTP publication flag alone cannot register writer");
             }
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","true");
             await using(var wire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
@@ -221,7 +227,72 @@ internal static class PrivacyNoticeFixture
             await Deny(prepare,Change(fields,"attestationRevision","1"),"non-attestation denied");
             await Deny(prepare,Change(fields,"recipientRevision","01"),"noncanonical revision denied");
             await Deny(read,discovery,"no discovery before publication",3);
-            var proof=await Prepare(prepare,fields,2);var before=await Counter();
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED","true");
+            await using var writeWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
+            async Task WriteDeny(string op,Dictionary<string,string> input,HttpStatusCode status,string label,
+                int who=2,string host="delegation-a.example.test",string? raw=null,string? header=null,
+                bool browser=true,bool csrf=true,bool anonymous=false)
+            {
+                using var response=await writeWire.Send(op,input,anonymous?null:tokens[who],host,raw,header,browser:browser,csrf:csrf);
+                Check(response.StatusCode==status&&string.IsNullOrWhiteSpace(await response.Content.ReadAsStringAsync(ct))&&
+                    response.Headers.CacheControl is {NoStore:true,Private:true},label);
+            }
+            async Task<C06PrivacyPreparation> WritePrepare(Dictionary<string,string> input)
+            {
+                using var response=await writeWire.Send(prepare,input,tokens[2],browser:true);
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true}&&
+                    response.Headers.Contains("X-Crecisol-Session-Expires-At"),"actual private notice HTTP preparation");
+                using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                var row=json.RootElement;
+                Check(row.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal)
+                    .SetEquals(new[]{"challenge","expiresAtUtc"}),"notice HTTP prepare exact minimal projection");
+                var challenge=row.GetProperty("challenge").GetString()!;
+                var expires=row.GetProperty("expiresAtUtc").GetDateTimeOffset();
+                Check(challenge.Length==64&&challenge.All(Uri.IsHexDigit)&&expires>DateTimeOffset.UtcNow&&
+                    expires<=DateTimeOffset.UtcNow.AddMinutes(5),"notice HTTP bounded opaque proof");
+                return new(challenge,expires);
+            }
+            using(var hidden=await writeWire.Send(read,discovery,tokens[3]))
+                Check(hidden.StatusCode==HttpStatusCode.NotFound,"publication flag cannot register subject discovery");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",null);
+            await WriteDeny(prepare,fields,HttpStatusCode.NotFound,"notice publication disabled after registration");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED","true");
+            await WriteDeny(prepare,fields,HttpStatusCode.Unauthorized,"notice HTTP requires authenticated resolver",anonymous:true);
+            await WriteDeny(prepare,fields,HttpStatusCode.Unauthorized,"notice HTTP denies assessor",who:0);
+            await WriteDeny(prepare,fields,HttpStatusCode.Unauthorized,"notice HTTP denies attester",who:1);
+            await WriteDeny(prepare,fields,HttpStatusCode.Unauthorized,"notice HTTP denies self-resolution",who:3);
+            await WriteDeny(prepare,fields,HttpStatusCode.Unauthorized,"notice HTTP denies foreign host",host:"delegation-b.example.test");
+            await WriteDeny(prepare,fields,HttpStatusCode.BadRequest,"notice publication browser requires CSRF",csrf:false);
+            await WriteDeny(prepare,fields,HttpStatusCode.BadRequest,"notice publication denies tenant header",header:"X-Tenant-Id");
+            await WriteDeny(prepare,Change(fields,"subjectId",Id("31").ToString("D")),HttpStatusCode.BadRequest,"notice publication denies subject selector");
+            await WriteDeny(prepare,Change(fields,"effect","erase"),HttpStatusCode.BadRequest,"notice publication denies category effect selector");
+            await WriteDeny(prepare,fields,HttpStatusCode.BadRequest,"notice publication denies duplicate requestId",
+                raw:JsonSerializer.Serialize(fields).TrimEnd('}')+",\"requestId\":\""+requestId.ToString("D")+"\"}");
+            var shapeNow=DateTimeOffset.UtcNow;
+            var shapeProof=new C06PrivacyPreparation(new string('A',64),shapeNow.AddMinutes(1));
+            var envelope=new OperationalIdentityResult(true,shapeProof){SessionIdleMinutes=30,SessionExpiresAtUtc=shapeNow.AddMinutes(2)};
+            Check(C06PrivacyNoticeWriteHttpContract.TryApply(prepare,fields,envelope,out var projectedProof)&&projectedProof.Allowed,
+                "publication projection accepts bounded typed preparation");
+            foreach(var value in new object[]{new {challenge=new string('A',64),expiresAtUtc=shapeNow.AddMinutes(1),secret="not-public"},
+                new C06PrivacyPreparation("bad",shapeNow.AddMinutes(1)),new C06PrivacyPreparation(new string('A',64),shapeNow.AddMinutes(-1)),
+                new C06PrivacyPreparation(new string('A',64),shapeNow.AddMinutes(3))})
+                Check(!C06PrivacyNoticeWriteHttpContract.TryApply(prepare,fields,envelope with {Value=value},out _),
+                    "publication projection rejects malformed untyped or out-of-session proof");
+            var shapedIntent=Confirm(fields,shapeProof,"123456");
+            var shapedNotice=new C06PrivacyNoticeReceipt(requestId,Guid.NewGuid(),1,C06PrivacyResolutionStatus.EvidenceRequested,shapeNow);
+            Check(C06PrivacyNoticeWriteHttpContract.TryApply(confirm,shapedIntent,envelope with {Value=shapedNotice},out var projectedNotice)&&projectedNotice.Allowed,
+                "publication projection accepts exact typed new revision");
+            foreach(var value in new object[]{shapedNotice with {RequestId=Guid.NewGuid()},shapedNotice with {Revision=2},
+                shapedNotice with {PublicationId=Guid.Empty},shapedNotice with {Status=C06PrivacyResolutionStatus.CategoryActionRecorded},
+                new {accepted=true,privateDetail="not-public"}})
+                Check(!C06PrivacyNoticeWriteHttpContract.TryApply(confirm,shapedIntent,envelope with {Value=value},out _),
+                    "publication projection rejects wrong request revision effect or receipt type");
+            Check(C06PrivacyNoticeWriteHttpContract.TryApply(confirm,shapedIntent,new(false,new {privateDetail="not-public"}),out var neutral)&&
+                !neutral.Allowed&&neutral.Value is null,"publication projection strips denied payload");
+            var proof=await WritePrepare(fields);var before=await Counter();
+            await WriteDeny(confirm,Confirm(fields,proof,new string('A',32)),HttpStatusCode.BadRequest,"notice publication requires six ASCII digits");
+            await WriteDeny(confirm,Confirm(fields,proof,Code(2)),HttpStatusCode.Unauthorized,"notice HTTP proof bound to exact session",who:4);
+            await WriteDeny(confirm,Confirm(Change(fields,"recipientRevision","2"),proof,Code(2)),HttpStatusCode.Unauthorized,"notice HTTP proof bound to exact recipient revision");
             Check(await Notices()==0&&await Consumed()==0,"preparation alone does not publish or consume");
             await Deny(confirm,Confirm(fields,proof,Code(2)),"same actor another session cannot consume",4);
             await Deny(confirm,Confirm(Change(fields,"recipientRevision","2"),proof,Code(2)),"proof cannot replace recipient");
@@ -244,7 +315,7 @@ internal static class PrivacyNoticeFixture
             Check(await Notices()==0&&await Consumed()==0&&Equals(before,await Counter())&&await SuccessAudit()==0,
                 "source replacement denials preserve factor proof notice and audit");
             fields=newFields;
-            proof=await Prepare(prepare,fields,2);
+            proof=await WritePrepare(fields);
             try
             {
                 var failed=await Call(confirm,Confirm(fields,proof,Code(2)),target:rollbackFlow);
@@ -253,10 +324,24 @@ internal static class PrivacyNoticeFixture
             catch(MySqlException ex) when(ex.Number==1142){Check(true,"late publication privilege failure denied");}
             Check(await Notices()==0&&await Consumed()==0&&Equals(before,await Counter())&&await SuccessAudit()==0,
                 "late publication failure rolls back MFA, proof, publication and audit");
-            var success=await Call(confirm,Confirm(fields,proof,Code(2)));
-            Check(success.Allowed&&success.Value is C06PrivacyNoticeReceipt {Revision:1,Status:C06PrivacyResolutionStatus.EvidenceRequested},
+            C06PrivacyNoticeReceipt receipt;
+            using(var response=await writeWire.Send(confirm,Confirm(fields,proof,Code(2)),tokens[2],browser:true))
+            {
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true}&&
+                    response.Headers.Contains("X-Crecisol-Session-Expires-At"),"actual notice HTTP MFA commits protected structured publication");
+                using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                var row=json.RootElement;
+                Check(row.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(
+                    new[]{"requestId","publicationId","revision","status","recordedAtUtc","disposition"})&&
+                    row.GetProperty("requestId").GetGuid()==requestId&&row.GetProperty("revision").GetString()=="1"&&
+                    row.GetProperty("status").GetString()=="evidence-requested"&&row.GetProperty("disposition").GetString()=="pending",
+                    "notice HTTP confirm exact committed receipt without category fulfilment");
+                receipt=new(row.GetProperty("requestId").GetGuid(),row.GetProperty("publicationId").GetGuid(),1,
+                    C06PrivacyResolutionStatus.EvidenceRequested,row.GetProperty("recordedAtUtc").GetDateTimeOffset());
+            }
+            Check(receipt.Revision==1&&receipt.Status==C06PrivacyResolutionStatus.EvidenceRequested,
                 "actual notice MFA commits protected structured publication");
-            var receipt=(C06PrivacyNoticeReceipt)success.Value!;
+            await WriteDeny(confirm,Confirm(fields,proof,Code(2)),HttpStatusCode.Unauthorized,"notice HTTP committed proof cannot replay");
             Check(receipt.RequestId==requestId&&receipt.PublicationId!=Guid.Empty&&
                 await Notices()==1&&await Consumed()==1&&await SuccessAudit()==1&&!Equals(before,await Counter()),
                 "exact one notice, proof, factor counter and audit committed");
@@ -282,6 +367,7 @@ internal static class PrivacyNoticeFixture
             await Deny(read,selector,"subject cross-tenant host denied",3,"delegation-b.example.test");
             await Deny(read,Change(selector,"publicationId",Guid.NewGuid().ToString("D")),"invented publication denied",3);
             await Deny(read,Change(selector,"subjectId",Id("31").ToString("D")),"untrusted subject selector denied",3);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED","true");
             await using var noticeWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
             async Task WireDeny(string operation,Dictionary<string,string> input,HttpStatusCode status,string label,
@@ -347,6 +433,7 @@ internal static class PrivacyNoticeFixture
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED",null);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",null);
             foreach(var value in seeds.Concat(new[]{tokenKey,encryption,login,mailbox}))CryptographicOperations.ZeroMemory(value);
         }
     }
