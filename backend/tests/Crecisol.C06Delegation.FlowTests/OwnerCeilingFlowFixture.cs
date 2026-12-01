@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
@@ -293,9 +294,12 @@ internal static class OwnerCeilingFlowFixture
             await OwnerReject(ceilingFields,HttpStatusCode.Unauthorized,host:"owner-b.example.test",operation:ownerCatalog);
             await OwnerReject(ceilingFields,HttpStatusCode.BadRequest,csrf:false,operation:ownerCatalog);
             await OwnerReject(Change(ceilingFields,"tenantId",Id("22").ToString("D")),HttpStatusCode.BadRequest,operation:ownerCatalog);
+            var catalogTimings=new List<double>();
             async Task<(Dictionary<string,string>[] Items,string? Cursor)> CeilingChoices(string cursor="start")
             {
+                var timer=Stopwatch.StartNew();
                 var result=await OwnerHttp(ownerCatalog,Change(ceilingFields,"cursor",cursor));
+                catalogTimings.Add(timer.Elapsed.TotalMilliseconds);
                 Check(result.Allowed&&result.Value is JsonElement,"authorized owner ceiling catalog receipt");
                 var page=(JsonElement)result.Value!;
                 Check(page.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(new[]{"items","nextCursor"}),
@@ -315,13 +319,25 @@ internal static class OwnerCeilingFlowFixture
             await OwnerReject(Change(ceilingFields,"cursor",initialCursor),HttpStatusCode.Unauthorized,host:"owner-b.example.test",operation:ownerCatalog);
             var tampered=(initialCursor[0]=='A'?"B":"A")+initialCursor[1..];
             await OwnerReject(Change(ceilingFields,"cursor",tampered),HttpStatusCode.Unauthorized,operation:ownerCatalog);
-            var tailChoices=await CeilingChoices(initialCursor);
-            var allChoices=initial.Items.Concat(tailChoices.Items).ToArray();
-            Check(tailChoices.Items.Length==2&&tailChoices.Cursor is null&&allChoices.Select(x=>x["membershipId"]).Distinct().Count()==10&&
+            var allChoices=initial.Items.ToList();
+            var seenCursors=new HashSet<string>(StringComparer.Ordinal){initialCursor};
+            var tailChoices=initial;
+            for(int pageNumber=2;pageNumber<=11;pageNumber++)
+            {
+                Check(tailChoices.Cursor is not null,"authorized continuation until the last page");
+                tailChoices=await CeilingChoices(tailChoices.Cursor!);
+                Check(tailChoices.Items.Length==(pageNumber==11?2:8),"exact eight-plus-two final pagination");
+                allChoices.AddRange(tailChoices.Items);
+                if(tailChoices.Cursor is not null)Check(seenCursors.Add(tailChoices.Cursor),"no repeated continuation");
+            }
+            Check(tailChoices.Items.Length==2&&tailChoices.Cursor is null&&allChoices.Count==82&&
+                allChoices.Select(x=>x["membershipId"]).Distinct().Count()==82&&
                 allChoices.All(x=>x["command"]=="issue"&&x["mayAssign"]=="true"&&x["mayRevoke"]=="false"&&
                     x["branchId"]==issue["branchId"]&&x["resourceId"]==issue["resourceId"]&&x["sourceGrantId"]==issue["sourceGrantId"]&&
                     x["authorityId"]==issue["authorityId"]&&x["membershipId"]!=Id("44").ToString("D")),
-                "owner ceiling pagination returns ten unique ADMIN choices with narrower root flags");
+                "owner ceiling pagination returns eighty-two unique ADMIN choices with narrower root flags");
+            Check(await Count("SELECT COUNT(*) FROM c05_identity_membership WHERE tenant_id=@t AND role_code='ADMIN'",("t",t))==82,
+                "every eligible synthetic ADMIN represented exactly once");
             var selectedChoice=allChoices.Single(x=>x["membershipId"]==issue["membershipId"]);
             Check(DateTimeOffset.Parse(selectedChoice["expiresAtUtc"],CultureInfo.InvariantCulture)>DateTimeOffset.Parse(issue["expiresAtUtc"],CultureInfo.InvariantCulture),
                 "catalog expiry is a bounded maximum and writer accepts a shorter requested duration");
@@ -329,6 +345,36 @@ internal static class OwnerCeilingFlowFixture
             Check(await Events()==0&&await Consumed()==0&&await Accepted() is DBNull&&await Children()==0&&
                 await Count("SELECT COUNT(*) FROM c06_owner_ceiling_confirmation")==0,
                 "owner ceiling discovery creates no proof event authority or MFA effect");
+            // A second matching OWNER source invalidates the unique-source
+            // rule for every raw candidate without withdrawing the root.
+            // 82 candidates exceed the eight-by-nine scan budget; neither
+            // an empty success nor a continuation is an honest result.
+            var ownerAmbiguity=Key(Guid.NewGuid());
+            Check(await Exec("""
+                INSERT INTO c05_identity_resource_grant VALUES(@t,@g,@a,@b,@r,1,'RESOURCE_READ',@owner,
+                    UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE,NULL,1)
+                """,("t",t),("g",ownerAmbiguity),("a",owner),("b",Key(Id("71"))),
+                ("r",Key(Id("73"))),("owner",owner))==1,"fixture creates second matching owner source");
+            Check(await Count("SELECT COUNT(*) FROM c06_owner_root_ceiling WHERE tenant_id=@t AND revision=1 AND revoked_at_utc IS NULL",("t",t))==1,
+                "owner root remains current during ambiguity scan");
+            var deniedTimer=Stopwatch.StartNew();
+            await OwnerReject(ceilingFields,HttpStatusCode.Unauthorized,operation:ownerCatalog);
+            deniedTimer.Stop();
+            // The old authorized cursor may not expose a raw continuation.
+            // Its 74 remaining raw rows still exceed the scan budget.
+            await OwnerReject(Change(ceilingFields,"cursor",initialCursor),HttpStatusCode.Unauthorized,operation:ownerCatalog);
+            await Deny(prepare,issue,"ambiguous owner source cannot prepare");
+            Check(await Events()==0&&await Consumed()==0&&await Accepted() is DBNull&&await Children()==0&&
+                await Count("SELECT COUNT(*) FROM c06_owner_ceiling_confirmation")==0,
+                "exhausted scan is neutral and consumes no proof or MFA");
+            Check(await Exec("UPDATE c05_identity_resource_grant SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=@t AND grant_id=@g AND revoked_at_utc IS NULL",
+                ("t",t),("g",ownerAmbiguity))==1,"synthetic owner ambiguity witness terminally withdrawn");
+            var recovered=await CeilingChoices();
+            Check(recovered.Items.Length==8&&recovered.Cursor is not null,
+                "catalogue recovers only after independently resolving ambiguous source");
+            var orderedTimings=catalogTimings.OrderBy(x=>x).ToArray();
+            double P(double fraction)=>orderedTimings[Math.Clamp((int)Math.Ceiling(orderedTimings.Length*fraction)-1,0,orderedTimings.Length-1)];
+            Console.WriteLine(FormattableString.Invariant($"MEASURE C06-11 OWNER CEILING CATALOG synthetic_admins=82 successful_pages={orderedTimings.Length} p50_ms={P(.5):F2} p95_ms={P(.95):F2} max_ms={orderedTimings[^1]:F2} exhausted_scan_ms={deniedTimer.Elapsed.TotalMilliseconds:F2}"));
             // Test closed projection separately from the real SQL writer.
             // A valid session envelope cannot launder an unexpected payload.
             var shapeNow=DateTimeOffset.UtcNow;
