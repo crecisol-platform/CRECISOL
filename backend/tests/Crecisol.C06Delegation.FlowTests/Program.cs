@@ -242,7 +242,7 @@ try
     Check(await Denied("delegation/prepare",fields),"raw ceiling without independent root denies preparation");
     Check(await Denied("delegation/inspect",inspectFields),"raw ceiling without independent root denies inspection");
     var rawCatalog=await Call("delegation/catalog",new(StringComparer.Ordinal){{"cursor","start"}});
-    Check(rawCatalog.Allowed && rawCatalog.Value is C06DelegationCatalog empty && empty.Items.Count==0,
+    Check(rawCatalog.Allowed && rawCatalog.Value is C06DelegationCatalog empty && empty.Items.Count==0 && empty.NextCursor is null,
         "raw ceiling without independent root exposes no catalog entries");
 
     // Only the separately provisioned disposable fixture identity can record
@@ -709,9 +709,11 @@ try
     Check(await Denied("delegation/inspect",inspectFields),"new entitlement cannot reuse old root to inspect");
     await WireDenied("delegation/catalog",Change(catalogFields,"cursor",driftCursor),HttpStatusCode.Unauthorized,token);
     var staleCatalog=await WireAllowed("delegation/catalog",catalogFields,token,["items","nextCursor"]);
-    Check(staleCatalog.GetProperty("items").GetArrayLength()==0,"new entitlement cannot expose stale root catalog entries");
+    Check(staleCatalog.GetProperty("items").GetArrayLength()==0 &&
+        staleCatalog.GetProperty("nextCursor").ValueKind==JsonValueKind.Null,
+        "new entitlement cannot expose stale root catalog entries");
     Check(await Denied("delegation/read",readFields,otherToken),"new entitlement revision cannot revive prior grant");
-    Check(await Denied("delegation/read",readFields,subjectToken),"reissue cannot revive another invalidated grant");
+    Check(await Denied("delegation/read",readFields,subjectToken),"terminal recipient remains denied after rejected reissue");
     Check(await Count("c06_delegation_grant")==3 && await Count("c06_delegation_authority")==3 &&
         await Count("c06_delegation_revocation")==2,"invalidation preserves grant and provenance history");
     Check(Convert.ToInt64(await Scalar("SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f",("a",actor),("f",factor)))==driftStep &&
