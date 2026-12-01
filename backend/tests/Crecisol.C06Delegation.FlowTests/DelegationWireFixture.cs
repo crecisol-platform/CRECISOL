@@ -134,6 +134,10 @@ internal sealed class DelegationWireFixture : IAsyncDisposable
         "/api/v1/identity/privacy/review/inspect",
         "/api/v1/identity/privacy/review/prepare"
     ];
+    private static readonly string[] NoticeRoutes =
+    [
+        "/api/v1/identity/privacy/notice/read"
+    ];
     private static void VerifyRouteInventory(WebApplication app)
     {
         var expected = new HashSet<string>(BaselineRoutes,StringComparer.Ordinal);
@@ -147,6 +151,8 @@ internal sealed class DelegationWireFixture : IAsyncDisposable
         Include("CRECISOL_C06_DELEGATION_LAB_ENABLED",DelegationRoutes);
         Include("CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED",IntakeRoutes);
         Include("CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED",ReviewRoutes);
+        if(Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED")=="true")
+            Include("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED",NoticeRoutes);
         var actual=new HashSet<string>(StringComparer.Ordinal);
         foreach(var endpoint in ((IEndpointRouteBuilder)app).DataSources.SelectMany(source=>source.Endpoints))
         {
