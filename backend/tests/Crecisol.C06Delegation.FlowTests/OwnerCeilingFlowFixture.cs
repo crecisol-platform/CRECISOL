@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Crecisol.Api.Contracts;
 using Crecisol.Application.Identity;
 using Crecisol.CredentialSecurity;
 using Crecisol.Infrastructure.Identity;
@@ -282,6 +283,27 @@ internal static class OwnerCeilingFlowFixture
             await OwnerReject(issue,HttpStatusCode.BadRequest,raw:"{\"command\":\"create\",\"command\":\"retire\"}");
             await OwnerReject(issue,HttpStatusCode.Unauthorized,who:2);
             await OwnerReject(issue,HttpStatusCode.Unauthorized,host:"owner-b.example.test");
+            // Test closed projection separately from the real SQL writer.
+            // A valid session envelope cannot launder an unexpected payload.
+            var shapeNow=DateTimeOffset.UtcNow;
+            var envelope=new OperationalIdentityResult(true,new C06OwnerAdminPreparation(new string('A',64),shapeNow.AddMinutes(1)))
+                {SessionExpiresAtUtc=shapeNow.AddMinutes(2),SessionIdleMinutes=30};
+            Check(C06OwnerAdminHttpContract.TryApply(prepare,issue,envelope,out var safeProof)&&safeProof.Allowed,
+                "owner projection accepts bounded typed proof");
+            foreach(var value in new object[]{new {challenge=new string('A',64),expiresAtUtc=shapeNow.AddMinutes(1),secret="not-public"},
+                new C06OwnerAdminPreparation("short",shapeNow.AddMinutes(1)),
+                new C06OwnerAdminPreparation(new string('A',64),shapeNow.AddSeconds(-1)),
+                new C06OwnerAdminPreparation(new string('A',64),shapeNow.AddMinutes(3))})
+                Check(!C06OwnerAdminHttpContract.TryApply(prepare,issue,envelope with {Value=value},out _),
+                    "owner projection rejects untyped, malformed or out-of-window preparation");
+            var projectedIntent=Confirm(issue,new string('A',64),"123456");
+            Check(C06OwnerAdminHttpContract.TryApply(confirm,projectedIntent,envelope with {Value=new C06OwnerCeilingReceipt(Guid.NewGuid(),"1","issued")},out var safeCommit)&&safeCommit.Allowed,
+                "owner projection accepts exact typed committed receipt");
+            foreach(var value in new object[]{new C06OwnerCeilingReceipt(Guid.Empty,"1","issued"),new C06OwnerCeilingReceipt(Guid.NewGuid(),"2","revoked"),new C06OwnerRoleReceipt(Guid.NewGuid(),"1","created"),new {accepted=true,privateDetail="not-public"}})
+                Check(!C06OwnerAdminHttpContract.TryApply(confirm,projectedIntent,envelope with {Value=value},out _),
+                    "owner projection rejects wrong identity, command or receipt type");
+            Check(C06OwnerAdminHttpContract.TryApply(confirm,projectedIntent,new(false,new {privateDetail="not-public"}),out var denied)&&
+                !denied.Allowed&&denied.Value is null,"owner projection strips denied payload");
             var httpProof=await OwnerHttp(prepare,issue);
             Check(httpProof.Allowed&&httpProof.Value is JsonElement,"owner browser prepare yields typed projected receipt");
             var proofJson=(JsonElement)httpProof.Value!;
