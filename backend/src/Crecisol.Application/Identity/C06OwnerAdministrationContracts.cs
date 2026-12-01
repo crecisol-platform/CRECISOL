@@ -14,3 +14,15 @@ public sealed record C06OwnerCeilingReceipt(Guid EventId,string Revision,string 
 {
     public override string ToString()=>"C06OwnerCeilingReceipt[redacted;not_authorization]";
 }
+
+// Only authorized exact role intents, never a directory of approvals or
+// people. References are selectors, not secrets, credentials or grants.
+public sealed record C06OwnerRoleChoice(Guid AuthorityId,Guid ApprovalReference,string AuthorityRevision,
+    string EntitlementRevision,Guid RoleId,string RoleCode,string Command,string ExpectedRevision)
+{
+    public override string ToString()=>"C06OwnerRoleChoice[redacted;not_authorization]";
+}
+public sealed record C06OwnerRoleCatalog(IReadOnlyList<C06OwnerRoleChoice> Items)
+{
+    public override string ToString()=>"C06OwnerRoleCatalog[redacted;not_authorization]";
+}
