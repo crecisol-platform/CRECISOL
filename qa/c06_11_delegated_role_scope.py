@@ -1302,7 +1302,11 @@ def main():
                       "notice index reversal preserves all source revisions","notice index restoration preserves all source revisions",
                       "notice derived head exact populated backfill","notice derived head has no direct writer",
                       "notice derived head exact after eighty supersessions and revocations",
-                      "notice head collapses eighty-one source revisions","notice head reconstruction exact latest sources"):
+                      "notice head collapses eighty-one source revisions","notice head reconstruction exact latest sources",
+                      "notice supersession rollback restores previous head","notice concurrent supersession has exactly one source winner",
+                      "notice concurrent supersession has exactly one current head","notice revocation rollback restores current source and head",
+                      "notice historical revocation never replaces current head","notice projection remains canonical after rollback and concurrent writes",
+                      "notice head race creates no publication","notice head race consumes no additional proof"):
         need(invariant in notice_fixture,"missing notice index measurement or reversal "+invariant)
     need(notice_catalog.strip().endswith("return new(false);\n    }") and
          "await u.Run(" not in notice_catalog and "await AcceptTotp(" not in notice_catalog and

@@ -143,6 +143,54 @@ notice_candidate_plan="$(sql "SET @t=$T,@a=UNHEX(REPEAT('37',16)),@m=UNHEX(REPEA
  EXPLAIN ANALYZE $notice_candidate_sql")"
 [[ "$notice_candidate_plan" == *"ix_c06_prh_resolver_queue"* && "$notice_candidate_plan" == *"actual time="* && "$notice_candidate_plan" == *"rows=1 loops=1"* ]]
 printf 'MEASURE C06-11 NOTICE EXACT CANDIDATE PLAN historical_revisions=81\n%s\n' "$notice_candidate_plan"
+# Real transactions against an existing genuinely reviewed catalog request.
+# Both approval references are disposable, independent synthetic sources;
+# no new intake, review, notice, confirmation or legal fulfillment is fabricated.
+notice_race_hex="$(sql "SELECT HEX(h.request_id) FROM c06_privacy_resolution_authority_head h
+ JOIN c06_privacy_request q ON q.tenant_id=h.tenant_id AND q.request_id=h.request_id
+ WHERE h.tenant_id=$T AND h.resolver_account_id=UNHEX(REPEAT('37',16))
+ AND h.effect_code=1 AND h.revision=1 AND h.revoked_at_utc IS NULL AND h.valid_until_utc>UTC_TIMESTAMP(6)
+ AND q.account_id=UNHEX('$notice_catalog_subject') ORDER BY h.request_id LIMIT 1")"
+[[ "$notice_race_hex" =~ ^[0-9A-F]{32}$ ]]
+notice_race_filter="tenant_id=$T AND request_id=UNHEX('$notice_race_hex') AND resolver_account_id=UNHEX(REPEAT('37',16))"
+notice_race_insert() {
+  printf "INSERT INTO c06_privacy_resolution_authority
+ (tenant_id,request_id,authority_id,revision,resolver_account_id,resolver_membership_id,account_revision,membership_revision,approval_ref,effect_code,valid_from_utc,valid_until_utc)
+ SELECT tenant_id,request_id,authority_id,2,resolver_account_id,resolver_membership_id,account_revision,membership_revision,UNHEX('%s'),effect_code,valid_from_utc,valid_until_utc
+ FROM c06_privacy_resolution_authority WHERE %s AND revision=1" "$1" "$notice_race_filter"
+}
+notice_race_ref_a="$(openssl rand -hex 16)"
+notice_race_ref_b="$(openssl rand -hex 16)"
+assert "START TRANSACTION; $(notice_race_insert "$notice_race_ref_a"); SELECT revision FROM c06_privacy_resolution_authority_head WHERE $notice_race_filter; ROLLBACK" "2" "notice head follows uncommitted source in same transaction"
+assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority WHERE $notice_race_filter AND revision=2" "0" "notice supersession rollback removes uncommitted source"
+assert "SELECT revision FROM c06_privacy_resolution_authority_head WHERE $notice_race_filter" "1" "notice supersession rollback restores previous head"
+notice_race_logs="$(mktemp -d)"
+sql "$(notice_race_insert "$notice_race_ref_a")" >"$notice_race_logs/a" 2>&1 & notice_pid_a=$!
+sql "$(notice_race_insert "$notice_race_ref_b")" >"$notice_race_logs/b" 2>&1 & notice_pid_b=$!
+notice_wins=0
+notice_losses=0
+for notice_side in a b; do
+  if [[ "$notice_side" == a ]]; then notice_pid="$notice_pid_a"; else notice_pid="$notice_pid_b"; fi
+  if wait "$notice_pid"; then
+    notice_wins=$((notice_wins+1))
+  else
+    # Depending on lock order, the loser sees the canonical duplicate,
+    # explicit stale-source denial, or an InnoDB deadlock rollback.
+    grep -Eq 'ERROR (1062|1213) |ERROR 1644 .*C06 (independent resolution authority|notice queue head supersession) denied' "$notice_race_logs/$notice_side"
+    notice_losses=$((notice_losses+1))
+  fi
+done
+rm -rf "$notice_race_logs"
+[[ "$notice_wins" == 1 && "$notice_losses" == 1 ]]
+assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority WHERE $notice_race_filter AND revision=2" "1" "notice concurrent supersession has exactly one source winner"
+assert "SELECT revision FROM c06_privacy_resolution_authority_head WHERE $notice_race_filter" "2" "notice concurrent supersession has exactly one current head"
+assert "START TRANSACTION; UPDATE c06_privacy_resolution_authority SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE $notice_race_filter AND revision=2; SELECT COUNT(*) FROM c06_privacy_resolution_authority_head WHERE $notice_race_filter AND revision=2 AND revoked_at_utc IS NOT NULL; ROLLBACK" "1" "notice head follows uncommitted latest revocation"
+assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head WHERE $notice_race_filter AND revision=2 AND revoked_at_utc IS NULL" "1" "notice revocation rollback restores current source and head"
+sql "UPDATE c06_privacy_resolution_authority SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE $notice_race_filter AND revision=1"
+assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head WHERE $notice_race_filter AND revision=2 AND revoked_at_utc IS NULL" "1" "notice historical revocation never replaces current head"
+assert "$notice_head_drift" "0" "notice projection remains canonical after rollback and concurrent writes"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "1" "notice head race creates no publication"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL" "1" "notice head race consumes no additional proof"
 # Reversal on populated history: only the reconstructible projection goes.
 notice_authority_count="$(sql "SELECT COUNT(*) FROM c06_privacy_resolution_authority")"
 notice_head_count="$(sql "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head")"
