@@ -34,6 +34,12 @@ dl{display:grid;gap:.6rem;margin:.5rem 0 0;}
 dt{font-size:var(--cs-text-xs);color:var(--cs-color-muted);}
 dd{margin:.2rem 0 0;font-weight:600;overflow-wrap:anywhere;}
 .privacy-id{font-family:var(--cs-font-mono);font-weight:500;}
+.privacy-notice-toggle{margin-top:var(--cs-space-3);}
+.privacy-notice-detail{margin-top:var(--cs-space-3);padding:var(--cs-space-4);border:1px solid var(--cs-color-border-strong);border-radius:var(--cs-radius-md);background:var(--cs-color-surface);min-width:0;overflow-wrap:anywhere;}
+.privacy-notice-detail .privacy-kicker{margin:0 0 .45rem;color:var(--cs-color-accent-text);}
+.privacy-notice-title{display:block;color:var(--cs-color-text-strong);font-size:var(--cs-text-base);line-height:var(--cs-line-tight);}
+.privacy-notice-detail p{margin:.5rem 0 0;}
+.privacy-notice-detail details{margin-top:.75rem;}
 .privacy-next{margin-top:var(--cs-space-4);}
 .privacy-review,.privacy-form{display:grid;gap:var(--cs-space-3);min-width:0;}
 .privacy-selected{background:var(--cs-color-surface-soft);border:1px solid var(--cs-color-border);border-radius:var(--cs-radius-sm);padding:var(--cs-space-3);margin:0;}
