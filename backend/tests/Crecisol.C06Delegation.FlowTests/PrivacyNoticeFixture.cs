@@ -687,7 +687,7 @@ internal static class PrivacyNoticeFixture
             }
             var catalogCounter=await Counter();
             var catalogProofs=Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation"));
-            async Task<(Guid[] Ids,string? Next,double Ms)> RealPage(string cursor)
+            async Task<(Guid[] Ids,string? Next,double Ms)> RealPage(string cursor,Guid? revisedRequest=null,long revisedAuthority=1)
             {
                 var timer=System.Diagnostics.Stopwatch.StartNew();
                 using var response=await writeWire.Send(catalog,Change(firstPage,"cursor",cursor),tokens[2],browser:true);
@@ -703,7 +703,8 @@ internal static class PrivacyNoticeFixture
                             "authorityRevision","attestationRevision","outcome","disposition"})&&
                         row.GetProperty("right").GetString()=="access"&&row.GetProperty("category").GetString()=="identity"&&
                         row.GetProperty("expectedRevision").GetString()=="0"&&row.GetProperty("planRevision").GetString()=="1"&&
-                        row.GetProperty("recipientRevision").GetString()=="1"&&row.GetProperty("authorityRevision").GetString()=="1"&&
+                        row.GetProperty("recipientRevision").GetString()=="1"&&row.GetProperty("authorityRevision").GetString()==(row.GetProperty("requestId").GetGuid()==revisedRequest?
+                            revisedAuthority.ToString(CultureInfo.InvariantCulture):"1")&&
                         row.GetProperty("attestationRevision").GetString()=="2"&&row.GetProperty("outcome").GetString()=="needs-evidence"&&
                         row.GetProperty("disposition").GetString()=="pending"),"catalog real page closed projection");
                 return (rows.Select(row=>row.GetProperty("requestId").GetGuid()).ToArray(),page.GetProperty("nextCursor").GetString(),timer.Elapsed.TotalMilliseconds);
@@ -736,6 +737,53 @@ internal static class PrivacyNoticeFixture
             var restarted=await RealPage("start");
             Check(restarted.Ids.ToHashSet().SetEquals(page1.Ids)&&restarted.Next is null,
                 "catalog restart excludes revoked choice and has no phantom continuation");
+            // Stress historical revisions of a genuinely reviewed request.
+            // Only synthetic source approvals are appended, by the disposable
+            // fixture principal. No receipt, review, MFA or publication forged.
+            var historicalRequest=page1.Ids[0];
+            var historicalAuthority=extraAuthorities[historicalRequest];
+            const int historicalRevisions=81;
+            for(int revision=2;revision<=historicalRevisions;revision++)
+            {
+                Check(await Exec("""
+                    INSERT INTO c06_privacy_resolution_authority
+                    (tenant_id,request_id,authority_id,revision,resolver_account_id,resolver_membership_id,account_revision,
+                     membership_revision,approval_ref,effect_code,valid_from_utc,valid_until_utc)
+                    SELECT tenant_id,request_id,authority_id,@rev,resolver_account_id,resolver_membership_id,account_revision,
+                      membership_revision,@ref,effect_code,valid_from_utc,valid_until_utc
+                    FROM c06_privacy_resolution_authority
+                    WHERE tenant_id=@t AND request_id=@q AND authority_id=@id AND revision=1
+                    """,("t",t),("q",Key(historicalRequest)),("id",historicalAuthority),("rev",revision),
+                    ("ref",Key(Guid.NewGuid())))==1,"catalog independent synthetic authority revision "+revision);
+            }
+            var historicPage=await RealPage("start",historicalRequest,historicalRevisions);
+            Check(historicPage.Ids.SequenceEqual(restarted.Ids)&&historicPage.Next is null,
+                "catalog eighty-one authority revisions produce one latest choice without duplicate or lost request");
+            var staleSelection=new Dictionary<string,string>(StringComparer.Ordinal)
+            {
+                ["requestId"]=historicalRequest.ToString("D"),["expectedRevision"]="0",["planRevision"]="1",
+                ["recipientRevision"]="1",["authorityRevision"]="1",["attestationRevision"]="2"
+            };
+            await WriteDeny(prepare,staleSelection,HttpStatusCode.Unauthorized,
+                "catalog superseded authority cannot prepare notice despite active old source");
+            Check(await Exec("""
+                UPDATE c06_privacy_resolution_authority SET revoked_at_utc=UTC_TIMESTAMP(6)
+                WHERE tenant_id=@t AND request_id=@q AND authority_id=@id AND revision=@rev
+                """,("t",t),("q",Key(historicalRequest)),("id",historicalAuthority),("rev",historicalRevisions))==1,
+                "catalog latest historical authority revoked");
+            Check(Convert.ToInt64(await Scalar("""
+                SELECT COUNT(*) FROM c06_privacy_resolution_authority
+                WHERE tenant_id=@t AND request_id=@q AND authority_id=@id AND revision<@rev
+                  AND revoked_at_utc IS NULL AND valid_until_utc>UTC_TIMESTAMP(6)
+                """,("t",t),("q",Key(historicalRequest)),("id",historicalAuthority),("rev",historicalRevisions)))==80,
+                "catalog eighty older authorities remain active but cannot revive");
+            var historicRevokedPage=await RealPage("start");
+            Check(historicRevokedPage.Ids.SequenceEqual(restarted.Ids.Skip(1))&&historicRevokedPage.Next is null,
+                "catalog latest revocation hides all eighty active older revisions");
+            await WriteDeny(inspect,Change(discovery,"requestId",historicalRequest.ToString("D")),HttpStatusCode.Unauthorized,
+                "catalog latest revoked authority denies exact inspection");
+            Console.WriteLine(FormattableString.Invariant($"MEASURE C06-11 NOTICE HISTORY revisions={historicalRevisions} latest_ms={historicPage.Ms:F2} revoked_ms={historicRevokedPage.Ms:F2}"));
+
             Check(await Notices()==1&&await Consumed()==1&&await SuccessAudit()==1&&Equals(catalogCounter,await Counter())&&
                 catalogProofs==Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation")),
                 "catalog multipage and revocation preserve publication proof factor and audit");

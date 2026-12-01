@@ -49,6 +49,8 @@ on:
       - 'database/tests/c06_11_privacy_resolution_sources_fixture.sh'
       - 'database/migrations/033_c06_privacy_notice.sql'
       - 'database/migrations/033_c06_privacy_notice.down.sql'
+      - 'database/migrations/037_c06_privacy_notice_queue_index.sql'
+      - 'database/migrations/037_c06_privacy_notice_queue_index.down.sql'
       - 'database/migrations/034_c06_owner_authority_sources.sql'
       - 'database/migrations/034_c06_owner_authority_sources.down.sql'
       - 'database/migrations/035_c06_owner_role_transition.sql'

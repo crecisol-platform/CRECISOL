@@ -11,6 +11,7 @@ PATHS=PATHS | {"backend/tests/Crecisol.C06Delegation.FlowTests/OwnerCeilingFlowF
 PATHS=PATHS | {"backend/src/Crecisol.Application/Identity/C06OwnerAdministrationContracts.cs","backend/src/Crecisol.Api/Contracts/C06OwnerAdminHttpContract.cs","docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json"}
 PATHS=PATHS | {"frontend/src/app/pages/owner-role-editor.component.ts","frontend/src/app/pages/owner-role-editor.component.html","frontend/src/app/pages/owner-ceiling-editor.component.ts","frontend/src/app/pages/owner-ceiling-editor.component.html"}
 PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeWriteHttpContract.cs","docs/c06/C06_11_CATALOGO_PUBLICACION_AVISOS_V1.json"}
+PATHS=PATHS | {"database/migrations/037_c06_privacy_notice_queue_index.sql","database/migrations/037_c06_privacy_notice_queue_index.down.sql"}
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -1225,7 +1226,8 @@ def main():
                       'au.resolver_account_id=@a AND au.resolver_membership_id=@m',
                       'au.account_revision=@ar AND au.membership_revision=@mr',
                       'au.effect_code=1 AND au.revoked_at_utc IS NULL',
-                      'newer.revision>au.revision','ORDER BY rp.revision DESC LIMIT 1',
+                      'au.revision=(', 'latest.tenant_id=@t AND latest.request_id=@q AND latest.resolver_account_id=@a',
+                      'ORDER BY latest.revision DESC LIMIT 1','ORDER BY rp.revision DESC LIMIT 1',
                       'LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct)',
                       'new C06PrivacyNoticeInspection'):
         need(invariant in inspection,"notice inspection current scope guard missing "+invariant)
@@ -1248,16 +1250,38 @@ def main():
          "notice inspection closed projection drift")
     notice_catalog=notice_flow.split("private async Task<OperationalIdentityResult> C06NoticeCatalog",1)[1].split("private byte[] NoticeIntentDigest",1)[0]
     for invariant in ('r.Fields.Count!=1','c06-notice-catalog/v1:','PrivacyContext(u,tenant,actor,account,member,session,factor)',
-                      'TryReviewCursor(cursor,purpose,now,out var last)','batchSize=4,maximumBatches=8',
+                      'TryReviewCursor(cursor,purpose,now,out var last)','maximumCandidates=32',
+                      'FORCE INDEX (ix_c06_pru_resolver_queue)',
                       'au.tenant_id=@t AND au.resolver_account_id=@a AND au.resolver_membership_id=@m',
-                      'au.account_revision=@ar AND au.membership_revision=@mr AND au.request_id>@last',
-                      'au.effect_code=1 AND au.revoked_at_utc IS NULL','newer.revision>au.revision','LIMIT 4 FOR SHARE',
+                      'au.request_id>@last','ORDER BY au.request_id LIMIT 1 FOR SHARE',
+                      'inspected<=maximumCandidates','if(inspected==maximumCandidates)break;',
                       'await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,',
                       'if(!result.Allowed)continue;','candidate.RequestId!=id',
                       'if(items.Count==C06PrivacyNoticePage.PageSize)',
                       'SealReviewCursor(items[^1].RequestId.ToByteArray(true),purpose,now)',
-                      'if(rows.Count<batchSize)return new(true,new C06PrivacyNoticePage(items.ToArray(),null));'):
+                      'if(row is null)return new(true,new C06PrivacyNoticePage(items.ToArray(),null));'):
         need(invariant in notice_catalog,"notice catalog guard missing "+invariant)
+    seek=notice_catalog.split('NextRequest(byte[] after)=>u.One(',1)[1].split('for(int inspected',1)[0]
+    need(all(x not in seek for x in ('revoked_at_utc','valid_until_utc','NOT EXISTS','effect_code','account_revision')),
+         "raw index seek must not scan denied history before LIMIT")
+    need('au.revision=@rev AND au.account_revision=@ar AND au.membership_revision=@mr' in notice_flow and
+         notice_flow.count('ORDER BY latest.revision DESC LIMIT 1')==2,
+         "notice inspection and preparation must resolve latest exact actor authority")
+    notice_queue_up=(ROOT/"database/migrations/037_c06_privacy_notice_queue_index.sql").read_text(encoding="utf-8")
+    notice_queue_down=(ROOT/"database/migrations/037_c06_privacy_notice_queue_index.down.sql").read_text(encoding="utf-8")
+    need(cycle_executable(notice_queue_up).strip()=="CREATE INDEX ix_c06_pru_resolver_queue ON c06_privacy_resolution_authority\n (tenant_id,resolver_account_id,resolver_membership_id,request_id,revision);" and
+         cycle_executable(notice_queue_down).strip()=="DROP INDEX ix_c06_pru_resolver_queue ON c06_privacy_resolution_authority;",
+         "notice seek index may not modify authority data or privileges")
+    for invariant in ("catalog eighty-one authority revisions produce one latest choice without duplicate or lost request",
+                      "catalog superseded authority cannot prepare notice despite active old source",
+                      "catalog eighty older authorities remain active but cannot revive",
+                      "catalog latest revocation hides all eighty active older revisions",
+                      "catalog latest revoked authority denies exact inspection"):
+        need(invariant in notice_test,"missing authority history oracle "+invariant)
+    for invariant in ("EXPLAIN ANALYZE $notice_candidate_sql","exact notice candidate SQL extraction failed",
+                      "MEASURE C06-11 NOTICE EXACT CANDIDATE PLAN historical_revisions=81",
+                      "notice index reversal preserves all source revisions","notice index restoration preserves all source revisions"):
+        need(invariant in notice_fixture,"missing notice index measurement or reversal "+invariant)
     need(notice_catalog.strip().endswith("return new(false);\n    }") and
          "await u.Run(" not in notice_catalog and "await AcceptTotp(" not in notice_catalog and
          "protected_secret" not in notice_catalog and "new C06PrivacyNoticeReceipt" not in notice_catalog,

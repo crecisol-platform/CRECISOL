@@ -83,10 +83,15 @@ public sealed partial class MySqlOperationalIdentityFlow
             FROM c06_privacy_request q WHERE q.tenant_id=@t AND q.request_id=@q AND q.account_id<>@a
               AND EXISTS(SELECT 1 FROM c06_privacy_resolution_authority au WHERE au.tenant_id=q.tenant_id
                 AND au.request_id=q.request_id AND au.resolver_account_id=@a AND au.resolver_membership_id=@m
+                AND au.revision=@rev AND au.account_revision=@ar AND au.membership_revision=@mr
                 AND au.effect_code=1 AND au.revoked_at_utc IS NULL
-                AND au.valid_from_utc<=UTC_TIMESTAMP(6) AND au.valid_until_utc>UTC_TIMESTAMP(6))
+                AND au.valid_from_utc<=UTC_TIMESTAMP(6) AND au.valid_until_utc>UTC_TIMESTAMP(6)
+                AND au.revision=(SELECT latest.revision FROM c06_privacy_resolution_authority latest FORCE INDEX (uq_c06_pru_version)
+                  WHERE latest.tenant_id=@t AND latest.request_id=@q AND latest.resolver_account_id=@a
+                  ORDER BY latest.revision DESC LIMIT 1))
             LIMIT 1 FOR SHARE
-            """,("t",tenant),("q",request),("a",actor),("m",Bytes(member,"membership_id")));
+            """,("t",tenant),("q",request),("a",actor),("m",Bytes(member,"membership_id")),
+            ("rev",selection.AuthorityRevision),("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")));
         if(receipt is null||u.VerifiedHost is null)return null;
         var scope=new C06PrivacyReviewScope(DbTenant(tenant),DbActor(Bytes(receipt,"account_id")),selection.RequestId,
             Text(receipt,"right_code"),Text(receipt,"category_code"));
@@ -221,14 +226,15 @@ public sealed partial class MySqlOperationalIdentityFlow
                 WHERE e.tenant_id=q.tenant_id AND e.request_id=q.request_id ORDER BY e.revision DESC LIMIT 1),0) AS attestation_revision
             FROM c06_privacy_request q
             JOIN c06_privacy_resolution_authority au ON au.tenant_id=q.tenant_id AND au.request_id=q.request_id
+              AND au.resolver_account_id=@a AND au.revision=(
+                SELECT latest.revision FROM c06_privacy_resolution_authority latest FORCE INDEX (uq_c06_pru_version)
+                WHERE latest.tenant_id=@t AND latest.request_id=@q AND latest.resolver_account_id=@a
+                ORDER BY latest.revision DESC LIMIT 1)
             WHERE q.tenant_id=@t AND q.request_id=@q AND q.account_id<>@a AND q.identity_state='mfa-verified'
               AND au.resolver_account_id=@a AND au.resolver_membership_id=@m
               AND au.account_revision=@ar AND au.membership_revision=@mr
               AND au.effect_code=1 AND au.revoked_at_utc IS NULL
               AND au.valid_from_utc<=UTC_TIMESTAMP(6) AND au.valid_until_utc>UTC_TIMESTAMP(6)
-              AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_authority newer
-                WHERE newer.tenant_id=au.tenant_id AND newer.request_id=au.request_id
-                  AND newer.resolver_account_id=au.resolver_account_id AND newer.revision>au.revision)
             LIMIT 1 FOR SHARE
             """,("t",tenant),("q",request.ToByteArray(true)),("a",actor),("m",Bytes(member,"membership_id")),
             ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")));
@@ -276,38 +282,35 @@ public sealed partial class MySqlOperationalIdentityFlow
             ":"+Hex(Bytes(stepFactor,"factor_id"))+":"+Number(stepFactor,"factor_revision").ToString(CultureInfo.InvariantCulture);
         if(!TryReviewCursor(cursor,purpose,now,out var last))return new(false);
         var items=new List<C06PrivacyNoticeInspection>(C06PrivacyNoticePage.PageSize);
-        const int batchSize=4,maximumBatches=8;
-        for(int batch=0;batch<maximumBatches;batch++)
+        // Seek one distinct request at a time using the actor/member prefix.
+        // The raw seek deliberately does not filter validity or revisions:
+        // filtering before LIMIT could scan arbitrarily many denied versions.
+        // Exact inspection below independently selects the latest authority.
+        // At most 32 request inspections plus one seek to prove exhaustion.
+        const int maximumCandidates=32;
+        Task<Dictionary<string,object>?> NextRequest(byte[] after)=>u.One("""
+            SELECT au.request_id FROM c06_privacy_resolution_authority au FORCE INDEX (ix_c06_pru_resolver_queue)
+            WHERE au.tenant_id=@t AND au.resolver_account_id=@a AND au.resolver_membership_id=@m
+              AND au.request_id>@last
+            ORDER BY au.request_id LIMIT 1 FOR SHARE
+            """,("t",tenant),("a",actor),("m",Bytes(member,"membership_id")),("last",after));
+        for(int inspected=0;inspected<=maximumCandidates;inspected++)
         {
             ct.ThrowIfCancellationRequested();
-            var rows=await u.All("""
-                SELECT au.request_id FROM c06_privacy_resolution_authority au
-                WHERE au.tenant_id=@t AND au.resolver_account_id=@a AND au.resolver_membership_id=@m
-                  AND au.account_revision=@ar AND au.membership_revision=@mr AND au.request_id>@last
-                  AND au.effect_code=1 AND au.revoked_at_utc IS NULL
-                  AND au.valid_from_utc<=UTC_TIMESTAMP(6) AND au.valid_until_utc>UTC_TIMESTAMP(6)
-                  AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_authority newer
-                    WHERE newer.tenant_id=au.tenant_id AND newer.request_id=au.request_id
-                      AND newer.resolver_account_id=au.resolver_account_id AND newer.revision>au.revision)
-                ORDER BY au.request_id LIMIT 4 FOR SHARE
-                """,("t",tenant),("a",actor),("m",Bytes(member,"membership_id")),
-                ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")),("last",last));
-            foreach(var row in rows)
-            {
-                ct.ThrowIfCancellationRequested();
-                last=Bytes(row,"request_id");
-                var id=DbId(last);
-                var fields=new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=id.ToString("D")};
-                var result=await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,
-                    r with {Operation="privacy/notice/inspect",Fields=fields},ct);
-                if(!result.Allowed)continue;
-                if(result.Value is not C06PrivacyNoticeInspection candidate||candidate.RequestId!=id)return new(false);
-                if(items.Count==C06PrivacyNoticePage.PageSize)
-                    return new(true,new C06PrivacyNoticePage(items.ToArray(),
-                        SealReviewCursor(items[^1].RequestId.ToByteArray(true),purpose,now)));
-                items.Add(candidate);
-            }
-            if(rows.Count<batchSize)return new(true,new C06PrivacyNoticePage(items.ToArray(),null));
+            var row=await NextRequest(last);
+            if(row is null)return new(true,new C06PrivacyNoticePage(items.ToArray(),null));
+            if(inspected==maximumCandidates)break;
+            last=Bytes(row,"request_id");
+            var id=DbId(last);
+            var fields=new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=id.ToString("D")};
+            var result=await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,
+                r with {Operation="privacy/notice/inspect",Fields=fields},ct);
+            if(!result.Allowed)continue;
+            if(result.Value is not C06PrivacyNoticeInspection candidate||candidate.RequestId!=id)return new(false);
+            if(items.Count==C06PrivacyNoticePage.PageSize)
+                return new(true,new C06PrivacyNoticePage(items.ToArray(),
+                    SealReviewCursor(items[^1].RequestId.ToByteArray(true),purpose,now)));
+            items.Add(candidate);
         }
         return new(false);
     }
