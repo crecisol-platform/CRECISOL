@@ -9,12 +9,13 @@ public sealed partial class MySqlOperationalIdentityFlow
 {
     private const int DelegationPageSize=8;
     private const int DelegationCursorBytes=72;
-    // Authenticated encryption protects even the last scanned but denied
-    // selector. Purpose binds it to this exact host/session and revisions.
+    private const int DelegationCandidateBatchLimit=8; // At most 72 raw candidates per request.
+    // Only an authorized selector can enter a cursor. Purpose binds it to
+    // this exact host/session and revisions; v3 rejects old raw-scan cursors.
     private string DelegationCursorPurpose(Unit u,byte[] tenant,byte[] actor,
         Dictionary<string,object> account,Dictionary<string,object> member,
         Dictionary<string,object> session,Dictionary<string,object> factor,long entitlementRevision) =>
-        string.Join(":", "c06-delegation-catalog/v2",Hex(tenant),Hex(actor),Hex(Bytes(member,"membership_id")),
+        string.Join(":", "c06-delegation-catalog/v3",Hex(tenant),Hex(actor),Hex(Bytes(member,"membership_id")),
             Hex(Bytes(session,"session_id")),Hex(Bytes(factor,"factor_id")),
             Number(account,"security_revision").ToString(CultureInfo.InvariantCulture),
             Number(member,"approval_revision").ToString(CultureInfo.InvariantCulture),
@@ -83,6 +84,16 @@ public sealed partial class MySqlOperationalIdentityFlow
         var purpose=DelegationCursorPurpose(u,tenant,actor,account,member,session,factor,Number(ent,"revision"));
         if(!TryDelegationCursor(cursor,purpose,now,out var last))return new(false);
 
+        static byte[] ScanKey(Dictionary<string,object> row)
+        {
+            var key=new byte[64];
+            Bytes(row,"branch_id").CopyTo(key,0);
+            Bytes(row,"resource_id").CopyTo(key,16);
+            Bytes(row,"membership_id").CopyTo(key,32);
+            Bytes(row,"role_id").CopyTo(key,48);
+            return key;
+        }
+
         // Bounded candidate metadata, not a general membership directory.
         // Prefilter by persisted independent root/child provenance before
         // pagination so missing or stale commercial approval cannot expose
@@ -90,12 +101,13 @@ public sealed partial class MySqlOperationalIdentityFlow
         // still performed by the identical locked inspection for every item.
         // Also filter by direct source or existing revocable issuance. No private reference,
         // profile, mailbox, credential or arbitrary role is selected.
-        var rows=await u.All("""
+        Task<List<Dictionary<string,object>>> ReadCandidates(byte[] after,bool first)=>u.All("""
             SELECT c.branch_id,c.resource_id,m.membership_id,role.role_id
             FROM c06_delegation_ceiling c
             JOIN c05_identity_branch b ON b.tenant_id=c.tenant_id AND b.branch_id=c.branch_id
             JOIN c05_identity_private_resource x ON x.tenant_id=c.tenant_id AND x.branch_id=c.branch_id AND x.resource_id=c.resource_id
             JOIN c05_identity_membership m ON m.tenant_id=c.tenant_id AND m.membership_id<>c.actor_membership_id
+            JOIN c05_identity_account recipient_account ON recipient_account.account_id=m.account_id
             JOIN c06_delegation_role role ON role.tenant_id=c.tenant_id AND role.retired_at_utc IS NULL
             LEFT JOIN c06_delegation_cycle_head h ON h.tenant_id=c.tenant_id AND h.branch_id=c.branch_id
               AND h.resource_id=c.resource_id AND h.action_id=c.action_id AND h.subject_membership_id=m.membership_id
@@ -122,18 +134,31 @@ public sealed partial class MySqlOperationalIdentityFlow
                     JOIN c06_owner_ceiling_confirmation p ON p.tenant_id=ev.tenant_id AND p.challenge_hmac=ev.challenge_hmac
                       AND p.recipient_membership_id=ev.recipient_membership_id AND p.branch_id=ev.branch_id
                       AND p.resource_id=ev.resource_id AND p.action_id=ev.action_id
+                    JOIN c06_owner_root_ceiling rt ON rt.tenant_id=p.tenant_id AND rt.root_approval_ref=p.root_approval_ref
+                      AND rt.owner_account_id=p.owner_account_id AND rt.owner_membership_id=p.owner_membership_id
+                      AND rt.branch_id=p.branch_id AND rt.resource_id=p.resource_id AND rt.action_id=p.action_id
+                    JOIN c06_owner_admin_authority au ON au.tenant_id=p.tenant_id AND au.authority_id=p.authority_id
+                      AND au.owner_account_id=p.owner_account_id AND au.owner_membership_id=p.owner_membership_id
+                      AND au.branch_id=p.branch_id AND au.resource_id=p.resource_id AND au.action_id=p.action_id
                     WHERE ev.tenant_id=c.tenant_id AND ev.recipient_membership_id=c.actor_membership_id
                       AND ev.branch_id=c.branch_id AND ev.resource_id=c.resource_id AND ev.action_id=c.action_id
                       AND ev.revision=c.revision AND ev.revision=1 AND p.command_code=1 AND p.expected_revision=0
                       AND p.recipient_account_id=@a AND p.recipient_account_revision=@ar AND p.recipient_membership_revision=@mr
                       AND p.entitlement_revision=@er AND p.consumed_at_utc=ev.recorded_at_utc
                       AND p.accepted_step>0 AND ev.recorded_at_utc<=UTC_TIMESTAMP(6)
-                      AND p.ceiling_until_utc>UTC_TIMESTAMP(6))))
+                      AND p.ceiling_until_utc>UTC_TIMESTAMP(6)
+                      AND rt.revision=1 AND rt.revoked_at_utc IS NULL AND rt.entitlement_revision=@er
+                      AND rt.ceiling_revision=p.parent_revision AND rt.source_grant_id=p.source_grant_id
+                      AND rt.source_revision=p.source_revision AND rt.valid_until_utc>UTC_TIMESTAMP(6)
+                      AND au.revision=p.authority_revision AND au.approval_ref=p.approval_ref
+                      AND au.revoked_at_utc IS NULL AND au.entitlement_revision=@er
+                      AND au.valid_until_utc>UTC_TIMESTAMP(6))))
               AND (((h.grant_id IS NULL OR
                     (g.grant_id IS NOT NULL AND h.role_id=role.role_id AND h.terminal_at_utc=v.revoked_at_utc
                      AND h.revision=v.revision AND h.revision=g.revision+1 AND MOD(h.revision,2)=0
                      AND h.revision<=9223372036854775804))
                     AND c.may_assign=1 AND m.membership_state=1
+                    AND recipient_account.account_state=1 AND recipient_account.mailbox_verified_at_utc IS NOT NULL
                     AND m.granted_at_utc<=UTC_TIMESTAMP(6) AND m.expires_at_utc>UTC_TIMESTAMP(6)
                     AND m.role_code IN('MEMBER','STAFF','VIEWER','MANAGER','tenant-staff','tenant-viewer','tenant-branch-manager')
                     AND EXISTS(SELECT 1 FROM c05_identity_resource_grant src
@@ -147,36 +172,54 @@ public sealed partial class MySqlOperationalIdentityFlow
               AND (@first=1 OR (c.branch_id,c.resource_id,m.membership_id,role.role_id)>(@lb,@lr,@lm,@lrole))
             ORDER BY c.branch_id,c.resource_id,m.membership_id,role.role_id
             LIMIT 9 FOR SHARE
-            """,("t",tenant),("m",Bytes(member,"membership_id")),("a",actor),("first",cursor=="start"?1:0),
+            """,("t",tenant),("m",Bytes(member,"membership_id")),("a",actor),("first",first?1:0),
             ("owner",Text(member,"role_code") is "OWNER" or "tenant-owner"?1:0),("er",Number(ent,"revision")),
             ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")),
-            ("lb",last[..16]),("lr",last[16..32]),("lm",last[32..48]),("lrole",last[48..64]));
+            ("lb",after[..16]),("lr",after[16..32]),("lm",after[32..48]),("lrole",after[48..64]));
         var items=new List<C06DelegationCatalogItem>(DelegationPageSize);
+        Dictionary<string,object>? lastAuthorized=null;
+        var scanAfter=last;
+        var firstPage=cursor=="start";
         var originalSubject=u.Subject;
         try
         {
-            foreach(var row in rows.Take(DelegationPageSize))
+            for(var batch=0;batch<DelegationCandidateBatchLimit;batch++)
             {
                 ct.ThrowIfCancellationRequested();
-                var branch=DbId(Bytes(row,"branch_id"));var resource=DbId(Bytes(row,"resource_id"));
-                var membership=DbId(Bytes(row,"membership_id"));var role=DbId(Bytes(row,"role_id"));
-                var fields=new Dictionary<string,string>(StringComparer.Ordinal)
+                var rows=await ReadCandidates(scanAfter,firstPage);
+                firstPage=false;
+                foreach(var row in rows)
                 {
-                    ["branchId"]=branch.ToString("D"),["resourceId"]=resource.ToString("D"),
-                    ["membershipId"]=membership.ToString("D"),["roleId"]=role.ToString("D")
-                };
-                // Same transaction and exact same CanPrepare as standalone
-                // inspection. Candidate query alone NEVER authorizes output.
-                var result=await C06DelegationTransition(u,tenant,actor,account,member,session,factor,idle,
-                    request with {Operation="delegation/inspect",Fields=fields},ct);
-                if(result.Allowed && result.Value is C06DelegationInspection inspection)
-                    items.Add(new(branch,resource,membership,role,inspection));
+                    ct.ThrowIfCancellationRequested();
+                    var branch=DbId(Bytes(row,"branch_id"));var resource=DbId(Bytes(row,"resource_id"));
+                    var membership=DbId(Bytes(row,"membership_id"));var role=DbId(Bytes(row,"role_id"));
+                    var fields=new Dictionary<string,string>(StringComparer.Ordinal)
+                    {
+                        ["branchId"]=branch.ToString("D"),["resourceId"]=resource.ToString("D"),
+                        ["membershipId"]=membership.ToString("D"),["roleId"]=role.ToString("D")
+                    };
+                    // Exact same locked policy as standalone inspection.
+                    // A raw ninth row cannot advertise another page.
+                    var result=await C06DelegationTransition(u,tenant,actor,account,member,session,factor,idle,
+                        request with {Operation="delegation/inspect",Fields=fields},ct);
+                    if(result.Allowed && result.Value is C06DelegationInspection inspection)
+                    {
+                        if(items.Count==DelegationPageSize)
+                            return new(true,new C06DelegationCatalog(items,SealDelegationCursor(lastAuthorized!,purpose,now)));
+                        items.Add(new(branch,resource,membership,role,inspection));
+                        lastAuthorized=row;
+                    }
+                }
+                // End is proven by the ordered SQL query, not an empty
+                // authorized page. Internal scan keys never cross HTTP.
+                if(rows.Count<DelegationPageSize+1)
+                    return new(true,new C06DelegationCatalog(items,null));
+                scanAfter=ScanKey(rows[^1]);
             }
+            // Bounded work and locks. Do not claim a complete page, emit a
+            // raw continuation, or silently truncate when certainty runs out.
+            return new(false);
         }
         finally {u.Subject=originalSubject;}
-        // Cursor advances by scanned keys, even if a candidate was denied.
-        // No concealed truncation and no total count of unapproved members.
-        var next=rows.Count>DelegationPageSize ? SealDelegationCursor(rows[DelegationPageSize-1],purpose,now) : null;
-        return new(true,new C06DelegationCatalog(items,next));
     }
 }
