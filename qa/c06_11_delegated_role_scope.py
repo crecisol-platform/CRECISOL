@@ -2108,6 +2108,14 @@ def main():
          '[checked]' not in ceiling_template and "Ninguna se activa por defecto." in ceiling_template and
          "C06 owner ceiling does not preselect power and disables unapproved faculty" in owner_spec,
          "owner ceiling editor requires deliberate least-privilege selection")
+    need("this.explainInvalidSelection()" in ceiling_editor and "this.selectionFeedback()?.nativeElement.focus()" in ceiling_editor and
+         "this.selectionError.set('')" in ceiling_editor and
+         'role="alert" tabindex="-1"' in ceiling_template and
+         'id="owner-ceiling-selection-error"' in ceiling_template and
+         'owner-ceiling-mfa-summary' in ceiling_template and
+         "locator('.delegation-review__summary')).toHaveCount(1)" in owner_spec and
+         owner_spec.count("locator('#owner-ceiling-selection-error')).toBeFocused()")==2,
+         "ceiling editor must show focused local validation and a single compact MFA summary")
     print("PASS C06-11 DELEGATION 138 isolated paths; bounded owner role and ceiling discovery and secure editor; no normative activation")
 
 if __name__=="__main__":
