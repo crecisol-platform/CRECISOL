@@ -2,6 +2,7 @@ import { canonicalPhotoPixels } from './canonical-photo-pixels';
 import { decodeDelegationPage, decodeInspection, decodeDelegationChallenge, decodeDelegationAccepted,
   exactSelection, type DelegationSelection, type DelegationIntent, type DelegationPage,
   type DelegationInspection, type DelegationChallenge } from './delegation-client.model';
+import { decodeOwnerRoleCatalog, decodeOwnerRoleReceipt, exactOwnerRoleChoice, type OwnerRoleChoice } from './delegation-client.model';
 import { decodePrivacyPage, decodePrivacyReceipt, type PrivacyIntent, type PrivacyPage, type PrivacyReceipt } from './privacy-request-client.model';
 import { decodePrivacyNotice, type PrivacyNoticeReceipt } from './privacy-notice-client.model';
 import { decodeReviewPage, decodeReviewCandidate, decodeReviewReceipt, type ReviewIntent, type ReviewCandidate,
@@ -491,6 +492,24 @@ export class IdentityApiService {
   }
   async delegationConfirm(intent: DelegationIntent, challenge: string, code: string): Promise<void> {
     decodeDelegationAccepted(await this.delegationPost('confirm',{...intent,challenge,code}));
+  }
+
+  private async ownerRolePost(operation:'catalog'|'prepare'|'confirm',body:object):Promise<unknown>{
+    const revision=this.sessionRevision,context=this.delegationContext();
+    if(this.state()!=='authenticated')throw new Error('identity_unavailable');
+    const response=await this.post<unknown>('owner/roles/'+operation,body);
+    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+      throw new Error('identity_unavailable');
+    return response;
+  }
+  async ownerRoleCatalog():Promise<readonly OwnerRoleChoice[]>{
+    return decodeOwnerRoleCatalog(await this.ownerRolePost('catalog',{}));
+  }
+  async ownerRolePrepare(choice:OwnerRoleChoice):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.ownerRolePost('prepare',exactOwnerRoleChoice(choice)));
+  }
+  async ownerRoleConfirm(choice:OwnerRoleChoice,challenge:string,code:string):Promise<void>{
+    decodeOwnerRoleReceipt(await this.ownerRolePost('confirm',{...exactOwnerRoleChoice(choice),challenge,code}),choice);
   }
 
   private async privacyPost(operation:'list'|'prepare'|'confirm',body:object):Promise<unknown>{
