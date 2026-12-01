@@ -159,6 +159,115 @@ internal sealed class MySqlC06SubordinateCeilingSources(MySqlConnection connecti
         }
         // Re-evaluate all matching original-owner read sources under locks,
         // not just the ID referenced by the issuance. Reject multiplicity.
+        if(!await HasUniqueSourceAsync(scope,evidence.Owner.Actor,evidence.OwnerRead.GrantId,now,ct))
+            return null;
+        return C06SubordinateCeilingUsePolicy.Resolve(evidence with
+            {OwnerRead=evidence.OwnerRead with {MatchingGrantCount=1}});
+    }
+
+    /// <summary>
+    /// Resolve the effective OWNER root or ADMIN child from current locked
+    /// membership/account/catalog rows. Revision preconditions are server
+    /// metadata, not request authority. No fallback to a raw ceiling.
+    /// This is also usable for an issuer of a historical grant, without
+    /// fabricating an authenticated session for that issuer. Callers must
+    /// independently authenticate the current request and enforce ABAC.
+    /// </summary>
+    internal async Task<C06DelegationCeiling?> ReadEffectiveAsync(C06DelegationScope scope,TenantActorId issuer,
+        Guid membership,long expectedRevision,long accountRevision,long membershipRevision,long catalogRevision,
+        DateTimeOffset now,CancellationToken ct)
+    {
+        RequireTransaction();
+        if(scope is not {Tenant:not null,Branch:not null,Resource:not null,Action:not null}||
+           scope.Action.Value!="identity.private.read"||issuer is null||membership==Guid.Empty||
+           expectedRevision!=1||accountRevision<=0||membershipRevision<=0||catalogRevision<=0||
+           now==default||now.Offset!=TimeSpan.Zero)return null;
+
+        await using var member=new MySqlCommand("""
+            SELECT m.role_code
+            FROM c05_identity_membership m
+            JOIN c05_identity_account a ON a.account_id=m.account_id
+            JOIN c04_tenant_catalog t ON t.tenant_id=m.tenant_id
+            WHERE m.tenant_id=@t AND m.membership_id=@m AND m.account_id=@a
+              AND m.approval_revision=@memberRevision AND m.membership_state=1
+              AND m.granted_at_utc<=@now AND m.expires_at_utc>@now
+              AND a.security_revision=@accountRevision AND a.account_state=1
+              AND a.mailbox_verified_at_utc IS NOT NULL
+              AND t.lifecycle_state=3 AND t.catalog_revision=@catalogRevision AND t.updated_at_utc<=@now
+            LIMIT 2 FOR SHARE
+            """,connection,transaction);
+        void BindIdentity(MySqlCommand cmd)
+        {
+            Add(cmd,"t",Key(scope.Tenant.Value));Add(cmd,"m",Key(membership));Add(cmd,"a",Key(issuer.Value));
+            Add(cmd,"memberRevision",membershipRevision);Add(cmd,"accountRevision",accountRevision);
+            Add(cmd,"catalogRevision",catalogRevision);Add(cmd,"now",now.UtcDateTime);
+        }
+        BindIdentity(member);
+        string role;
+        await using(var rows=await member.ExecuteReaderAsync(ct))
+        {
+            if(!await rows.ReadAsync(ct))return null;
+            role=rows.GetString(rows.GetOrdinal("role_code"));
+            if(await rows.ReadAsync(ct))return null;
+        }
+        if(role is "ADMIN" or "tenant-admin")
+            return await ReadAsync(scope,issuer,membership,expectedRevision,now,ct);
+        if(role is not ("OWNER" or "tenant-owner"))return null;
+
+        // A unique, independent root approval can only narrow the raw
+        // parent. Its recorded time is a lower bound on any derived grant.
+        // All joins are tenant-bound; the caller does not select a root ID.
+        await using var root=new MySqlCommand("""
+            SELECT p.source_grant_id,p.may_assign,p.may_revoke,
+                   GREATEST(p.valid_from_utc,p.recorded_at_utc) AS effective_from,
+                   p.valid_until_utc AS effective_until
+            FROM c06_owner_root_ceiling p
+            JOIN c06_delegation_ceiling c ON c.tenant_id=p.tenant_id AND c.actor_membership_id=p.owner_membership_id
+              AND c.branch_id=p.branch_id AND c.resource_id=p.resource_id AND c.action_id=p.action_id
+            JOIN c05_identity_membership m ON m.tenant_id=p.tenant_id AND m.membership_id=p.owner_membership_id
+              AND m.account_id=p.owner_account_id
+            JOIN c06_delegation_lab_entitlement e ON e.tenant_id=p.tenant_id
+            JOIN c05_identity_private_resource r ON r.tenant_id=p.tenant_id AND r.branch_id=p.branch_id AND r.resource_id=p.resource_id
+            JOIN c05_identity_branch b ON b.tenant_id=r.tenant_id AND b.branch_id=r.branch_id
+            JOIN c05_identity_resource_grant g ON g.tenant_id=p.tenant_id AND g.grant_id=p.source_grant_id
+            WHERE p.tenant_id=@t AND p.owner_account_id=@a AND p.owner_membership_id=@m
+              AND p.branch_id=@b AND p.resource_id=@r AND p.action_id='identity.private.read'
+              AND p.revision=1 AND p.revoked_at_utc IS NULL AND p.ceiling_revision=1
+              AND p.account_revision=@accountRevision AND p.membership_revision=@memberRevision
+              AND p.recorded_at_utc<=@now AND p.valid_from_utc<=@now AND p.valid_until_utc>@now
+              AND c.revision=p.ceiling_revision AND c.revoked_at_utc IS NULL
+              AND c.valid_from_utc<=p.valid_from_utc AND c.valid_until_utc>=p.valid_until_utc
+              AND c.may_assign>=p.may_assign AND c.may_revoke>=p.may_revoke
+              AND m.granted_at_utc<=p.valid_from_utc AND m.expires_at_utc>=p.valid_until_utc
+              AND e.enabled=1 AND e.revision=p.entitlement_revision
+              AND e.valid_from_utc<=p.valid_from_utc AND e.valid_until_utc>=p.valid_until_utc
+              AND b.active=1 AND r.resource_state=1 AND r.owner_account_id=p.resource_owner_account_id
+              AND g.account_id=p.owner_account_id AND g.branch_id=p.branch_id AND g.permission_code='RESOURCE_READ'
+              AND g.grant_revision=p.source_revision AND g.revoked_at_utc IS NULL
+              AND g.granted_at_utc<=p.valid_from_utc AND g.expires_at_utc>=p.valid_until_utc
+              AND ((g.scope_kind=2 AND g.resource_id IS NULL) OR
+                   (g.scope_kind=1 AND g.resource_id=p.resource_id AND r.owner_account_id=p.owner_account_id))
+            LIMIT 2 FOR SHARE
+            """,connection,transaction);
+        BindIdentity(root);Add(root,"b",Key(scope.Branch.Value));Add(root,"r",Key(scope.Resource.Value));
+        C06DelegationCeiling effective;
+        Guid sourceId;
+        await using(var rows=await root.ExecuteReaderAsync(ct))
+        {
+            if(!await rows.ReadAsync(ct))return null;
+            sourceId=Id(rows,"source_grant_id");
+            effective=new(scope,issuer,membership,expectedRevision,Flag(rows,"may_assign"),Flag(rows,"may_revoke"),
+                Utc(rows,"effective_from"),Utc(rows,"effective_until"),null);
+            if(await rows.ReadAsync(ct))return null;
+        }
+        if(sourceId==Guid.Empty||(!effective.MayAssign&&!effective.MayRevoke)||
+           effective.FromUtc>now||effective.UntilUtc<=now)return null;
+        return await HasUniqueSourceAsync(scope,issuer,sourceId,now,ct)?effective:null;
+    }
+
+    private async Task<bool> HasUniqueSourceAsync(C06DelegationScope scope,TenantActorId issuer,Guid sourceId,
+        DateTimeOffset now,CancellationToken ct)
+    {
         await using var sources=new MySqlCommand("""
             SELECT grant_id FROM c05_identity_resource_grant
             WHERE tenant_id=@t AND account_id=@owner AND branch_id=@b AND permission_code='RESOURCE_READ'
@@ -166,12 +275,9 @@ internal sealed class MySqlC06SubordinateCeilingSources(MySqlConnection connecti
               AND ((scope_kind=1 AND resource_id=@r) OR (scope_kind=2 AND resource_id IS NULL))
             LIMIT 2 FOR SHARE
             """,connection,transaction);
-        BindScope(sources,scope);Add(sources,"owner",Key(evidence.Owner.Actor.Value));Add(sources,"now",now.UtcDateTime);
+        BindScope(sources,scope);Add(sources,"owner",Key(issuer.Value));Add(sources,"now",now.UtcDateTime);
         await using var matches=await sources.ExecuteReaderAsync(ct);
-        if(!await matches.ReadAsync(ct)||Id(matches,"grant_id")!=evidence.OwnerRead.GrantId||await matches.ReadAsync(ct))
-            return null;
-        return C06SubordinateCeilingUsePolicy.Resolve(evidence with
-            {OwnerRead=evidence.OwnerRead with {MatchingGrantCount=1}});
+        return await matches.ReadAsync(ct)&&Id(matches,"grant_id")==sourceId&&!await matches.ReadAsync(ct);
     }
 
     private static C06CeilingRecipient Membership(MySqlDataReader r,TenantId tenant,string prefix)=>
