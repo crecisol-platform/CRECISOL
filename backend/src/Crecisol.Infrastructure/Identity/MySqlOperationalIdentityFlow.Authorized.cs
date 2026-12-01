@@ -68,7 +68,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         if (r.Operation is "privacy/review/catalog" or "privacy/review/inspect" or "privacy/review/prepare" or "privacy/review/confirm")
             return await C06ReviewTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         // Isolated notice inspection/publication and separate subject read.
-        if (r.Operation is "privacy/notice/inspect" or "privacy/notice/prepare" or "privacy/notice/confirm" or "privacy/notice/read")
+        if (r.Operation is "privacy/notice/catalog" or "privacy/notice/inspect" or "privacy/notice/prepare" or "privacy/notice/confirm" or "privacy/notice/read")
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         // Laboratory role administration: no normative grant.
         if (r.Operation == "owner/roles/catalog")

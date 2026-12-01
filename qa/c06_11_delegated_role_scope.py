@@ -422,6 +422,9 @@ HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityM
 # Independent exact-request notice inspection; preserve historical routing and transaction guards.
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].append(["        // Internal laboratory notice transition: deliberately no public HTTP mapping.\n        if (r.Operation is \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\")","        // Isolated notice inspection/publication and separate subject read.\n        if (r.Operation is \"privacy/notice/inspect\" or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\")"])
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["            or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\"","            or \"privacy/notice/inspect\" or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\""])
+# Bounded resolver catalog: only isolated routing and serializable transaction additions.
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].append(["\"privacy/notice/inspect\" or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\"","\"privacy/notice/catalog\" or \"privacy/notice/inspect\" or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\""])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["\"privacy/notice/inspect\" or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\"","\"privacy/notice/catalog\" or \"privacy/notice/inspect\" or \"privacy/notice/prepare\" or \"privacy/notice/confirm\" or \"privacy/notice/read\""])
 HISTORICAL_MODS=frozenset(HISTORICAL_EDITS) | {"qa/c06_02_role_model_audit.py"}
 
 def historical_product_end():
@@ -956,26 +959,31 @@ def main():
          ceiling_catalog_row["cursor"]=="opaque_session_bound_5_minutes",
          "owner ceiling discovery must remain bounded and read-only")
     publication=load_catalog("docs/c06/C06_11_CATALOGO_PUBLICACION_AVISOS_V1.json")
-    publication_routes={"/api/v1/identity/privacy/notice/inspect","/api/v1/identity/privacy/notice/prepare","/api/v1/identity/privacy/notice/confirm"}
+    publication_routes={"/api/v1/identity/privacy/notice/catalog","/api/v1/identity/privacy/notice/inspect","/api/v1/identity/privacy/notice/prepare","/api/v1/identity/privacy/notice/confirm"}
     need(publication["schema_version"]==1 and publication["authority"]=="LAB_ONLY_NOT_GRANTABLE" and
          publication["scope"]=="structured_notice_publication_only" and publication["activated_normative"]==[] and
          publication["default_enabled"] is False and publication["writer_flag"]=="CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED" and
          publication["http_flag"]=="CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED" and
-         len(publication["actions"])==3 and {r["http_route"] for r in publication["actions"]}==publication_routes,
+         len(publication["actions"])==4 and {r["http_route"] for r in publication["actions"]}==publication_routes,
          "notice publication authority or inventory drift")
     for row in publication["actions"]:
         confirming=row["operation_code"]=="privacy/notice/confirm"
         inspecting=row["operation_code"]=="privacy/notice/inspect"
-        need(row["operation_code"] in ("privacy/notice/inspect","privacy/notice/prepare","privacy/notice/confirm") and
+        cataloging=row["operation_code"]=="privacy/notice/catalog"
+        need(row["operation_code"] in ("privacy/notice/catalog","privacy/notice/inspect","privacy/notice/prepare","privacy/notice/confirm") and
              row["http_route"]=="/api/v1/identity/"+row["operation_code"] and row["method"]=="POST" and
              row["requires_independent_resolver"] is True and row["requires_fresh_mfa"]==confirming and
              row["normative_grantable"] is False and row["cache_control"]=="no-store, private" and row["denied_payload"]=="empty" and
-             row["required_fields"]==(["requestId"] if inspecting else ["requestId","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision"]+(["challenge","code"] if confirming else [])) and
-             row["response_fields"]==(["requestId","right","category","submittedAtUtc","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision","outcome","disposition"] if inspecting else ["requestId","publicationId","revision","status","recordedAtUtc","disposition"] if confirming else ["challenge","expiresAtUtc"]),
+             row["required_fields"]==(["cursor"] if cataloging else ["requestId"] if inspecting else ["requestId","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision"]+(["challenge","code"] if confirming else [])) and
+             row["response_fields"]==(["items","nextCursor"] if cataloging else ["requestId","right","category","submittedAtUtc","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision","outcome","disposition"] if inspecting else ["requestId","publicationId","revision","status","recordedAtUtc","disposition"] if confirming else ["challenge","expiresAtUtc"]),
              "notice publication metadata drift")
+    resolver_catalog=next(row for row in publication["actions"] if row["operation_code"]=="privacy/notice/catalog")
+    need(resolver_catalog["page_size"]==3 and resolver_catalog["maximum_candidate_rows"]==32 and
+         resolver_catalog["continuation"]=="fourth_fully_authorized_choice_only" and
+         resolver_catalog["cursor"]=="opaque_host_session_bound_5_minutes","notice catalog bounded metadata drift")
     expected_routes.append(publication_routes)
-    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,3,3] and
-         len(set().union(*expected_routes))==101,"reviewed identity route inventory collision")
+    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,3,4] and
+         len(set().union(*expected_routes))==102,"reviewed identity route inventory collision")
     wire_fixture=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs").read_text(encoding="utf-8")
     for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice","OwnerRole","OwnerCeiling","NoticeWrite"),expected_routes):
         matches=re.findall(r"private static readonly string\[\] "+label+r"Routes\s*=\s*\[([\s\S]*?)\];",wire_fixture)
@@ -1163,7 +1171,7 @@ def main():
     publication_contract=(ROOT/"backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeWriteHttpContract.cs").read_text(encoding="utf-8")
     pairs=re.findall(r'\["([^"]+)"\]\s*=\s*\[([^\]]*)\]',publication_contract)
     need({op:re.findall(r'"([^"]+)"',fields) for op,fields in pairs}=={
-         row["operation_code"]:row["required_fields"] for row in publication["actions"]} and len(pairs)==3,
+         row["operation_code"]:row["required_fields"] for row in publication["actions"]} and len(pairs)==4,
          "publication contract fields drift")
     for invariant in ('GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED")=="true"&&',
                       'GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED")=="true"',
@@ -1209,7 +1217,7 @@ def main():
                       "actual notice HTTP MFA commits protected structured publication",
                       "notice HTTP confirm exact committed receipt without category fulfilment","notice HTTP committed proof cannot replay"):
         need(invariant in notice_test,"missing real publication oracle "+invariant)
-    inspection=notice_flow.split("private async Task<OperationalIdentityResult> C06InspectNotice",1)[1].split("private byte[] NoticeIntentDigest",1)[0]
+    inspection=notice_flow.split("private async Task<OperationalIdentityResult> C06InspectNotice",1)[1].split("private async Task<OperationalIdentityResult> C06NoticeCatalog",1)[0]
     for invariant in ('r.Fields.Count!=1','q.tenant_id=@t AND q.request_id=@q AND q.account_id<>@a',
                       'au.resolver_account_id=@a AND au.resolver_membership_id=@m',
                       'au.account_revision=@ar AND au.membership_revision=@mr',
@@ -1233,8 +1241,39 @@ def main():
     need('result.Value is not C06PrivacyNoticeInspection row||row.RequestId!=request' in publication_contract and
          'C06PrivacyRequestPolicy.IsRequest(row.Right,row.Category)' in publication_contract and
          'row.AttestationRevision<=1' in publication_contract and
-         'if(outcome is null)return false;' in publication_contract,
+         'if(outcome is null)return null;' in publication_contract and 'ProjectInspection(row,now)' in publication_contract,
          "notice inspection closed projection drift")
+    notice_catalog=notice_flow.split("private async Task<OperationalIdentityResult> C06NoticeCatalog",1)[1].split("private byte[] NoticeIntentDigest",1)[0]
+    for invariant in ('r.Fields.Count!=1','c06-notice-catalog/v1:','PrivacyContext(u,tenant,actor,account,member,session,factor)',
+                      'TryReviewCursor(cursor,purpose,now,out var last)','batchSize=4,maximumBatches=8',
+                      'au.tenant_id=@t AND au.resolver_account_id=@a AND au.resolver_membership_id=@m',
+                      'au.account_revision=@ar AND au.membership_revision=@mr AND au.request_id>@last',
+                      'au.effect_code=1 AND au.revoked_at_utc IS NULL','newer.revision>au.revision','LIMIT 4 FOR SHARE',
+                      'await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,',
+                      'if(!result.Allowed)continue;','candidate.RequestId!=id',
+                      'if(items.Count==C06PrivacyNoticePage.PageSize)',
+                      'SealReviewCursor(items[^1].RequestId.ToByteArray(true),purpose,now)',
+                      'if(rows.Count<batchSize)return new(true,new C06PrivacyNoticePage(items.ToArray(),null));'):
+        need(invariant in notice_catalog,"notice catalog guard missing "+invariant)
+    need(notice_catalog.strip().endswith("return new(false);\n    }") and
+         "await u.Run(" not in notice_catalog and "await AcceptTotp(" not in notice_catalog and
+         "protected_secret" not in notice_catalog and "new C06PrivacyNoticeReceipt" not in notice_catalog,
+         "notice catalog must fail closed at exhaustion and never write")
+    for invariant in ("notice catalog needs both flags","notice catalog disabled after registration",
+                      "notice catalog denies anonymous","notice catalog denies foreign host","notice catalog requires CSRF",
+                      "notice catalog denies arbitrary request filter","notice catalog rejects malformed cursor",
+                      "notice catalog rejects unauthenticated opaque cursor","notice catalog private HTTP page",
+                      "notice catalog exact count with no unauthorized continuation","notice catalog returns only exact current authorized metadata",
+                      "await CatalogCurrent(0,0)","await CatalogCurrent(1,0)","await CatalogCurrent(3,0)",
+                      "await CatalogCurrent(2,1,2)","await CatalogCurrent(2,0)",
+                      "notice catalog projection rejects excess duplicate invalid or untyped page",
+                      "notice catalog projection rejects repeated continuation","subject notice flag cannot register resolver catalog"):
+        need(invariant in notice_test,"missing resolver catalog oracle "+invariant)
+    need('page.Items.Count>C06PrivacyNoticePage.PageSize' in publication_contract and
+         '!seen.Add(item.RequestId)' in publication_contract and
+         'ProjectInspection(item,now)' in publication_contract and
+         'page.NextCursor==intent["cursor"]' in publication_contract,
+         "notice catalog projection must remain bounded, typed and unique")
     notice_read=notice_flow.split("private async Task<OperationalIdentityResult> C06ReadOwnNotice",1)[1].split(
         "private async Task<OperationalIdentityResult> C06NoticeTransition",1)[0]
     for invariant in ('r.Fields.Count is not (1 or 2)','bool latest=r.Fields.Count==1',

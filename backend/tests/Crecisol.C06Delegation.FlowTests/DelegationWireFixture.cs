@@ -140,6 +140,7 @@ internal sealed class DelegationWireFixture : IAsyncDisposable
     ];
     private static readonly string[] NoticeWriteRoutes =
     [
+        "/api/v1/identity/privacy/notice/catalog",
         "/api/v1/identity/privacy/notice/inspect",
         "/api/v1/identity/privacy/notice/prepare",
         "/api/v1/identity/privacy/notice/confirm"

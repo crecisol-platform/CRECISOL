@@ -52,3 +52,10 @@ public sealed record C06PrivacyNoticeInspection(Guid RequestId,string Right,stri
 {
     public override string ToString()=>"C06PrivacyNoticeInspection[redacted;not_a_grant]";
 }
+
+/// <summary>Bounded, fully authorized resolver choices, not grants or totals.</summary>
+public sealed record C06PrivacyNoticePage(IReadOnlyList<C06PrivacyNoticeInspection> Items,string? NextCursor)
+{
+    public const int PageSize=3;
+    public override string ToString()=>"C06PrivacyNoticePage[redacted;not_a_grant]";
+}

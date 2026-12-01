@@ -180,7 +180,7 @@ internal static class PrivacyNoticeFixture
                 WHERE a.account_id=@a AND m.tenant_id=@t AND m.membership_id=@m
                 """,("t",t),("q",q),("id",authority),("ref",Key(Guid.NewGuid())),("a",accounts[2]),("m",members[2]))==1,
                 "independent notice authority provisioned");
-            const string prepare="privacy/notice/prepare",confirm="privacy/notice/confirm",read="privacy/notice/read",inspect="privacy/notice/inspect";
+            const string prepare="privacy/notice/prepare",confirm="privacy/notice/confirm",read="privacy/notice/read",inspect="privacy/notice/inspect",catalog="privacy/notice/catalog";
             var fields=new Dictionary<string,string>(StringComparer.Ordinal)
             {
                 ["requestId"]=requestId.ToString("D"),["expectedRevision"]="0",["planRevision"]="1",
@@ -195,6 +195,7 @@ internal static class PrivacyNoticeFixture
                     AND action_code='privacy/notice/confirm' AND outcome_code=1
                 """,("t",t),("a",accounts[2])));
             var discovery=new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=requestId.ToString("D")};
+            var firstPage=new Dictionary<string,string>(StringComparer.Ordinal){["cursor"]="start"};
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",null);
             await Deny(prepare,fields,"notice disabled by default");
             await Deny(read,discovery,"notice discovery disabled by default",3);
@@ -208,6 +209,8 @@ internal static class PrivacyNoticeFixture
                 Check(write.StatusCode==HttpStatusCode.NotFound,"HTTP publication flag alone cannot register writer");
                 using var hiddenInspect=await internalDisabled.Send(inspect,discovery,tokens[2]);
                 Check(hiddenInspect.StatusCode==HttpStatusCode.NotFound,"notice inspection needs both flags");
+                using var hiddenCatalog=await internalDisabled.Send(catalog,firstPage,tokens[2]);
+                Check(hiddenCatalog.StatusCode==HttpStatusCode.NotFound,"notice catalog needs both flags");
             }
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED",null);
@@ -257,6 +260,31 @@ internal static class PrivacyNoticeFixture
                     row.GetProperty("outcome").GetString()=="needs-evidence"&&row.GetProperty("disposition").GetString()=="pending",
                     "notice inspection exact minimal current metadata");
             }
+            async Task CatalogCurrent(int who,int expectedCount,long recipientRevision=1,bool browser=true)
+            {
+                using var response=await writeWire.Send(catalog,firstPage,tokens[who],browser:browser);
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                    "notice catalog private HTTP page");
+                using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                var page=json.RootElement;var items=page.GetProperty("items");
+                Check(page.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(new[]{"items","nextCursor"})&&
+                    items.GetArrayLength()==expectedCount&&page.GetProperty("nextCursor").ValueKind==JsonValueKind.Null,
+                    "notice catalog exact count with no unauthorized continuation");
+                if(expectedCount==1)
+                {
+                    var row=items[0];
+                    Check(row.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(
+                        new[]{"requestId","right","category","submittedAtUtc","expectedRevision","planRevision","recipientRevision",
+                            "authorityRevision","attestationRevision","outcome","disposition"})&&
+                        row.GetProperty("requestId").GetGuid()==requestId&&row.GetProperty("right").GetString()=="access"&&
+                        row.GetProperty("category").GetString()=="identity"&&row.GetProperty("expectedRevision").GetString()=="0"&&
+                        row.GetProperty("planRevision").GetString()=="1"&&
+                        row.GetProperty("recipientRevision").GetString()==recipientRevision.ToString(CultureInfo.InvariantCulture)&&
+                        row.GetProperty("authorityRevision").GetString()=="1"&&row.GetProperty("attestationRevision").GetString()=="2"&&
+                        row.GetProperty("outcome").GetString()=="needs-evidence"&&row.GetProperty("disposition").GetString()=="pending",
+                        "notice catalog returns only exact current authorized metadata");
+                }
+            }
             async Task<C06PrivacyPreparation> WritePrepare(Dictionary<string,string> input)
             {
                 using var response=await writeWire.Send(prepare,input,tokens[2],browser:true);
@@ -277,6 +305,7 @@ internal static class PrivacyNoticeFixture
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",null);
             await WriteDeny(prepare,fields,HttpStatusCode.NotFound,"notice publication disabled after registration");
             await WriteDeny(inspect,discovery,HttpStatusCode.NotFound,"notice inspection disabled after registration");
+            await WriteDeny(catalog,firstPage,HttpStatusCode.NotFound,"notice catalog disabled after registration");
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED","true");
             await WriteDeny(prepare,fields,HttpStatusCode.Unauthorized,"notice HTTP requires authenticated resolver",anonymous:true);
             await WriteDeny(prepare,fields,HttpStatusCode.Unauthorized,"notice HTTP denies assessor",who:0);
@@ -303,6 +332,19 @@ internal static class PrivacyNoticeFixture
             await WriteDeny(inspect,discovery,HttpStatusCode.BadRequest,"notice inspection requires CSRF",csrf:false);
             await InspectCurrent(1,false);
             await InspectCurrent(1);
+            await WriteDeny(catalog,firstPage,HttpStatusCode.Unauthorized,"notice catalog denies anonymous",anonymous:true);
+            await WriteDeny(catalog,firstPage,HttpStatusCode.Unauthorized,"notice catalog denies foreign host",host:"delegation-b.example.test");
+            await WriteDeny(catalog,firstPage,HttpStatusCode.BadRequest,"notice catalog requires CSRF",csrf:false);
+            await WriteDeny(catalog,Change(firstPage,"requestId",requestId.ToString("D")),HttpStatusCode.BadRequest,
+                "notice catalog denies arbitrary request filter");
+            await WriteDeny(catalog,Change(firstPage,"cursor","not-a-cursor"),HttpStatusCode.BadRequest,"notice catalog rejects malformed cursor");
+            await WriteDeny(catalog,Change(firstPage,"cursor",Convert.ToBase64String(RandomNumberGenerator.GetBytes(52))),
+                HttpStatusCode.Unauthorized,"notice catalog rejects unauthenticated opaque cursor");
+            await CatalogCurrent(2,1,browser:false);
+            await CatalogCurrent(2,1);
+            await CatalogCurrent(0,0);
+            await CatalogCurrent(1,0);
+            await CatalogCurrent(3,0);
             Check(await Notices()==0&&await Consumed()==0&&await SuccessAudit()==0&&Equals(validationCounter,await Counter())&&
                 inspectionProofs==Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation")),
                 "notice inspection creates no proof consumes no MFA and publishes nothing");
@@ -341,6 +383,23 @@ internal static class PrivacyNoticeFixture
                 new {requestId,subject="not-public"}})
                 Check(!C06PrivacyNoticeWriteHttpContract.TryApply(inspect,discovery,envelope with {Value=bad},out _),
                     "notice inspection projection rejects wrong scope revision outcome or type");
+            var shapedPage=new C06PrivacyNoticePage(new[]{shapedInspection},null);
+            Check(C06PrivacyNoticeWriteHttpContract.TryApply(catalog,firstPage,envelope with {Value=shapedPage},out var projectedPage)&&
+                projectedPage.Allowed,"notice catalog projection accepts one exact authorized item");
+            var opaque=Convert.ToBase64String(RandomNumberGenerator.GetBytes(52));
+            var syntheticRows=Enumerable.Range(0,3).Select(_=>shapedInspection with {RequestId=Guid.NewGuid()}).ToArray();
+            Check(C06PrivacyNoticeWriteHttpContract.TryApply(catalog,firstPage,envelope with
+                {Value=new C06PrivacyNoticePage(syntheticRows,opaque)},out _),"notice catalog projection accepts full page shape");
+            foreach(var badPage in new object[]{new C06PrivacyNoticePage(new[]{shapedInspection},opaque),
+                new C06PrivacyNoticePage(new[]{shapedInspection,shapedInspection},null),
+                new C06PrivacyNoticePage(syntheticRows.Append(shapedInspection).ToArray(),null),
+                new C06PrivacyNoticePage(syntheticRows,"bad"),
+                new C06PrivacyNoticePage(new[]{shapedInspection with {RecipientRevision=0}},null),
+                new {items=syntheticRows,nextCursor=opaque,privateDetail="not-public"}})
+                Check(!C06PrivacyNoticeWriteHttpContract.TryApply(catalog,firstPage,envelope with {Value=badPage},out _),
+                    "notice catalog projection rejects excess duplicate invalid or untyped page");
+            Check(!C06PrivacyNoticeWriteHttpContract.TryApply(catalog,Change(firstPage,"cursor",opaque),envelope with
+                {Value=new C06PrivacyNoticePage(syntheticRows,opaque)},out _),"notice catalog projection rejects repeated continuation");
             var shapedIntent=Confirm(fields,shapeProof,"123456");
             var shapedNotice=new C06PrivacyNoticeReceipt(requestId,Guid.NewGuid(),1,C06PrivacyResolutionStatus.EvidenceRequested,shapeNow);
             Check(C06PrivacyNoticeWriteHttpContract.TryApply(confirm,shapedIntent,envelope with {Value=shapedNotice},out var projectedNotice)&&projectedNotice.Allowed,
@@ -375,6 +434,7 @@ internal static class PrivacyNoticeFixture
             await Deny(confirm,Confirm(fields,proof,Code(2)),"superseded recipient invalidates pending notice proof");
             var newFields=Change(fields,"recipientRevision","2");
             await InspectCurrent(2);
+            await CatalogCurrent(2,1,2);
             await Deny(confirm,Confirm(newFields,proof,Code(2)),"old notice proof cannot bind to new recipient revision");
             Check(await Notices()==0&&await Consumed()==0&&Equals(before,await Counter())&&await SuccessAudit()==0,
                 "source replacement denials preserve factor proof notice and audit");
@@ -407,6 +467,7 @@ internal static class PrivacyNoticeFixture
                 "actual notice MFA commits protected structured publication");
             await WriteDeny(confirm,Confirm(fields,proof,Code(2)),HttpStatusCode.Unauthorized,"notice HTTP committed proof cannot replay");
             await WriteDeny(inspect,discovery,HttpStatusCode.Unauthorized,"notice inspection denies already published attestation");
+            await CatalogCurrent(2,0);
             Check(receipt.RequestId==requestId&&receipt.PublicationId!=Guid.Empty&&
                 await Notices()==1&&await Consumed()==1&&await SuccessAudit()==1&&!Equals(before,await Counter()),
                 "exact one notice, proof, factor counter and audit committed");
@@ -446,6 +507,7 @@ internal static class PrivacyNoticeFixture
                     label);
             }
             await WireDeny(inspect,discovery,HttpStatusCode.NotFound,"subject notice flag cannot register resolver inspection");
+            await WireDeny(catalog,firstPage,HttpStatusCode.NotFound,"subject notice flag cannot register resolver catalog");
             await WireDeny(prepare,fields,HttpStatusCode.NotFound,"notice preparation remains unregistered");
             await WireDeny(confirm,fields,HttpStatusCode.NotFound,"notice confirmation remains unregistered");
             await WireDeny(read,discovery,HttpStatusCode.Unauthorized,"notice HTTP requires authenticated subject",anonymous:true);

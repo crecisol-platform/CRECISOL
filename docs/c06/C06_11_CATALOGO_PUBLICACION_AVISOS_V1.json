@@ -8,6 +8,27 @@
   "default_enabled": false,
   "actions": [
     {
+      "operation_code": "privacy/notice/catalog",
+      "http_route": "/api/v1/identity/privacy/notice/catalog",
+      "method": "POST",
+      "requires_independent_resolver": true,
+      "requires_fresh_mfa": false,
+      "required_fields": [
+        "cursor"
+      ],
+      "response_fields": [
+        "items",
+        "nextCursor"
+      ],
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty",
+      "page_size": 3,
+      "maximum_candidate_rows": 32,
+      "continuation": "fourth_fully_authorized_choice_only",
+      "cursor": "opaque_host_session_bound_5_minutes"
+    },
+    {
       "operation_code": "privacy/notice/inspect",
       "http_route": "/api/v1/identity/privacy/notice/inspect",
       "method": "POST",

@@ -252,6 +252,66 @@ public sealed partial class MySqlOperationalIdentityFlow
             i.Authority.Revision,i.Attestation.Revision,evidence.LatestAttestation.Outcome));
     }
 
+    // Bounded resolver catalog. A cursor is returned only after observing a
+    // fourth fully authorized choice; never expose a denied row or a total.
+    // Exhaustion without a proven end is a neutral denial, not a partial page.
+    private async Task<OperationalIdentityResult> C06NoticeCatalog(Unit u,byte[] tenant,byte[] actor,
+        Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
+        Dictionary<string,object> factor,int idle,OperationalIdentityRequest r,CancellationToken ct)
+    {
+        if(r.Fields.Count!=1||!r.Fields.TryGetValue("cursor",out var cursor)||cursor is null||u.VerifiedHost is null)
+            return new(false);
+        var clock=await u.One("SELECT UTC_TIMESTAMP(6) AS trusted_now_utc");
+        if(clock is null)return new(false);
+        var now=Utc(clock,"trusted_now_utc");
+        _=ResolveC06TenantContextFromLockedRows(u.VerifiedHost,tenant,account,member,session,factor,idle,now);
+        var stepFactor=await u.One("""
+            SELECT factor_id,factor_revision FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_kind=1
+              AND factor_state=1 AND revoked_at_utc IS NULL FOR SHARE
+            """,("a",actor));
+        if(stepFactor is null)return new(false);
+        // Reuse the authenticated cursor envelope with a separate purpose.
+        // Bind to the verified host and both session and step-up factor revisions.
+        var purpose="c06-notice-catalog/v1:"+r.Host+":"+PrivacyContext(u,tenant,actor,account,member,session,factor)+
+            ":"+Hex(Bytes(stepFactor,"factor_id"))+":"+Number(stepFactor,"factor_revision").ToString(CultureInfo.InvariantCulture);
+        if(!TryReviewCursor(cursor,purpose,now,out var last))return new(false);
+        var items=new List<C06PrivacyNoticeInspection>(C06PrivacyNoticePage.PageSize);
+        const int batchSize=4,maximumBatches=8;
+        for(int batch=0;batch<maximumBatches;batch++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var rows=await u.All("""
+                SELECT au.request_id FROM c06_privacy_resolution_authority au
+                WHERE au.tenant_id=@t AND au.resolver_account_id=@a AND au.resolver_membership_id=@m
+                  AND au.account_revision=@ar AND au.membership_revision=@mr AND au.request_id>@last
+                  AND au.effect_code=1 AND au.revoked_at_utc IS NULL
+                  AND au.valid_from_utc<=UTC_TIMESTAMP(6) AND au.valid_until_utc>UTC_TIMESTAMP(6)
+                  AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_authority newer
+                    WHERE newer.tenant_id=au.tenant_id AND newer.request_id=au.request_id
+                      AND newer.resolver_account_id=au.resolver_account_id AND newer.revision>au.revision)
+                ORDER BY au.request_id LIMIT 4 FOR SHARE
+                """,("t",tenant),("a",actor),("m",Bytes(member,"membership_id")),
+                ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")),("last",last));
+            foreach(var row in rows)
+            {
+                ct.ThrowIfCancellationRequested();
+                last=Bytes(row,"request_id");
+                var id=DbId(last);
+                var fields=new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=id.ToString("D")};
+                var result=await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,
+                    r with {Operation="privacy/notice/inspect",Fields=fields},ct);
+                if(!result.Allowed)continue;
+                if(result.Value is not C06PrivacyNoticeInspection candidate||candidate.RequestId!=id)return new(false);
+                if(items.Count==C06PrivacyNoticePage.PageSize)
+                    return new(true,new C06PrivacyNoticePage(items.ToArray(),
+                        SealReviewCursor(items[^1].RequestId.ToByteArray(true),purpose,now)));
+                items.Add(candidate);
+            }
+            if(rows.Count<batchSize)return new(true,new C06PrivacyNoticePage(items.ToArray(),null));
+        }
+        return new(false);
+    }
+
     private byte[] NoticeIntentDigest(C06LockedPrivacyResolutionEvidence e)
     {
         var i=e.Intent;var identity=e.Identity;
@@ -342,6 +402,7 @@ public sealed partial class MySqlOperationalIdentityFlow
            !r.Host.EndsWith(".example.test",StringComparison.Ordinal)||!u.VerifiedActor||u.VerifiedHost is null)
             return new(false);
         if(r.Operation=="privacy/notice/read")return await C06ReadOwnNotice(u,tenant,actor,r);
+        if(r.Operation=="privacy/notice/catalog")return await C06NoticeCatalog(u,tenant,actor,account,member,session,factor,idle,r,ct);
         if(r.Operation=="privacy/notice/inspect")return await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,r,ct);
         if(r.Operation is not ("privacy/notice/prepare" or "privacy/notice/confirm"))return new(false);
         var selection=ParseNotice(r);if(selection is null)return new(false);
