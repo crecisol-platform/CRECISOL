@@ -633,6 +633,13 @@ def main():
     for invariant in ("inspection.GrantRevision%2!=0","inspection.GrantRevision%2!=1","inspection.GrantRevision>long.MaxValue-3",
                       "inspection.GrantRevision>long.MaxValue-2","inspection.GrantRevision.ToString(CultureInfo.InvariantCulture)"):
         need(invariant in http,"HTTP lifecycle projection missing "+invariant)
+    need("catalog.Items.Count!=8 || cursor.Length!=136" in http and
+         "r['items'].length !== 8 || !cursor(r['nextCursor'])" in client and
+         "HTTP projection denies empty page with continuation" in tests and
+         "HTTP projection denies short page with continuation" in tests and
+         "HTTP projection accepts full valid page with continuation" in tests and
+         "C06 catalog decoder rejects continuation on incomplete pages" in (ROOT/"frontend/tests/c06-delegation-editor.spec.ts").read_text(encoding="utf-8"),
+         "HTTP and client must reject incomplete continuation pages")
     for invariant in ("cycleRevision","BigInt(v)","n<=9223372036854775804n","n<=9223372036854775805n","n%2n===0n","n%2n===1n"):
         need(invariant in client,"client lifecycle precision missing "+invariant)
     for invariant in ("late provenance failure rolls back head and reissue","late reissue rollback does not consume MFA",
