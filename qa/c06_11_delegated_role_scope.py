@@ -1553,15 +1553,46 @@ def main():
                       'Actor(row,"proof_resource_owner"),Utc(row,"event_at")',
                       "if(await row.ReadAsync(ct))return null;",
                       "tenant_id=@t AND account_id=@owner AND branch_id=@b AND permission_code='RESOURCE_READ'",
-                      "Id(matches,\"grant_id\")!=evidence.OwnerRead.GrantId||await matches.ReadAsync(ct)",
+                      "HasUniqueSourceAsync(scope,evidence.Owner.Actor,evidence.OwnerRead.GrantId,now,ct)",
+                      "Id(matches,\"grant_id\")==sourceId&&!await matches.ReadAsync(ct)",
                       "C06SubordinateCeilingUsePolicy.Resolve(evidence with",
                       "MatchingGrantCount=1",
                       'cmd.Parameters.AddWithValue("@"+name,value)'):
         need(invariant in child_reader,"subordinate persisted provenance reader invariant missing "+invariant)
-    need(child_reader.count("LIMIT 2 FOR SHARE")==2 and
+    need(child_reader.count("LIMIT 2 FOR SHARE")==4 and
          not re.search(r"\b(?:INSERT INTO|UPDATE\s+c06_|DELETE FROM|CommitAsync|OpenAsync)\b",child_reader,re.I) and
          all(secret not in child_reader for secret in ("password_phc","mailbox_ciphertext","display_reference","binding_hmac","SELECT *")),
          "subordinate reader must be locked, metadata-only and read-only")
+    for invariant in ("internal async Task<C06DelegationCeiling?> ReadEffectiveAsync",
+                      "m.tenant_id=@t AND m.membership_id=@m AND m.account_id=@a",
+                      "m.approval_revision=@memberRevision AND m.membership_state=1",
+                      "a.security_revision=@accountRevision AND a.account_state=1",
+                      "t.lifecycle_state=3 AND t.catalog_revision=@catalogRevision",
+                      'role is "ADMIN" or "tenant-admin"',"ReadAsync(scope,issuer,membership,expectedRevision,now,ct)",
+                      'role is not ("OWNER" or "tenant-owner")',
+                      "GREATEST(p.valid_from_utc,p.recorded_at_utc) AS effective_from",
+                      "p.tenant_id=@t AND p.owner_account_id=@a AND p.owner_membership_id=@m",
+                      "p.revision=1 AND p.revoked_at_utc IS NULL AND p.ceiling_revision=1",
+                      "p.account_revision=@accountRevision AND p.membership_revision=@memberRevision",
+                      "c.revision=p.ceiling_revision AND c.revoked_at_utc IS NULL",
+                      "c.may_assign>=p.may_assign AND c.may_revoke>=p.may_revoke",
+                      "e.enabled=1 AND e.revision=p.entitlement_revision",
+                      "g.grant_revision=p.source_revision AND g.revoked_at_utc IS NULL",
+                      "b.active=1 AND r.resource_state=1 AND r.owner_account_id=p.resource_owner_account_id",
+                      "HasUniqueSourceAsync(scope,issuer,sourceId,now,ct)?effective:null"):
+        need(invariant in child_reader,"common effective ceiling gate invariant missing "+invariant)
+    for invariant in ("effective administrator gate equals exact historical issuance",
+                      "effective owner A independent root state","effective owner B independent root state",
+                      "effective root narrows the raw parent's flags and validity",
+                      "effective root A binds exact owner and tenant","effective root B binds exact owner and tenant",
+                      "effective gate denies cross tenant owner","effective gate denies stale issuer account revision",
+                      "effective gate denies stale issuer membership revision","effective gate denies stale tenant catalog revision",
+                      "effective gate denies stale ceiling revision","effective gate denies missing issuer membership",
+                      "ordinary member cannot resolve effective authority","effective gate denies root scope without approval",
+                      "effective root denies exclusive expiration","effective root cannot backdate authority",
+                      "approved roots remain distinct from absent subordinate issuance",
+                      "effective gate cannot use raw administrator ceiling","effective administrator rejects issuer revision drift"):
+        need(invariant in child_reader_tests,"common effective ceiling gate real test missing "+invariant)
     for invariant in ("no password access","no mailbox access","no private content access","no binding HMAC access",
                       "no raw ceiling mutation","no approval mutation","no event minting","no proof deletion",
                       "weak isolation denied","exact bounded child reconstructed from durable issuance",
