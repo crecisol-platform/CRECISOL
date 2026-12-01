@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Crecisol.Application.Identity;
 using Crecisol.CredentialSecurity;
 using Crecisol.Domain.Authorization;
@@ -195,6 +196,13 @@ internal static class PrivacyNoticeFixture
             var discovery=new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=requestId.ToString("D")};
             await Deny(prepare,fields,"notice disabled by default");
             await Deny(read,discovery,"notice discovery disabled by default",3);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED","true");
+            await using(var internalDisabled=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+            {
+                using var response=await internalDisabled.Send(read,discovery,tokens[3]);
+                Check(response.StatusCode==HttpStatusCode.NotFound,"HTTP notice flag alone cannot register discovery");
+            }
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","true");
             await using(var wire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
             {
@@ -274,6 +282,51 @@ internal static class PrivacyNoticeFixture
             await Deny(read,selector,"subject cross-tenant host denied",3,"delegation-b.example.test");
             await Deny(read,Change(selector,"publicationId",Guid.NewGuid().ToString("D")),"invented publication denied",3);
             await Deny(read,Change(selector,"subjectId",Id("31").ToString("D")),"untrusted subject selector denied",3);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED","true");
+            await using var noticeWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
+            async Task WireDeny(string operation,Dictionary<string,string> input,HttpStatusCode status,string label,
+                int who=3,string host="delegation-a.example.test",string? raw=null,string? header=null,
+                bool browser=false,bool csrf=true,bool anonymous=false)
+            {
+                using var response=await noticeWire.Send(operation,input,anonymous?null:tokens[who],host,raw,header,
+                    browser:browser,csrf:csrf);
+                Check(response.StatusCode==status&&string.IsNullOrWhiteSpace(await response.Content.ReadAsStringAsync(ct))&&
+                    (status==HttpStatusCode.NotFound||(response.Headers.CacheControl?.NoStore==true&&response.Headers.CacheControl?.Private==true)),
+                    label);
+            }
+            await WireDeny(prepare,fields,HttpStatusCode.NotFound,"notice preparation remains unregistered");
+            await WireDeny(confirm,fields,HttpStatusCode.NotFound,"notice confirmation remains unregistered");
+            await WireDeny(read,discovery,HttpStatusCode.Unauthorized,"notice HTTP requires authenticated subject",anonymous:true);
+            await WireDeny(read,discovery,HttpStatusCode.Unauthorized,"notice HTTP denies resolver",who:2);
+            await WireDeny(read,discovery,HttpStatusCode.Unauthorized,"notice HTTP denies same-tenant reviewer",who:0);
+            await WireDeny(read,discovery,HttpStatusCode.Unauthorized,"notice HTTP denies foreign tenant",host:"delegation-b.example.test");
+            await WireDeny(read,Change(discovery,"requestId",Guid.NewGuid().ToString("D")),HttpStatusCode.Unauthorized,"notice HTTP denies unknown request");
+            await WireDeny(read,selector,HttpStatusCode.BadRequest,"notice HTTP accepts only requestId");
+            await WireDeny(read,Change(discovery,"subjectId",Id("31").ToString("D")),HttpStatusCode.BadRequest,"notice HTTP denies subject selector");
+            await WireDeny(read,discovery,HttpStatusCode.BadRequest,"notice HTTP denies tenant header",header:"X-Tenant-ID");
+            await WireDeny(read,discovery,HttpStatusCode.BadRequest,"notice HTTP denies duplicate requestId",
+                raw:JsonSerializer.Serialize(discovery).TrimEnd('}')+",\"requestId\":\""+requestId.ToString("D")+"\"}");
+            await WireDeny(read,discovery,HttpStatusCode.BadRequest,"notice HTTP browser requires CSRF",browser:true,csrf:false);
+            foreach(bool browser in new[]{false,true})
+            {
+                using var response=await noticeWire.Send(read,discovery,tokens[3],browser:browser);
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl?.NoStore==true&&
+                    response.Headers.CacheControl?.Private==true,"notice HTTP successful private response "+browser);
+                using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                var row=json.RootElement;
+                var names=row.EnumerateObject().Select(p=>p.Name).ToArray();
+                Check(names.Length==6&&names.ToHashSet(StringComparer.Ordinal).SetEquals(
+                    new[]{"requestId","publicationId","revision","status","recordedAtUtc","disposition"})&&
+                    row.GetProperty("requestId").GetGuid()==receipt.RequestId&&
+                    row.GetProperty("publicationId").GetGuid()==receipt.PublicationId&&
+                    row.GetProperty("revision").GetString()==receipt.Revision.ToString(CultureInfo.InvariantCulture)&&
+                    row.GetProperty("status").GetString()=="evidence-requested"&&
+                    row.GetProperty("recordedAtUtc").GetDateTimeOffset()==receipt.RecordedAtUtc&&
+                    row.GetProperty("disposition").GetString()=="pending","notice HTTP exact minimal projection "+browser);
+            }
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED",null);
+            await WireDeny(read,discovery,HttpStatusCode.NotFound,"notice HTTP disabled after registration");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED","true");
             Check(await Exec("""
                 UPDATE c06_privacy_resolution_recipient SET withdrawn_at_utc=UTC_TIMESTAMP(6)
                 WHERE tenant_id=@t AND request_id=@q AND recipient_id=@id AND revision=2
@@ -284,6 +337,7 @@ internal static class PrivacyNoticeFixture
                 """,("t",t),("q",q),("id",recipient)))==1,"older recipient remains active but cannot revive");
             await Deny(read,selector,"withdrawn recipient fails closed",3);
             await Deny(read,discovery,"withdrawn recipient discovery fails closed",3);
+            await WireDeny(read,discovery,HttpStatusCode.Unauthorized,"notice HTTP withdrawal fails closed");
             Check(await Notices()==1&&await Consumed()==1&&await SuccessAudit()==1,
                 "denials preserve immutable publication and exact proof");
             Console.WriteLine($"PASS C06-11 PRIVACY NOTICE MFA MYSQL checks={checks}; structured internal publication only, no legal fulfilment");
@@ -292,6 +346,7 @@ internal static class PrivacyNoticeFixture
         {
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",null);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED",null);
             foreach(var value in seeds.Concat(new[]{tokenKey,encryption,login,mailbox}))CryptographicOperations.ZeroMemory(value);
         }
     }
