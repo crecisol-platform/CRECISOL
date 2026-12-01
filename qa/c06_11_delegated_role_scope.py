@@ -1142,7 +1142,7 @@ def main():
     notice_browser=(ROOT/"frontend/tests/c06-privacy-requests.spec.ts").read_text(encoding="utf-8")
     for invariant in ("Object.keys(r).length!==keys.length","q.toLowerCase()!==requestId.toLowerCase()",
                       "BigInt(revision)>9223372036854775807n","r['disposition']!=='pending'",
-                      "Date.parse(date)>Date.now()+1000","Object.freeze("):
+                      "Date.parse(date)>Date.now()+1000","new Date(Date.parse(date)).toISOString().slice(0,19)!==date.slice(0,19)","Object.freeze("):
         need(invariant in notice_model,"notice client decoder missing "+invariant)
     for invariant in ("this.clearNotice();","++this.noticeEpoch","epoch===this.noticeEpoch",
                       "this.noticeRequestId()===requestId","this.items().some(item=>item.requestId===requestId)",
@@ -1158,7 +1158,9 @@ def main():
                       "C06 own protected notice and pending disposition",
                       "C06 denied or malformed notice never presents a receipt",
                       "C06 late notice response cannot restore a closed or refreshed panel",
-                      "await capture(page,info,'privacy-notice-'+viewport.width)"):
+                      "await capture(page,info,'privacy-notice-'+viewport.width)",
+                      "action.y+action.height<=frame.y+frame.height+1&&action.height>=43",
+                      "2026-02-30T00:00:00Z","2026-01-01T24:00:00Z"):
         need(invariant in notice_browser,"missing notice Chromium oracle "+invariant)
     print("PASS C06-11 DELEGATION 108 isolated paths, six rejected mutations; opt-in own notice read/UI require real E2/E3; no category effect or write route")
 
