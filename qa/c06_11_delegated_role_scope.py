@@ -1485,6 +1485,11 @@ def main():
                       "IF ROW_COUNT()<>1 THEN SIGNAL SQLSTATE '45000'",
                       "trg_c06_oucc_no_delete BEFORE DELETE","trg_c06_ouce_no_update BEFORE UPDATE","trg_c06_ouce_no_delete BEFORE DELETE"):
         need(invariant in child_sql,"ceiling transition persistence invariant missing "+invariant)
+    proof_columns=child_sql.split("CREATE TABLE c06_owner_ceiling_confirmation (",1)[1].split(" PRIMARY KEY(tenant_id,challenge_hmac)",1)[0]
+    proof_inputs={line.strip().split()[0] for line in proof_columns.splitlines() if line.strip()}-{"consumed_at_utc","accepted_step"}
+    immutable_inputs=set(re.findall(r"NOT\(NEW\.([a-z_]+)<=>OLD\.\1\)",child_sql))
+    need(len(proof_inputs)==37 and immutable_inputs==proof_inputs,
+         "all 37 prepared inputs must be immutable; only first consumption may change")
     need("IF EXISTS(SELECT 1 FROM c06_owner_ceiling_event) OR EXISTS(SELECT 1 FROM c06_owner_ceiling_confirmation)" in child_down and
          child_down.index("SIGNAL SQLSTATE '45000'")<child_down.index("DROP TABLE c06_owner_ceiling_event"),
          "ceiling history reversal must fail closed when populated")
