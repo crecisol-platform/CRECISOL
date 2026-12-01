@@ -12,5 +12,6 @@
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06DelegationLedger.cs" Link="MySqlC06DelegationLedger.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyReviewLedger.cs" Link="MySqlC06PrivacyReviewLedger.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyResolutionSources.cs" Link="MySqlC06PrivacyResolutionSources.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06OwnerAuthoritySources.cs" Link="MySqlC06OwnerAuthoritySources.cs" />
   </ItemGroup>
 </Project>
