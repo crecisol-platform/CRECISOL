@@ -1073,6 +1073,32 @@ def main():
          "notice read/history provenance and real disabled HTTP oracle missing")
     need("privacy/notice/" not in transport and "privacy/notice/" not in wire_fixture,
          "internal notice may not activate a new HTTP route")
+    notice_read=notice_flow.split("private async Task<OperationalIdentityResult> C06ReadOwnNotice",1)[1].split(
+        "private async Task<OperationalIdentityResult> C06NoticeTransition",1)[0]
+    for invariant in ('r.Fields.Count is not (1 or 2)','bool latest=r.Fields.Count==1',
+                      '!latest&&(!r.Fields.TryGetValue("publicationId"',
+                      'n.tenant_id=@t AND n.request_id=@q AND n.subject_account_id=@a',
+                      '(@latest=1 OR n.publication_id=@p)','@latest=0 OR NOT EXISTS',
+                      'newer_notice.tenant_id=n.tenant_id AND newer_notice.request_id=n.request_id',
+                      'newer_notice.revision>n.revision','q.account_id=n.subject_account_id',
+                      "q.identity_state='mfa-verified'",'rp.subject_account_id=q.account_id',
+                      'c.consumed_at_utc=n.recorded_at_utc AND c.accepted_step IS NOT NULL',
+                      'c.outcome_code=n.status_code AND c.expected_revision=n.revision-1',
+                      'rp.withdrawn_at_utc IS NULL','newer.revision>rp.revision',
+                      'rp.valid_from_utc<=UTC_TIMESTAMP(6) AND rp.valid_until_utc>UTC_TIMESTAMP(6)',
+                      'LIMIT 1 FOR SHARE','("latest",latest?1:0)','DbId(Bytes(row,"publication_id"))'):
+        need(invariant in notice_read,"own latest notice read guard missing "+invariant)
+    need(not re.search(r"\b(?:INSERT|UPDATE|DELETE)\b",notice_read,re.I),
+         "notice discovery must not mutate publication or confirmation")
+    for invariant in ("notice discovery disabled by default","no discovery before publication",
+                      "subject discovers own latest receipt without publication identifier",
+                      "resolver cannot discover subject notice","same-tenant reviewer cannot discover subject notice",
+                      "cross-tenant discovery denied","invented request discovery denied",
+                      "untrusted subject discovery selector denied",
+                      "invalid explicit publication cannot fall back to discovery",
+                      "empty explicit publication cannot fall back to discovery","withdrawn recipient discovery fails closed"):
+        need(invariant in notice_test,"notice discovery real fixture missing "+invariant)
+
     for invariant in ("actual first review MFA on missing-evidence request","actual independent attestation MFA",
                       "notice disabled by default","foreign host denied","assessor cannot resolve","attester cannot resolve",
                       "subject cannot self-resolve","same actor another session cannot consume","proof cannot replace recipient",
