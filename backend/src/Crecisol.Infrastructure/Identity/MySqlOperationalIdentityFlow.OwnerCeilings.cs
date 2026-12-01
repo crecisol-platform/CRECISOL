@@ -7,9 +7,9 @@ using Crecisol.Domain.Tenancy;
 
 namespace Crecisol.Infrastructure.Identity;
 
-// Candidate internal writer. Deliberately not dispatched by Authorized or
-// registered in HTTP. Never provision its runtime privileges until all
-// effective delegation routes enforce 034/036 provenance. No production use.
+// Internal writer: explicit laboratory dispatch only, default denied.
+// No HTTP registration or normative permission. Test-only SQL principals;
+// production runtime receives no privileges.
 public sealed partial class MySqlOperationalIdentityFlow
 {
     private sealed record OwnerCeilingSelection(C06OwnerAdminBinding Binding,C06CeilingAdminCommand Command,
@@ -330,8 +330,8 @@ public sealed partial class MySqlOperationalIdentityFlow
                         stored.MayAssign!=existing.MayAssign||stored.MayRevoke!=existing.MayRevoke||stored.RevokedAtUtc!=now)))
                     throw new InvalidOperationException("Owner ceiling event receipt mismatch.");
                 u.Subject=targetAccount;
-                // The existing ExecuteCoreAsync will append audit and commit
-                // once when this private candidate is eventually wired.
+                // The existing ExecuteCoreAsync appends audit and commits once
+                // in the same identity transaction.
                 return new(true,new OwnerCeilingReceipt(eventId,decision.NextRevision.ToString(CultureInfo.InvariantCulture),
                     issuing?"issued":"revoked"));
             }
