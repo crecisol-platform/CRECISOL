@@ -1665,6 +1665,18 @@ def main():
     need('request with {Operation="delegation/inspect",Fields=fields}' in catalog and
          "if(result.Allowed && result.Value is C06DelegationInspection inspection)" in catalog,
          "catalog must use the same authorized inspection, never raw candidates")
+    for invariant in ("@owner=1 AND EXISTS(","FROM c06_owner_root_ceiling root",
+                      "root.tenant_id=c.tenant_id AND root.owner_membership_id=c.actor_membership_id",
+                      "root.ceiling_revision=c.revision AND root.entitlement_revision=@er",
+                      "root.account_revision=@ar AND root.membership_revision=@mr",
+                      "@owner=0 AND EXISTS(","FROM c06_owner_ceiling_event ev",
+                      "p.tenant_id=ev.tenant_id AND p.challenge_hmac=ev.challenge_hmac",
+                      "p.recipient_account_id=@a AND p.recipient_account_revision=@ar AND p.recipient_membership_revision=@mr",
+                      "p.entitlement_revision=@er AND p.consumed_at_utc=ev.recorded_at_utc"):
+        need(invariant in catalog,"catalog candidate prefilter missing "+invariant)
+    need("empty.Items.Count==0 && empty.NextCursor is null" in tests and
+         'staleCatalog.GetProperty("nextCursor").ValueKind==JsonValueKind.Null' in tests,
+         "missing or stale root must expose no catalog continuation")
     for invariant in ("raw ceiling without independent root denies preparation",
                       "raw ceiling without independent root denies inspection",
                       "raw ceiling without independent root exposes no catalog entries",
