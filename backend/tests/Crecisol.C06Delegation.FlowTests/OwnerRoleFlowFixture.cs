@@ -124,7 +124,7 @@ internal static class OwnerRoleFlowFixture
             if(value<=0)throw new InvalidOperationException("Invalid committed owner TOTP step.");
             return value;
         }
-        async Task VerifyCommit(Guid roleId,long revision,long expectedStep,long expectedEvents,long expectedAudits)
+        async Task VerifyCommit(Guid roleId,long revision,long expectedStep,long expectedEvents,long expectedAudits,string label)
         {
             var events=await Events();var consumed=await Consumed();var audits=await SuccessAudits();
             Check(events==expectedEvents,"exact committed role event count");
@@ -144,7 +144,7 @@ internal static class OwnerRoleFlowFixture
                   AND ((e.revision=1 AND r.created_at_utc=e.recorded_at_utc AND r.retired_at_utc IS NULL)
                     OR (e.revision=2 AND r.retired_at_utc=e.recorded_at_utc))
                 """,("t",t),("r",Key(roleId)),("revision",revision),("a",owner),("m",member),
-                ("f",factor),("step",expectedStep)))==1,"exact persisted role, proof and factor correspondence");
+                ("f",factor),("step",expectedStep)))==1,label);
         }
         async Task<(long Step,string Value)> FreshCode(long previous)
         {
@@ -251,8 +251,7 @@ internal static class OwnerRoleFlowFixture
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=@t AND role_id=@r",("t",t),("r",Key(role))))==0,
                 "failed event cannot leave partial role");
             Receipt(await Call(confirm,Confirm(create,challenge,firstCode)),"1","created");
-            await VerifyCommit(role,1,first.Step,1,beforeAudits+1);
-            Check(true,"role, proof, fresh MFA and audit commit atomically");
+            await VerifyCommit(role,1,first.Step,1,beforeAudits+1,"role, proof, fresh MFA and audit commit atomically");
             await Deny(confirm,Confirm(create,challenge,firstCode),"role creation replay denied");
             await Deny(prepare,create,"existing role cannot be recreated");
             var retire=Intent(role,"tenant-viewer","retire","1");
@@ -260,8 +259,8 @@ internal static class OwnerRoleFlowFixture
             await Deny(confirm,Confirm(retire,retirement,firstCode),"TOTP from previous successful operation cannot be reused");
             var second=await FreshCode(await AcceptedStep());
             Receipt(await Call(confirm,Confirm(retire,retirement,second.Value)),"2","retired");
-            await VerifyCommit(role,2,second.Step,2,beforeAudits+2);
-            Check(second.Step>first.Step,"retirement uses separate consumed MFA and immutable event");
+            Check(second.Step>first.Step,"retirement step strictly advances");
+            await VerifyCommit(role,2,second.Step,2,beforeAudits+2,"retirement uses separate consumed MFA and immutable event");
             await Deny(prepare,retire,"retirement cannot repeat");
             await Deny(prepare,create,"retired role id cannot revive");
             await Deny(prepare,Intent(Guid.NewGuid(),"tenant-viewer","create","0"),"retired role code cannot recycle");
@@ -305,8 +304,8 @@ internal static class OwnerRoleFlowFixture
             }
             var outcomes=await Task.WhenAll(Attempt(raceA,0),Attempt(raceB,1));
             Check(outcomes.Count(x=>x)==1,"concurrent owner sessions have exactly one winner");
-            await VerifyCommit(staleRole,1,raceProof.Step,3,beforeAudits+3);
-            Check(raceProof.Step>latest,"concurrent role CAS commits exactly one proof event and audit");
+            Check(raceProof.Step>latest,"concurrent step strictly advances");
+            await VerifyCommit(staleRole,1,raceProof.Step,3,beforeAudits+3,"concurrent role CAS commits exactly one proof event and audit");
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=@t AND role_id=@r AND revision=1",("t",t),("r",Key(staleRole))))==1,
                 "concurrent role CAS creates exactly one active role");
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=@u AND role_id=@r AND revision=1",("u",foreign),("r",Key(role))))==1,
