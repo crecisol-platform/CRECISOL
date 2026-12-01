@@ -1076,7 +1076,10 @@ def main():
     for invariant in ("actual first review MFA on missing-evidence request","actual independent attestation MFA",
                       "notice disabled by default","foreign host denied","assessor cannot resolve","attester cannot resolve",
                       "subject cannot self-resolve","same actor another session cannot consume","proof cannot replace recipient",
-                      "incorrect real TOTP rejected","late publication failure rolls back MFA, proof, publication and audit",
+                      "incorrect real TOTP rejected","recipient source actually superseded after MFA preparation",
+                      "superseded recipient invalidates pending notice proof","old notice proof cannot bind to new recipient revision",
+                      "source replacement denials preserve factor proof notice and audit","older recipient remains active but cannot revive",
+                      "late publication failure rolls back MFA, proof, publication and audit",
                       "actual notice MFA commits protected structured publication","notice proof replay denied",
                       "same attestation cannot publish again","only verified subject obtains exact publication receipt",
                       "resolver cannot read subject inbox","withdrawn recipient fails closed"):
