@@ -464,6 +464,7 @@ for(const viewport of sizes)test('C06 owner ceiling bounded issue and responsive
   await capture(page,info,'owner-ceiling-review-'+viewport.width);
   await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
   await expect(dialog.getByText('Solo conceder',{exact:true})).toBeVisible();
+  await expect(dialog.locator('.delegation-review__summary')).toHaveCount(1);
   await expectMfaInsideContent(page,'Revisión del límite','Confirmar límite');
   await capture(page,info,'owner-ceiling-mfa-'+viewport.width);
   await dialog.getByLabel('Código de seis dígitos').fill('123456');
@@ -510,6 +511,7 @@ test('C06 owner ceiling invalid empty flags, cancellation and denial never retry
   await dialog.getByRole('checkbox',{name:'Revocar permisos de consulta'}).uncheck();
   await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
   await expect(dialog.getByText('Selecciona al menos una facultad',{exact:false})).toBeVisible();
+  await expect(dialog.locator('#owner-ceiling-selection-error')).toBeFocused();
   expect(writes).toHaveLength(0);
   await dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'}).check();
   await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
@@ -564,6 +566,7 @@ test('C06 owner ceiling does not preselect power and disables unapproved faculty
   await capture(page,info,'owner-ceiling-narrow-authority-390');
   await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
   await expect(dialog.getByText('Selecciona al menos una facultad',{exact:false})).toBeVisible();
+  await expect(dialog.locator('#owner-ceiling-selection-error')).toBeFocused();
   expect(writes).toHaveLength(0);
   await dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'}).check();
   await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
