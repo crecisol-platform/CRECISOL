@@ -1,6 +1,7 @@
 /** Synthetic browser presentation only, not legal fulfilment or live authority. */
 import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import {decodePrivacyNotice} from '../src/app/identity/privacy-notice-client.model';
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const requestId='11111111-2222-4333-8444-555555555555';
 const receipt={requestId,right:'erase',category:'profile',submittedAtUtc:new Date().toISOString(),status:'received',
@@ -103,4 +104,84 @@ test('C06 uncertain confirmation clears proof and does not imply receipt',async(
   await expect(dialog.getByLabel('Código de seis dígitos')).toHaveCount(0);await capture(page,info,'privacy-denial-390');
   await dialog.getByRole('button',{name:'Cerrar ventana'}).click();
   await expect(section.getByText('Consulta no disponible')).toBeVisible();await expect(section.getByText('Solicitud recibida',{exact:true})).toHaveCount(0);
+});
+
+const publicationId='22222222-3333-4444-8555-666666666666';
+const noticeReceipt={requestId,publicationId,revision:'1',status:'evidence-requested',
+  recordedAtUtc:new Date().toISOString(),disposition:'pending'};
+test('C06 notice decoder rejects foreign, extra or invalid response values',()=>{
+  expect(decodePrivacyNotice(noticeReceipt,requestId)).toEqual(noticeReceipt);
+  for(const status of ['deferred','non-applicability-recorded'])
+    expect(decodePrivacyNotice({...noticeReceipt,status},requestId).status).toBe(status);
+  for(const mutation of [
+    {requestId:publicationId},{publicationId:'00000000-0000-0000-0000-000000000000'},
+    {revision:'01'},{revision:'9223372036854775808'},{revision:1},
+    {status:'category-action-recorded'},{disposition:'complete'},{subjectId:requestId},
+    {recordedAtUtc:'1970-01-01T00:00:00Z'},{recordedAtUtc:new Date(Date.now()+60000).toISOString()}
+  ])expect(()=>decodePrivacyNotice({...noticeReceipt,...mutation},requestId)).toThrow('notice_invalid');
+});
+async function setupOwnNotice(page:Page){
+  await setup(page);
+  await page.route('**/api/v1/identity/privacy/requests/list',route=>route.fulfill({json:{items:[receipt],nextCursor:null}}));
+  const section=page.getByRole('region',{name:'Derechos de privacidad'});
+  await section.getByRole('button',{name:'Gestionar mi privacidad'}).click();
+  await expect(section.getByRole('list',{name:'Mis recibos de privacidad'}).getByRole('listitem')).toHaveCount(1);
+  return section;
+}
+for(const viewport of sizes)test('C06 own protected notice and pending disposition '+viewport.width,async({page},info)=>{
+  await page.setViewportSize(viewport);
+  const section=await setupOwnNotice(page);let reads=0;
+  await page.route('**/api/v1/identity/privacy/notice/read',route=>{
+    reads++;
+    expect(route.request().postDataJSON()).toEqual({requestId});
+    expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
+    return route.fulfill({json:noticeReceipt});
+  });
+  await expect(section.getByText('Se requiere evidencia adicional')).toHaveCount(0);
+  expect(reads).toBe(0);
+  await section.getByRole('button',{name:'Consultar aviso',exact:true}).click();
+  const panel=section.getByRole('status').filter({hasText:'Se requiere evidencia adicional'});
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText('La disposición de tu solicitud sigue pendiente.',{exact:false})).toBeVisible();
+  await panel.getByText('Ver referencia del aviso').click();
+  await expect(panel.getByText(publicationId,{exact:true})).toBeVisible();
+  expect(reads).toBe(1);
+  expect(await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}))).not.toContain(publicationId);
+  await capture(page,info,'privacy-notice-'+viewport.width);
+  await section.getByRole('button',{name:'Cerrar aviso',exact:true}).click();
+  await expect(panel).toHaveCount(0);
+  await expect(section.getByText(publicationId,{exact:true})).toHaveCount(0);
+});
+test('C06 denied or malformed notice never presents a receipt',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844});
+  const section=await setupOwnNotice(page);
+  for(const mode of ['denied','malformed']){
+    await page.route('**/api/v1/identity/privacy/notice/read',route=>mode==='denied'?
+      route.fulfill({status:401,body:''}):route.fulfill({json:{...noticeReceipt,requestId:publicationId}}));
+    await section.getByRole('button',{name:'Consultar aviso',exact:true}).click();
+    await expect(section.getByText('No hay un aviso disponible para consultar en este momento.',{exact:false})).toBeVisible();
+    await expect(section.getByText(publicationId,{exact:true})).toHaveCount(0);
+    await expect(section.getByText('Se requiere evidencia adicional')).toHaveCount(0);
+    await capture(page,info,'privacy-notice-'+mode+'-390');
+    await section.getByRole('button',{name:'Cerrar aviso',exact:true}).click();
+    await page.unroute('**/api/v1/identity/privacy/notice/read');
+  }
+});
+test('C06 late notice response cannot restore a closed or refreshed panel',async({page})=>{
+  const section=await setupOwnNotice(page);
+  let release!:()=>void,finished!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  const served=new Promise<void>(resolve=>{finished=resolve;});
+  await page.route('**/api/v1/identity/privacy/notice/read',async route=>{
+    await wait;
+    await route.fulfill({json:noticeReceipt});
+    finished();
+  });
+  await section.getByRole('button',{name:'Consultar aviso',exact:true}).click();
+  await expect(section.getByText('Consultando aviso protegido…')).toBeVisible();
+  await section.getByRole('button',{name:'Actualizar solicitudes'}).click();
+  await expect(section.getByRole('button',{name:'Consultar aviso',exact:true})).toBeVisible();
+  release();await served;
+  await expect(section.getByText('Se requiere evidencia adicional')).toHaveCount(0);
+  await expect(section.getByText(publicationId,{exact:true})).toHaveCount(0);
 });
