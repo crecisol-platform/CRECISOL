@@ -276,7 +276,9 @@ public static class OperationalIdentityModule
                 foreach (var (name, value) in fields)
                 {
                     if ((name is "challenge" or "token") && (value.Length != 64 || !value.All(Uri.IsHexDigit))) return Results.BadRequest();
-                    if ((review || ownerAdmin) && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
+                    if (review && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
+                        return Results.BadRequest();
+                    if (ownerAdmin && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
                         return Results.BadRequest();
                     if ((delegated || privacy) && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
                         return Results.BadRequest();
