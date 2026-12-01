@@ -62,6 +62,8 @@ on:
       - 'database/tests/c06_11_owner_authority_sources_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06OwnerAuthoritySources.cs'
       - 'backend/tests/Crecisol.C06Delegation.MySqlTests/OwnerAuthoritySourcesFixture.cs'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06SubordinateCeilingSources.cs'
+      - 'backend/tests/Crecisol.C06Delegation.MySqlTests/SubordinateCeilingSourcesFixture.cs'
       - 'database/tests/c06_11_privacy_notice_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyNotice.cs'
       - 'backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyNoticeFixture.cs'
@@ -223,6 +225,7 @@ jobs:
       - run: C06_DELEGATION_WRITER_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: C06_DELEGATION_LIFECYCLE_TESTS=1 C06_DELEGATION_CYCLE_WRITER_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: C06_OWNER_ADMIN_SOURCE_TESTS=1 C06_OWNER_ADMIN_READER_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
+      - run: C06_OWNER_CEILING_STORAGE_TESTS=1 C06_OWNER_CEILING_READER_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
   e-confirmation:
     name: E2 | Actual C05 MFA, provenance, rollback, Kestrel HTTP and revocation
     runs-on: ubuntu-24.04
