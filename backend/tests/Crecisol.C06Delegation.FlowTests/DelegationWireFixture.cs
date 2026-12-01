@@ -146,6 +146,7 @@ internal sealed class DelegationWireFixture : IAsyncDisposable
     ];
     private static readonly string[] OwnerCeilingRoutes =
     [
+        "/api/v1/identity/owner/ceilings/catalog",
         "/api/v1/identity/owner/ceilings/prepare",
         "/api/v1/identity/owner/ceilings/confirm"
     ];
