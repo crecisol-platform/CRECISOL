@@ -403,6 +403,8 @@ HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalI
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].extend([["            or \"owner/roles/prepare\" or \"owner/roles/confirm\"","            or \"owner/roles/prepare\" or \"owner/roles/confirm\"\n            or \"owner/ceilings/prepare\" or \"owner/ceilings/confirm\""]])
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].extend([["        // Explicit C06-11 laboratory overlay; historical HTTP operations remain unchanged.","        // Internal ceiling administration: default-denied laboratory only, no HTTP route.\n        if (r.Operation is \"owner/ceilings/prepare\" or \"owner/ceilings/confirm\")\n            return await C06OwnerCeilingTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);\n        // Explicit C06-11 laboratory overlay; historical HTTP operations remain unchanged."]])
 HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].extend([["        // Notice discovery is a separate read-only laboratory surface.","        // Owner administration is a separate, default-disabled laboratory\n        // surface. It neither registers a normative action nor confers authority.\n        if (C06OwnerAdminHttpContract.Operations.Any(Operations.ContainsKey) ||\n            C06OwnerAdminHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||\n            C06OwnerAdminHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||\n            C06OwnerAdminHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||\n            C06OwnerAdminHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||\n            C06OwnerAdminHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains))\n            throw new InvalidOperationException(\"Owner administration route inventory collision.\");\n        foreach (var operation in C06OwnerAdminHttpContract.Operations.Where(C06OwnerAdminHttpContract.EnabledFor))\n        {\n            var selected = operation;\n            endpoints.MapPost(\"/api/v1/identity/\" + selected,\n                (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));\n        }\n        // Notice discovery is a separate read-only laboratory surface."],["        var expectedFields = notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];","        var ownerAdmin = C06OwnerAdminHttpContract.TryFields(operation, out var ownerFields);\n        var expectedFields = ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];"],["        if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();","        if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();\n        if (ownerAdmin && !C06OwnerAdminHttpContract.EnabledFor(operation)) return Results.NotFound();"],["                    if (review && name == \"code\" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))\n                        return Results.BadRequest();","                    if (review && name == \"code\" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))\n                        return Results.BadRequest();\n                    if (ownerAdmin && name == \"code\" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))\n                        return Results.BadRequest();"],["            if (notice)\n            {","            if (ownerAdmin)\n            {\n                if (!C06OwnerAdminHttpContract.TryApply(operation, fields, result, out var ownerSafe))\n                    return Results.Unauthorized();\n                if (browser) return browserTransport.Receipt(context, operation, ownerSafe, browserSession);\n                return ownerSafe.Allowed ? Results.Ok(ownerSafe.Value) : Results.Unauthorized();\n            }\n            if (notice)\n            {"]])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["            or \"owner/roles/prepare\" or \"owner/roles/confirm\"","            or \"owner/roles/prepare\" or \"owner/roles/confirm\"\n            or \"owner/roles/catalog\""])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].append(["        // Internal role administration: no HTTP route or normative grant.\n        if (r.Operation is \"owner/roles/prepare\" or \"owner/roles/confirm\")","        // Laboratory role administration: no normative grant.\n        if (r.Operation == \"owner/roles/catalog\")\n            return await C06OwnerRoleCatalogRead(u,tenant,actor,account,member,session,factor,idle,r,ct);\n        if (r.Operation is \"owner/roles/prepare\" or \"owner/roles/confirm\")"])
 HISTORICAL_MODS=frozenset(HISTORICAL_EDITS) | {"qa/c06_02_role_model_audit.py"}
 
 def historical_product_end():
@@ -914,20 +916,24 @@ def main():
     expected_routes.append({r["http_route"] for r in notice_overlay["actions"]})
     owner_overlay=load_catalog("docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json")
     need(owner_overlay["activated_normative"]==[] and owner_overlay["authority"]=="LAB_ONLY_NOT_GRANTABLE" and
-         owner_overlay["schema_version"]==1 and len(owner_overlay["actions"])==4,
+         owner_overlay["schema_version"]==1 and len(owner_overlay["actions"])==5,
          "owner administrative transport cannot activate normative actions")
     for family in ("roles","ceilings"):
-        expected_group={"/api/v1/identity/owner/"+family+"/"+command for command in ("prepare","confirm")}
+        commands=("catalog","prepare","confirm") if family=="roles" else ("prepare","confirm")
+        expected_group={"/api/v1/identity/owner/"+family+"/"+command for command in commands}
         rows=[row for row in owner_overlay["actions"] if row["family"]==family]
-        need(len(rows)==2 and {r["http_route"] for r in rows}==expected_group and
+        need(len(rows)==len(commands) and {r["http_route"] for r in rows}==expected_group and
              all(r["method"]=="POST" and r["normative_grantable"] is False and r["requires_verified_owner"] is True and
                  r["requires_mfa"]==(r["http_route"].endswith("/confirm")) and r["default_enabled"] is False and
                  r["writer_flag"]=="CRECISOL_C06_OWNER_"+("ROLE" if family=="roles" else "CEILING")+"_LAB_ENABLED" and
                  r["http_flag"]=="CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED" for r in rows),
              "owner transport metadata drift")
         expected_routes.append(expected_group)
-    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,2,2] and
-         len(set().union(*expected_routes))==96,"reviewed identity route inventory collision")
+    role_catalog_row=next(r for r in owner_overlay["actions"] if r["http_route"]=="/api/v1/identity/owner/roles/catalog")
+    need(role_catalog_row["read_only"] is True and role_catalog_row["maximum_items"]==3 and role_catalog_row["response"]==["items"],
+         "owner role discovery must remain bounded and read-only")
+    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,2] and
+         len(set().union(*expected_routes))==97,"reviewed identity route inventory collision")
     wire_fixture=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs").read_text(encoding="utf-8")
     for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice","OwnerRole","OwnerCeiling"),expected_routes):
         matches=re.findall(r"private static readonly string\[\] "+label+r"Routes\s*=\s*\[([\s\S]*?)\];",wire_fixture)
@@ -1879,7 +1885,7 @@ def main():
                       'receipt.Status!=(command=="issue"?"issued":"revoked")',
                       'receipt.Status!=(command=="create"?"created":"retired")'):
         need(invariant in admin_http,"closed owner transport invariant missing "+invariant)
-    need(admin_receipts.count("public sealed record C06Owner")==3 and admin_receipts.count("redacted;not_authorization")==3 and
+    need(admin_receipts.count("public sealed record C06Owner")==5 and admin_receipts.count("redacted;not_authorization")==5 and
          "JsonSerializer" not in admin_http and "value=result.Value" not in admin_http,
          "owner HTTP must project only sealed typed receipts")
     for invariant in ("C06OwnerAdminHttpContract.Operations.Where(C06OwnerAdminHttpContract.EnabledFor)",
@@ -1914,7 +1920,41 @@ def main():
                  "backend/src/Crecisol.Application/Identity/C06OwnerAdministrationContracts.cs",
                  "docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json"):
         need(path in workflow,"missing owner HTTP gate path")
-    print("PASS C06-11 DELEGATION 134 isolated paths; owner administration HTTP double opt-in; no normative activation")
+    owner_catalog=role_flow.split("private async Task<OperationalIdentityResult> C06OwnerRoleCatalogRead(",1)[1].split("private byte[] OwnerRoleBinding(",1)[0]
+    for invariant in ('Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED")!="true"',
+                      'Text(member,"role_code") is not ("OWNER" or "tenant-owner")','r.Fields.Count!=0',
+                      "ResolveC06TenantContextFromLockedRows","HasCurrentTerms(u,tenant,actor)",
+                      "au.tenant_id=@t AND au.owner_account_id=@a AND au.owner_membership_id=@m",
+                      "au.account_revision=@ar AND au.membership_revision=@mr",
+                      "au.revision=1 AND au.revoked_at_utc IS NULL","(au.action_mask & @mask)=@mask",
+                      "e.enabled=1 AND e.revision=au.entitlement_revision","LIMIT 1 FOR SHARE",
+                      "ReadAuthorityAsync(identity,binding,null,ct)",
+                      'new[]{"tenant-staff","tenant-viewer","tenant-branch-manager"}',
+                      "role.Revision!=1||role.RetiredAtUtc is not null","LockOwnerRole(u,intent)",
+                      "C06OwnerAdministrationPolicy.CanPrepareRole(evidence)",
+                      "return new(true,new C06OwnerRoleCatalog(items))"):
+        need(invariant in owner_catalog,"owner role catalog authorization missing "+invariant)
+    need(all(x not in owner_catalog for x in ("u.Run(","AcceptTotp(","INSERT INTO","UPDATE c06_","DELETE FROM","SELECT display_reference","Token()")),
+         "role catalog must never write authorization, consume MFA or read private payload")
+    need('or "owner/roles/catalog"' in unit_flow and 'r.Operation == "owner/roles/catalog"' in auth_flow and
+         "return await C06OwnerRoleCatalogRead(u,tenant,actor,account,member,session,factor,idle,r,ct);" in auth_flow,
+         "role discovery must be bound to authenticated Serializable flow")
+    for invariant in ('["owner/roles/catalog"]=[]','"owner/roles/catalog" or "owner/roles/prepare" or "owner/roles/confirm"',
+                      "result.Value is not C06OwnerRoleCatalog catalog","catalog.Items.Count>3","!seen.Add(item.RoleCode)",
+                      "!ids.Add(item.RoleId)","!PositiveRevision(item.EntitlementRevision)",
+                      'item.ExpectedRevision!=(item.Command=="create"?"0":"1")'):
+        need(invariant in admin_http,"closed owner role catalog projection missing "+invariant)
+    for invariant in ("owner role catalog HTTP disabled by default","catalog requires owner writer flag too",
+                      "catalog exposes only exact distinct role intents","catalog offers authorized create and retire without foreign role selectors",
+                      "catalog never prepares or consumes MFA or appends role event",
+                      "catalog projection rejects duplicate privileged malformed and untyped intent",
+                      "catalog now offers exact authorized retirement","catalog omits terminal role permanently",
+                      "catalog excludes withdrawn authority and uses only live approval",
+                      "catalog without live approval returns no choices and changes no authority or MFA"):
+        need(invariant in role_tests,"missing actual owner role catalog oracle "+invariant)
+    need("both fixture approvals withdrawn and no catalog mint" in role_fixture and
+         "catalog adds no hidden confirmation" in role_fixture,"missing durable role catalog no-write oracle")
+    print("PASS C06-11 DELEGATION 134 isolated paths; bounded owner role discovery and HTTP double opt-in; no normative activation")
 
 if __name__=="__main__":
     main()
