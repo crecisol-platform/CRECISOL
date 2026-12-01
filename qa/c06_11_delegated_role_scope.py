@@ -2166,7 +2166,9 @@ def main():
          'id="owner-ceiling-selection-error"' in ceiling_template and
          'owner-ceiling-mfa-summary' in ceiling_template and
          "locator('.delegation-review__summary')).toHaveCount(1)" in owner_spec and
-         owner_spec.count("locator('#owner-ceiling-selection-error')).toBeFocused()")==2,
+         owner_spec.count("locator('#owner-ceiling-selection-error')).toBeFocused()")==2 and
+         "owner-ceiling-selection-required-390" in owner_spec and
+         "owner-ceiling-narrow-selection-required-390" in owner_spec,
          "ceiling editor must show focused local validation and a single compact MFA summary")
     print("PASS C06-11 DELEGATION 140 isolated paths; bounded owner administration and independent structured notice publication; no normative activation")
 
