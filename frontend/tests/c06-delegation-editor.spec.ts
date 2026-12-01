@@ -391,9 +391,9 @@ test('C06 owner ceiling strict page, revision, capability, expiry and receipt de
     {eventId:ownerChoice.roleId,revision:'1',status:'revoked'},{eventId:ownerChoice.roleId,revision:'1',status:'issued',data:'not-public'}])
     expect(()=>decodeOwnerCeilingReceipt(receipt,offer)).toThrow('delegation_invalid');
 });
-async function setupCeiling(page:Page,mode:'ok'|'denied'|'malformed'|'confirm-denied'|'revoke'|'paginated'='ok'){
+async function setupCeiling(page:Page,mode:'ok'|'denied'|'malformed'|'confirm-denied'|'revoke'|'paginated'|'assign-only'='ok'){
   const offer=ceilingOffer();
-  let choices:OwnerCeilingChoice[]=mode==='revoke'?[ceilingWithdrawal(offer)]:[offer];
+  let choices:OwnerCeilingChoice[]=mode==='revoke'?[ceilingWithdrawal(offer)]:mode==='assign-only'?[{...offer,mayRevoke:'false'}]:[offer];
   if(mode==='paginated')choices=Array.from({length:9},(_,n)=>({...offer,membershipId:'33333333-4444-4555-8666-'+String(n+1).padStart(12,'0')}));
   const writes:Array<Record<string,string>>=[],reads:string[]=[];
   const continuation='A'.repeat(112);
@@ -457,7 +457,9 @@ for(const viewport of sizes)test('C06 owner ceiling bounded issue and responsive
   const dialog=page.getByRole('dialog',{name:'Revisión del límite'});
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(offer.membershipId,{exact:true})).toBeVisible();
-  await dialog.getByRole('checkbox',{name:'Revocar permisos de consulta'}).uncheck();
+  await expect(dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'})).not.toBeChecked();
+  await expect(dialog.getByRole('checkbox',{name:'Revocar permisos de consulta'})).not.toBeChecked();
+  await dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'}).check();
   await dialog.getByLabel('Vigencia solicitada').selectOption('60');
   await capture(page,info,'owner-ceiling-review-'+viewport.width);
   await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
@@ -515,6 +517,8 @@ test('C06 owner ceiling invalid empty flags, cancellation and denial never retry
   await dialog.getByRole('button',{name:'Cerrar ventana'}).click();
   await section.getByRole('button',{name:/Revisar límite/}).click();
   await expect(dialog.getByLabel('Código de seis dígitos')).toHaveCount(0);
+  await expect(dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'})).not.toBeChecked();
+  await dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'}).check();
   await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
   await dialog.getByLabel('Código de seis dígitos').fill('123456');
   await dialog.getByRole('button',{name:'Confirmar límite'}).click();
@@ -546,4 +550,23 @@ for(const mode of ['denied','malformed'] as const)test('C06 owner ceiling editor
   const received=page.waitForResponse(r=>r.url().endsWith('/owner/ceilings/catalog'));
   await setupCeiling(page,mode);await received;
   await expect(page.getByRole('region',{name:'Límites de delegación'})).toHaveCount(0);
+});
+
+test('C06 owner ceiling does not preselect power and disables unapproved faculty',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844});const {writes}=await setupCeiling(page,'assign-only');
+  const section=page.getByRole('region',{name:'Límites de delegación'});
+  await section.getByRole('button',{name:'Gestionar límites'}).click();
+  await section.getByRole('button',{name:/Revisar límite/}).click();
+  const dialog=page.getByRole('dialog',{name:'Revisión del límite'});
+  await expect(dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'})).not.toBeChecked();
+  await expect(dialog.getByRole('checkbox',{name:'Revocar permisos de consulta'})).toBeDisabled();
+  await expect(dialog.getByRole('checkbox',{name:'Revocar permisos de consulta'})).not.toBeChecked();
+  await capture(page,info,'owner-ceiling-narrow-authority-390');
+  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await expect(dialog.getByText('Selecciona al menos una facultad',{exact:false})).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'}).check();
+  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await expect(dialog.getByLabel('Código de seis dígitos')).toBeVisible();
+  expect(writes).toHaveLength(1);expect(writes[0].mayAssign).toBe('true');expect(writes[0].mayRevoke).toBe('false');
 });
