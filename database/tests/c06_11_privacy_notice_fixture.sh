@@ -94,15 +94,15 @@ sql "GRANT INSERT ON crecisol_c05.c06_privacy_notice_event TO 'c06_privacy_notic
 for pair in "c06_privacy_notice_test:$notice_runtime_password" "c06_privacy_notice_rollback_test:$notice_rollback_password" "c06_delegation_fixture_test:$fixture_password"; do
   principal="${pair%%:*}"
   principal_password="${pair#*:}"
-  for statement in "UPDATE c06_privacy_resolution_authority_head SET revision=2" "DELETE FROM c06_privacy_resolution_authority_head"; do
+  for statement in "INSERT INTO c06_privacy_resolution_authority_head (tenant_id) VALUES (UNHEX(REPEAT('00',16)))" "UPDATE c06_privacy_resolution_authority_head SET revision=2" "DELETE FROM c06_privacy_resolution_authority_head"; do
     if error="$(docker exec -e "MYSQL_PWD=$principal_password" "$NAME" mysql --protocol=TCP -h127.0.0.1 -u"$principal" -N -B -D crecisol_c05 -e "$statement" 2>&1)"; then
       echo "FAIL C06-11 runtime can modify derived notice head" >&2; exit 1
     fi
-    [[ "$error" == *"ERROR 1142 "* ]]
+    [[ "$error" == *"ERROR 1142 "* && "$error" == *"${statement%% *} command denied"* ]]
   done
 done
 unset principal_password pair statement
-echo "PASS C06-11 derived notice head has no direct writer"
+echo "PASS C06-11 notice derived head has no direct writer"
 # The fixture principal CANNOT write confirmations, provenance or notices.
 C06_PRIVACY_NOTICE_TESTS=1 \
 C06_NOTICE_CATALOG_SUBJECT="$notice_catalog_subject" \
