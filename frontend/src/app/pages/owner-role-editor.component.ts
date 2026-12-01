@@ -1,4 +1,4 @@
-import { afterNextRender, ChangeDetectionStrategy, Component, effect, inject, Injector, signal, untracked, viewChild, OnDestroy } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, effect, ElementRef, inject, Injector, signal, untracked, viewChild, OnDestroy } from '@angular/core';
 import { IdentityApiService } from '../identity/identity-api.service';
 import { identityDateLabel } from '../identity/identity-presentation';
 import { delegationRoleLabel, type OwnerRoleChoice, type DelegationChallenge } from '../identity/delegation-client.model';
@@ -14,6 +14,7 @@ export class OwnerRoleEditorComponent implements OnDestroy {
   private readonly identity=inject(IdentityApiService);
   private readonly injector=inject(Injector);
   private readonly review=viewChild<InstitutionalModalComponent>('review');
+  private readonly catalogHeading=viewChild<ElementRef<HTMLElement>>('roleCatalogHeading');
   readonly available=signal(false);
   readonly opened=signal(false);
   readonly status=signal<'idle'|'loading'|'ready'|'error'>('idle');
@@ -89,9 +90,24 @@ export class OwnerRoleEditorComponent implements OnDestroy {
     },{injector:this.injector});
   }
   dismiss():void{
-    const refresh=this.refreshAfterClose;
+    const refresh=this.refreshAfterClose, lostAction=this.status()==='error';
     this.refreshAfterClose=false;++this.generation;this.clearSelection();
-    if(refresh&&this.opened()&&this.identity.state()==='authenticated')void this.load();
+    if(!this.opened()||this.identity.state()!=='authenticated')return;
+    // The institutional modal normally restores the invoking button. A
+    // committed transition or a denied stale catalog removes that button.
+    // Move focus to a stable heading, never automatically retry a mutation.
+    if(refresh)void this.refreshAndFocus();
+    else if(lostAction)this.focusCatalog(this.generation);
+  }
+  private focusCatalog(g:number):void{
+    afterNextRender(()=>{
+      if(this.current(g)&&this.opened())this.catalogHeading()?.nativeElement.focus();
+    },{injector:this.injector});
+  }
+  private async refreshAndFocus():Promise<void>{
+    const g=this.generation+1;
+    await this.load();
+    if(this.current(g))this.focusCatalog(g);
   }
   date(value:string):string{return identityDateLabel(value,this.identity.profile()?.timeZone);}
   async prepare():Promise<void>{
