@@ -1,0 +1,173 @@
+import { afterNextRender, ChangeDetectionStrategy, Component, effect, ElementRef, inject, Injector, signal, untracked, viewChild, OnDestroy } from '@angular/core';
+import { IdentityApiService } from '../identity/identity-api.service';
+import { identityDateLabel } from '../identity/identity-presentation';
+import { narrowOwnerCeiling, ownerCeilingKey, type OwnerCeilingChoice, type DelegationChallenge } from '../identity/delegation-client.model';
+import { InstitutionalModalComponent } from '../ui/institutional-modal/institutional-modal.component';
+import { InstitutionalStateComponent } from '../ui/institutional-system';
+
+@Component({
+  selector:'cs-owner-ceiling-editor',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,
+  imports:[InstitutionalModalComponent,InstitutionalStateComponent],
+  templateUrl:'./owner-ceiling-editor.component.html',styleUrl:'./delegation-editor.component.css'
+})
+export class OwnerCeilingEditorComponent implements OnDestroy {
+  private readonly identity=inject(IdentityApiService);
+  private readonly injector=inject(Injector);
+  private readonly review=viewChild<InstitutionalModalComponent>('review');
+  private readonly heading=viewChild<ElementRef<HTMLElement>>('catalogHeading');
+  readonly available=signal(false);
+  readonly opened=signal(false);
+  readonly status=signal<'idle'|'loading'|'ready'|'error'>('idle');
+  readonly items=signal<readonly OwnerCeilingChoice[]>([]);
+  readonly cursor=signal<string|null>(null);
+  readonly selected=signal<OwnerCeilingChoice|null>(null);
+  readonly intent=signal<OwnerCeilingChoice|null>(null);
+  readonly challenge=signal<DelegationChallenge|null>(null);
+  readonly busy=signal(false);
+  readonly message=signal('');
+  readonly modalError=signal('');
+  readonly step=signal(1);
+  readonly steps=['Revisar alcance','Confirmar con MFA'];
+  readonly key=ownerCeilingKey;
+  private generation=0;
+  private expiryTimer:ReturnType<typeof setTimeout>|undefined;
+  private refreshAfterClose=false;
+
+  constructor(){
+    effect(()=>{
+      const state=this.identity.state();
+      this.identity.delegationContext();
+      untracked(()=>{
+        this.reset();
+        if(state==='authenticated')void this.probe();
+      });
+    });
+  }
+  ngOnDestroy():void{this.reset();}
+  private current(g:number):boolean{
+    return g===this.generation&&this.identity.state()==='authenticated';
+  }
+  private clearProof():void{
+    if(this.expiryTimer!==undefined)clearTimeout(this.expiryTimer);
+    this.expiryTimer=undefined;this.challenge.set(null);this.intent.set(null);
+  }
+  private clearSelection():void{
+    this.clearProof();this.selected.set(null);this.step.set(1);this.modalError.set('');
+  }
+  private clearPage():void{this.items.set([]);this.cursor.set(null);}
+  private reset():void{
+    ++this.generation;this.refreshAfterClose=false;this.available.set(false);this.opened.set(false);
+    this.clearPage();this.status.set('idle');this.message.set('');this.busy.set(false);this.clearSelection();
+  }
+  private async probe():Promise<void>{
+    const g=this.generation;
+    try{
+      await this.identity.ownerCeilingCatalog();
+      if(this.current(g))this.available.set(true);
+    }catch{/* No authorized capability: no administration surface. */}
+  }
+  async toggle():Promise<void>{
+    if(this.busy()||!this.available()||this.selected())return;
+    if(this.opened()){
+      ++this.generation;this.opened.set(false);this.clearPage();this.status.set('idle');
+      this.message.set('');this.clearSelection();return;
+    }
+    this.opened.set(true);await this.load();
+  }
+  async load(next='start',focus=false):Promise<void>{
+    if(!this.opened()||this.busy()||this.selected()||(next!=='start'&&next!==this.cursor()))return;
+    const g=++this.generation;
+    this.clearPage();this.status.set('loading');
+    try{
+      const page=await this.identity.ownerCeilingCatalog(next);
+      if(this.current(g)){this.items.set(page.items);this.cursor.set(page.nextCursor);this.status.set('ready');}
+    }catch{if(this.current(g))this.status.set('error');}
+    finally{if(focus&&this.current(g))this.focusCatalog(g);}
+  }
+  choose(choice:OwnerCeilingChoice):void{
+    if(this.busy()||this.status()!=='ready'||!this.items().includes(choice))return;
+    const g=++this.generation;
+    this.clearSelection();this.message.set('');this.selected.set(choice);
+    afterNextRender(()=>{
+      if(this.current(g)&&this.selected()===choice&&!this.busy())this.review()?.open();
+    },{injector:this.injector});
+  }
+  dismiss():void{
+    const refresh=this.refreshAfterClose,lostAction=this.status()==='error';
+    this.refreshAfterClose=false;++this.generation;this.clearSelection();
+    if(!this.opened()||this.identity.state()!=='authenticated')return;
+    if(refresh)void this.load('start',true);
+    else if(lostAction)this.focusCatalog(this.generation);
+  }
+  private focusCatalog(g:number):void{
+    afterNextRender(()=>{
+      if(this.current(g)&&this.opened())this.heading()?.nativeElement.focus();
+    },{injector:this.injector});
+  }
+  date(value:string):string{return identityDateLabel(value,this.identity.profile()?.timeZone);}
+  reference(value:string):string{return value.slice(0,8).toUpperCase()+'…'+value.slice(-8).toUpperCase();}
+  flags(value:OwnerCeilingChoice):string{
+    return value.mayAssign==='true'&&value.mayRevoke==='true'?'Conceder y revocar':
+      value.mayAssign==='true'?'Solo conceder':value.mayRevoke==='true'?'Solo revocar':'Retiro definitivo';
+  }
+  async prepare(event:Event):Promise<void>{
+    event.preventDefault();
+    const form=event.target,choice=this.selected();
+    if(!(form instanceof HTMLFormElement)||!choice||this.busy()||this.step()!==1||this.status()!=='ready'||!form.reportValidity())return;
+    const fields=new FormData(form);
+    let intent:OwnerCeilingChoice;
+    try{
+      intent=narrowOwnerCeiling(choice,fields.get('assign')==='on',fields.get('revoke')==='on',
+        Number(fields.get('duration')??'5'));
+    }catch{
+      this.modalError.set('Selecciona al menos una facultad permitida y una vigencia disponible. Si el límite caducó, actualiza el catálogo.');
+      return;
+    }
+    const g=this.generation;this.busy.set(true);this.modalError.set('');
+    try{
+      const proof=await this.identity.ownerCeilingPrepare(intent);
+      if(!this.current(g))return;
+      this.intent.set(intent);this.challenge.set(proof);this.step.set(2);
+      const deadline=Math.min(Date.parse(proof.expiresAtUtc),intent.command==='issue'?Date.parse(intent.expiresAtUtc):Infinity);
+      this.expiryTimer=setTimeout(()=>{
+        if(!this.current(g)||this.challenge()!==proof)return;
+        this.clearProof();this.clearPage();this.status.set('error');
+        this.modalError.set('La confirmación caducó. Cierra y actualiza los límites.');
+      },Math.max(0,deadline-Date.now()));
+    }catch{
+      if(this.current(g)){
+        this.clearProof();this.clearPage();this.status.set('error');this.selected.set(null);
+        this.modalError.set('La acción ya no está disponible. Cierra y actualiza los límites.');
+      }
+    }finally{if(this.current(g))this.busy.set(false);}
+  }
+  async confirm(event:Event):Promise<void>{
+    event.preventDefault();
+    const form=event.target,intent=this.intent(),proof=this.challenge();
+    if(!(form instanceof HTMLFormElement)||!intent||!proof||this.busy()||!form.reportValidity())return;
+    const code=String(new FormData(form).get('code')??'');
+    form.reset();
+    if(!/^[0-9]{6}$/.test(code)||Date.parse(proof.expiresAtUtc)<=Date.now()||
+       (intent.command==='issue'&&Date.parse(intent.expiresAtUtc)<=Date.now())){
+      this.clearProof();this.clearPage();this.status.set('error');
+      this.modalError.set('La confirmación no es válida o caducó. Consulta de nuevo.');return;
+    }
+    const g=this.generation;
+    this.busy.set(true);this.modalError.set('');this.clearProof();
+    try{
+      await this.identity.ownerCeilingConfirm(intent,proof.challenge,code);
+      if(!this.current(g))return;
+      this.clearPage();this.status.set('idle');this.selected.set(null);
+      this.message.set(intent.command==='issue'?'Límite registrado por el servidor.':'Límite retirado por el servidor.');
+      this.refreshAfterClose=true;this.busy.set(false);
+      afterNextRender(()=>{
+        if(this.current(g)&&this.refreshAfterClose)this.review()?.close();
+      },{injector:this.injector});
+    }catch{
+      if(this.current(g)){
+        this.clearPage();this.status.set('error');this.selected.set(null);
+        this.modalError.set('No se pudo confirmar el resultado. Cierra y actualiza los límites antes de repetir la acción.');
+      }
+    }finally{if(this.current(g))this.busy.set(false);}
+  }
+}
