@@ -1898,7 +1898,12 @@ def main():
                           "owner HTTP preparation exposes only exact challenge and expiry",
                           "owner HTTP challenge opaque","csrf:false",
                           'origin:"https://untrusted.example.test"','extraHeader:"X-Tenant-Id"',
-                          'new string(\'A\',32)','await OwnerReject('):
+                          'new string(\'A\',32)','await OwnerReject(',
+                          "owner projection accepts bounded typed proof",
+                          "owner projection rejects untyped, malformed or out-of-window preparation",
+                          "owner projection accepts exact typed committed receipt",
+                          "owner projection rejects wrong identity, command or receipt type",
+                          "owner projection strips denied payload"):
             need(invariant in source,"real owner HTTP oracle missing "+invariant)
     need('Receipt(await OwnerHttp(confirm,Confirm(create,challenge,firstCode))' in role_tests and
          'Receipt(await OwnerHttp(confirm,Confirm(retire,retirement,second.Value),browser:false)' in role_tests and
