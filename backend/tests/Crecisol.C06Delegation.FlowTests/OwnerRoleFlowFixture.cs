@@ -41,7 +41,7 @@ internal static class OwnerRoleFlowFixture
         void Check(bool ok,string label)
         {
             if(!ok)throw new InvalidOperationException("C06-11 OWNER ROLE FLOW FAIL "+label);
-            checks++;Console.WriteLine("PASS C06-11 OWNER ROLE FLOW "+label);
+            Interlocked.Increment(ref checks);Console.WriteLine("PASS C06-11 OWNER ROLE FLOW "+label);
         }
         async Task<int> Exec(string sql,params (string,object)[] ps)
         {
