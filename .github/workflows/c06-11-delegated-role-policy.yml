@@ -6,6 +6,8 @@ on:
       - 'backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs'
       - 'backend/src/Crecisol.Domain/Authorization/C06OwnerAdministrationPolicy.cs'
       - 'backend/tests/Crecisol.C06Delegation.ContractsTests/OwnerAdministrationContracts.cs'
+      - 'backend/src/Crecisol.Domain/Authorization/C06SubordinateCeilingUsePolicy.cs'
+      - 'backend/tests/Crecisol.C06Delegation.ContractsTests/SubordinateCeilingUseContracts.cs'
       - 'backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs'
       - 'backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj'
       - 'docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md'
