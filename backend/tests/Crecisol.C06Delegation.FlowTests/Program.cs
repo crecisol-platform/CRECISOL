@@ -238,6 +238,43 @@ try
         VALUES(@t,@g,@a,@b,NULL,2,'RESOURCE_READ',@a,UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,
                UTC_TIMESTAMP(6)+INTERVAL 1 HOUR)
         """,("t",tenant),("g",sourceGrant),("a",actor),("b",Key(Id("71"))));
+    // A direct read grant plus a raw ceiling is not a delegation approval.
+    Check(await Denied("delegation/prepare",fields),"raw ceiling without independent root denies preparation");
+    Check(await Denied("delegation/inspect",inspectFields),"raw ceiling without independent root denies inspection");
+    var rawCatalog=await Call("delegation/catalog",new(StringComparer.Ordinal){{"cursor","start"}});
+    Check(rawCatalog.Allowed && rawCatalog.Value is C06DelegationCatalog empty && empty.Items.Count==0,
+        "raw ceiling without independent root exposes no catalog entries");
+
+    // Only the separately provisioned disposable fixture identity can record
+    // the approval. The operational and rollback principals have SELECT only.
+    var rootReference=Key(Guid.NewGuid());
+    Check(await Exec("""
+        INSERT INTO c06_owner_root_ceiling
+        (tenant_id,root_approval_ref,owner_account_id,owner_membership_id,branch_id,resource_id,action_id,
+         account_revision,membership_revision,entitlement_revision,ceiling_revision,source_grant_id,source_revision,
+         resource_owner_account_id,may_assign,may_revoke,valid_from_utc,valid_until_utc,recorded_at_utc,revision,revoked_at_utc)
+        SELECT c.tenant_id,@root,m.account_id,m.membership_id,c.branch_id,c.resource_id,c.action_id,
+               a.security_revision,m.approval_revision,e.revision,c.revision,g.grant_id,g.grant_revision,
+               x.owner_account_id,c.may_assign,c.may_revoke,
+               GREATEST(c.valid_from_utc,e.valid_from_utc,g.granted_at_utc,m.granted_at_utc),
+               LEAST(c.valid_until_utc,e.valid_until_utc,g.expires_at_utc,m.expires_at_utc,UTC_TIMESTAMP(6)+INTERVAL 40 MINUTE),
+               UTC_TIMESTAMP(6),1,NULL
+        FROM c06_delegation_ceiling c
+        JOIN c05_identity_membership m ON m.tenant_id=c.tenant_id AND m.membership_id=c.actor_membership_id
+        JOIN c05_identity_account a ON a.account_id=m.account_id
+        JOIN c06_delegation_lab_entitlement e ON e.tenant_id=c.tenant_id
+        JOIN c05_identity_private_resource x ON x.tenant_id=c.tenant_id AND x.branch_id=c.branch_id AND x.resource_id=c.resource_id
+        JOIN c05_identity_resource_grant g ON g.tenant_id=c.tenant_id AND g.grant_id=@source
+        WHERE c.tenant_id=@t AND c.actor_membership_id=@member AND c.branch_id=@b AND c.resource_id=@r
+          AND c.action_id='identity.private.read' AND m.account_id=@a
+        """,("root",rootReference),("source",sourceGrant),("t",tenant),("member",member),
+            ("b",Key(Id("71"))),("r",Key(Id("73"))),("a",actor))==1,"independent bounded root fixture recorded");
+    var rootUntil=new DateTimeOffset(DateTime.SpecifyKind((DateTime)(await Scalar(
+        "SELECT valid_until_utc FROM c06_owner_root_ceiling WHERE tenant_id=@t AND root_approval_ref=@root",
+        ("t",tenant),("root",rootReference)))!,DateTimeKind.Utc));
+    Check(await Denied("delegation/prepare",Change(fields,"expiresAtUtc",
+        rootUntil.AddSeconds(1).ToString("O",CultureInfo.InvariantCulture))),
+        "assignment cannot exceed independently approved root window");
     Check(await Denied("delegation/prepare",fields,host:"delegation-b.example.test"),"foreign host session denied");
     Check(await Denied("delegation/prepare",fields,Hex(RandomNumberGenerator.GetBytes(32))),"forged bearer denied");
     Check(await Denied("delegation/prepare",Change(fields,"membershipId",Id("43").ToString("D"))),"foreign subject denied");
@@ -250,7 +287,7 @@ try
         offered.GetProperty("ceilingRevision").GetString()=="1" &&
         offered.GetProperty("grantRevision").GetString()=="0" &&
         offered.GetProperty("canAssign").GetBoolean() && !offered.GetProperty("canRevoke").GetBoolean() &&
-        offered.GetProperty("maxExpiresAtUtc").GetDateTimeOffset()>now.AddMinutes(20),
+        offered.GetProperty("maxExpiresAtUtc").GetDateTimeOffset()==rootUntil && rootUntil>now.AddMinutes(20),
         "inspection returns only server derived assign preconditions and bound");
     Check(await Count("c06_delegation_confirmation")==0 && await Count("c06_delegation_grant")==0 &&
         await Scalar("SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f",
@@ -280,11 +317,9 @@ try
     Check(await Count("c06_delegation_confirmation")==0 && await Count("c06_delegation_grant")==0,
         "catalog creates no authority");
     var stale=await Prepare(fields);
-    await Exec("UPDATE c06_delegation_lab_entitlement SET revision=2,enabled=0 WHERE tenant_id=@t",("t",tenant));
-    Check(await Denied("delegation/confirm",Confirm(fields,stale,"000000")),"suspended entitlement denied");
-    await Exec("UPDATE c06_delegation_lab_entitlement SET revision=3,enabled=1 WHERE tenant_id=@t",("t",tenant));
-    Check(await Denied("delegation/confirm",Confirm(fields,stale,"000000")),"changed entitlement invalidates confirmation");
-    await WireDenied("delegation/catalog",Change(catalogFields,"cursor",continuation),HttpStatusCode.Unauthorized,token);
+    // Keep the exact original root and entitlement revision throughout the
+    // positive grant lifecycle. Commercial drift is tested terminally below,
+    // with a fresh unconsumed confirmation, not by reviving an old root.
     // Real HTTP negative matrix for all three operations; no authority from
     // caller-provided tenant/header/extra property or malformed JSON.
     var confirmShape=Confirm(fields,stale,"000000");
@@ -473,8 +508,8 @@ try
         "no foreign grant");
     Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c05_identity_audit WHERE tenant_id=@t AND action_code='delegation/confirm' AND outcome_code=1",("t",tenant)))==2,
         "C05 audit committed with both confirmed transitions");
-    // Second actual grant, distinct recipient; suspension and resumption must
-    // invalidate its revision permanently. Never mutate a live grant to test it.
+    // Second actual grant, distinct recipient. Preserve it through the
+    // first recipient's reissue; terminal commercial drift is tested below.
     var otherFields=Change(fields,"membershipId",Id("42").ToString("D"));
     var otherProof=await Prepare(otherFields);
     var accepted=Convert.ToInt64(await Scalar("SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f",
@@ -484,12 +519,8 @@ try
     var fresh=TotpSha1Verifier.ComputeCode(seed,TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow));
     Check((await Call("delegation/confirm",Confirm(otherFields,otherProof,fresh))).Allowed,"second independent confirmed grant");
     Check((await Call("delegation/read",readFields,otherToken)).Allowed,"second exact grant is effective");
-    await Exec("UPDATE c06_delegation_lab_entitlement SET revision=4,enabled=0 WHERE tenant_id=@t",("t",tenant));
-    Check(await Denied("delegation/read",readFields,otherToken),"suspended commercial authority denies next read");
-    await Exec("UPDATE c06_delegation_lab_entitlement SET revision=5,enabled=1 WHERE tenant_id=@t",("t",tenant));
-    Check(await Denied("delegation/read",readFields,otherToken),"new entitlement revision cannot revive prior grant");
     Check(await Count("c06_delegation_grant")==2 && await Count("c06_delegation_authority")==2 &&
-        await Count("c06_delegation_revocation")==1,"invalidation preserves grant and provenance history");
+        await Count("c06_delegation_revocation")==1,"second grant preserves first terminal history");
     // Preserve the real C05 quota. Additional cases use a new natural
     // window, not deletion of quota rows or increased runtime limits.
     var nextWindow=DateTimeOffset.UtcNow.ToUnixTimeSeconds()/60+1;
@@ -625,7 +656,8 @@ try
         await Count("c06_delegation_cycle_head")==2,"new grant identity and immutable provenance, old history retained");
     Check((await WireAllowed("delegation/read",readFields,subjectToken,["reference"],browser:true)).GetProperty("reference").GetString()=="SYNTHETIC-A",
         "original recipient session reads only newly authorized generation");
-    Check(await Denied("delegation/read",readFields,otherToken),"reissue cannot revive another invalidated grant");
+    Check((await Call("delegation/read",readFields,otherToken)).Allowed,
+        "reissue leaves the independent second recipient's effective grant unchanged");
     Check(await Denied("delegation/confirm",Confirm(reissue,reissueProof,newCode)) &&
         await Denied("delegation/prepare",revoke),"old reissue and revocation replay denied after commit");
     var activeOffer=await WireAllowed("delegation/inspect",inspectFields,token,inspectionShape);
@@ -647,6 +679,45 @@ try
     Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_confirmation WHERE consumed_at_utc IS NOT NULL"))==5 &&
         Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c05_identity_audit WHERE tenant_id=@t AND action_code='delegation/confirm' AND outcome_code=1",("t",tenant)))==5,
         "all five successful transitions have distinct consumed confirmation and audit");
+
+    // Test irreversible entitlement drift AFTER the valid lifecycle. No
+    // counter reset, replacement root, revision rollback or fixture backdate.
+    var driftWindow=DateTimeOffset.UtcNow.ToUnixTimeSeconds()/60+1;
+    while(DateTimeOffset.UtcNow.ToUnixTimeSeconds()/60<driftWindow)
+        await Task.Delay(TimeSpan.FromMilliseconds(250));
+    var driftIntent=Change(fields,"grantRevision","4");
+    var driftPage=await WireAllowed("delegation/catalog",catalogFields,token,["items","nextCursor"]);
+    Check(driftPage.GetProperty("nextCursor").ValueKind==JsonValueKind.String,"fresh cursor before commercial drift");
+    var driftCursor=driftPage.GetProperty("nextCursor").GetString()!;
+    Check((await Call("delegation/read",readFields,otherToken)).Allowed,"other grant effective before commercial drift");
+    var driftStep=Convert.ToInt64(await Scalar("SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f",
+        ("a",actor),("f",factor)));
+    while(TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow)<=driftStep)
+        await Task.Delay(TimeSpan.FromMilliseconds(250));
+    var driftProof=await Prepare(driftIntent);
+    var driftCode=TotpSha1Verifier.ComputeCode(seed,TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow));
+    Check(driftProof.ExpiresAtUtc>DateTimeOffset.UtcNow.AddSeconds(15),"commercial drift tested against fresh proof");
+    Check(await Exec("UPDATE c06_delegation_lab_entitlement SET revision=2,enabled=0 WHERE tenant_id=@t AND revision=1",("t",tenant))==1,
+        "commercial suspension advances exactly one revision");
+    await WireDenied("delegation/confirm",Confirm(driftIntent,driftProof,driftCode),HttpStatusCode.Unauthorized,token);
+    Check(await Denied("delegation/confirm",Confirm(driftIntent,driftProof,driftCode)),"suspended entitlement denied");
+    Check(await Denied("delegation/read",readFields,otherToken),"suspended commercial authority denies next read");
+    Check(await Exec("UPDATE c06_delegation_lab_entitlement SET revision=3,enabled=1 WHERE tenant_id=@t AND revision=2",("t",tenant))==1,
+        "commercial resumption advances exactly one revision");
+    Check(await Denied("delegation/confirm",Confirm(driftIntent,driftProof,driftCode)),"changed entitlement invalidates confirmation");
+    Check(await Denied("delegation/prepare",driftIntent),"new entitlement cannot reuse old root to reissue");
+    Check(await Denied("delegation/inspect",inspectFields),"new entitlement cannot reuse old root to inspect");
+    await WireDenied("delegation/catalog",Change(catalogFields,"cursor",driftCursor),HttpStatusCode.Unauthorized,token);
+    var staleCatalog=await WireAllowed("delegation/catalog",catalogFields,token,["items","nextCursor"]);
+    Check(staleCatalog.GetProperty("items").GetArrayLength()==0,"new entitlement cannot expose stale root catalog entries");
+    Check(await Denied("delegation/read",readFields,otherToken),"new entitlement revision cannot revive prior grant");
+    Check(await Denied("delegation/read",readFields,subjectToken),"reissue cannot revive another invalidated grant");
+    Check(await Count("c06_delegation_grant")==3 && await Count("c06_delegation_authority")==3 &&
+        await Count("c06_delegation_revocation")==2,"invalidation preserves grant and provenance history");
+    Check(Convert.ToInt64(await Scalar("SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f",("a",actor),("f",factor)))==driftStep &&
+        Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_confirmation WHERE consumed_at_utc IS NOT NULL"))==5 &&
+        Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c05_identity_audit WHERE tenant_id=@t AND action_code='delegation/confirm' AND outcome_code=1",("t",tenant)))==5,
+        "stale root rejection consumes no MFA proof or successful audit");
     Console.WriteLine($"PASS C06-11 FLOW MYSQL checks={checks}; actual C05 session, SHA1 TOTP, one-use confirmation, isolated exact read and revocation; cycle 1-2-3-4");
     // Reset only time window naturally, never persisted quota or MFA counters.
     var privacyWindow=DateTimeOffset.UtcNow.ToUnixTimeSeconds()/60+1;
