@@ -75,6 +75,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
             or "owner/roles/prepare" or "owner/roles/confirm"
             or "owner/roles/catalog"
             or "owner/ceilings/prepare" or "owner/ceilings/confirm"
+            or "owner/ceilings/catalog"
             or "delegation/catalog" or "delegation/inspect" or "delegation/prepare" or "delegation/confirm" or "delegation/read"
             ?IsolationLevel.Serializable:IsolationLevel.ReadCommitted;
         await using var tx = await db.BeginTransactionAsync(isolation, ct);
