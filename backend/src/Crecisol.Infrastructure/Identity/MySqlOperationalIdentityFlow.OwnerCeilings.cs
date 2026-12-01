@@ -426,6 +426,7 @@ public sealed partial class MySqlOperationalIdentityFlow
             var rows=await Candidates(last,first);first=false;
             foreach(var row in rows)
             {
+                ct.ThrowIfCancellationRequested();
                 last=ScanKey(row);
                 var selected=await Choice(row);
                 if(selected is null)continue;
@@ -436,10 +437,13 @@ public sealed partial class MySqlOperationalIdentityFlow
                 items.Add(CeilingChoice(selected));
                 lastAuthorized=last;
             }
-            if(rows.Count<9)break;
+            // A short raw batch proves the ordered candidate set is exhausted.
+            // A full batch does not prove that a later authorized row is absent.
+            if(rows.Count<9)return new(true,new C06OwnerCeilingCatalog(items,null));
         }
-        // Deliberately do not publish a cursor derived from a denied row.
-        return new(true,new C06OwnerCeilingCatalog(items,null));
+        // Match the delegation catalogue's fail-closed scan contract: never
+        // publish a raw scan cursor, a partial page or a false end-of-list.
+        return new(false);
     }
     private static C06OwnerCeilingChoice CeilingChoice(OwnerCeilingSelection s)
     {
