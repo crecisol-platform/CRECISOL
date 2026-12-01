@@ -111,6 +111,15 @@ INSERT INTO c06_delegation_role VALUES($T,$ROLE,'tenant-staff',1,$PAST,NULL),($U
 INSERT INTO c06_delegation_ceiling VALUES($T,$MA,$BR,$RES,$ACTION,1,1,1,$PAST,UTC_TIMESTAMP(6)+INTERVAL 2 HOUR,NULL),($U,$MC,$BR,$RES,$ACTION,1,1,1,$PAST,UTC_TIMESTAMP(6)+INTERVAL 2 HOUR,NULL);"
 assert "SELECT COUNT(*) FROM c06_delegation_ceiling" "2" "colliding tenant scope remains separate"
 
+# Owner administration source tests are deliberately a separate disposable
+# mode. Do not affect the legacy ledger, flow, or real writer fixtures.
+if [[ "${C06_OWNER_ADMIN_SOURCE_TESTS:-0}" == 1 ]]; then
+  [[ "${C06_DELEGATION_WRITER_TESTS:-0}" == 0 && "${C06_DELEGATION_FLOW_TESTS:-0}" == 0 &&
+     "${C06_DELEGATION_LIFECYCLE_TESTS:-0}" == 0 && "${C06_DELEGATION_CYCLE_WRITER_TESTS:-0}" == 0 ]]
+  source "$ROOT/database/tests/c06_11_owner_authority_sources_fixture.sh"
+  exit 0
+fi
+
 # Separate actual C05+MFA test mode. D and E-writer still execute every original SQL case.
 if [[ "${C06_DELEGATION_FLOW_TESTS:-0}" == 1 ]]; then
   # Eight additional synthetic recipient memberships exercise actual keyset
