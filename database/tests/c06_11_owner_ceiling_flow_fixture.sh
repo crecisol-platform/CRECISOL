@@ -37,6 +37,17 @@ sql "INSERT INTO c05_identity_account(account_id,login_lookup_hmac,mailbox_ciphe
  (tenant_id,root_approval_ref,owner_account_id,owner_membership_id,branch_id,resource_id,action_id,account_revision,membership_revision,entitlement_revision,ceiling_revision,source_grant_id,source_revision,resource_owner_account_id,may_assign,may_revoke,valid_from_utc,valid_until_utc,recorded_at_utc,revision,revoked_at_utc)
  VALUES($T,$ROOTREF,$A,$MA,$BR,$RES,$ACTION,1,1,1,1,$SOURCE,1,$B,1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE,UTC_TIMESTAMP(6),1,NULL),
  ($U,$ROOTREF,$C,$MC,$BR,$RES,$ACTION,1,1,1,1,$SOURCE,1,$C,1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE,UTC_TIMESTAMP(6),1,NULL);"
+# Ten eligible recipients (two baseline plus eight synthetic) let the
+# actual ADMIN HTTP fixture prove that pagination cannot expose raw rows.
+for n in $(seq 101 108); do
+  aid="$(printf '%032x' "$n")"
+  mid="$(printf '%032x' "$((n+100))")"
+  lookup="$(printf '%064x' "$n")"
+  sql "INSERT INTO c05_identity_account(account_id,login_lookup_hmac,mailbox_ciphertext,mailbox_nonce,mailbox_tag,mailbox_key_version,password_phc,mailbox_verified_at_utc,account_state,created_at_utc,updated_at_utc)
+    VALUES(UNHEX('$aid'),UNHEX('$lookup'),X'00',REPEAT(X'00',12),REPEAT(X'00',16),1,'synthetic',UTC_TIMESTAMP(6),1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6));
+    INSERT INTO c05_identity_membership(tenant_id,membership_id,account_id,membership_state,role_code,granted_at_utc,expires_at_utc,created_at_utc)
+    VALUES($T,UNHEX('$mid'),UNHEX('$aid'),1,'MEMBER',$PAST,UTC_TIMESTAMP(6)+INTERVAL 1 DAY,$PAST);"
+done
 ceiling_flow_password="$(openssl rand -hex 24)"
 ceiling_fixture_password="$(openssl rand -hex 24)"
 ceiling_rollback_password="$(openssl rand -hex 24)"
@@ -71,7 +82,7 @@ sql "GRANT INSERT ON crecisol_c05.c06_owner_ceiling_event TO 'c06_owner_ceiling_
  GRANT SELECT,INSERT ON crecisol_c05.c05_identity_terms_acceptance TO 'c06_owner_ceiling_fixture'@'%';
  GRANT SELECT ON crecisol_c05.c05_identity_audit TO 'c06_owner_ceiling_fixture'@'%';
  GRANT SELECT ON crecisol_c05.c06_owner_admin_authority TO 'c06_owner_ceiling_fixture'@'%';
- GRANT SELECT ON crecisol_c05.c05_identity_resource_grant TO 'c06_owner_ceiling_fixture'@'%';
+ GRANT SELECT,INSERT ON crecisol_c05.c05_identity_resource_grant TO 'c06_owner_ceiling_fixture'@'%';
  GRANT UPDATE(revoked_at_utc) ON crecisol_c05.c05_identity_resource_grant TO 'c06_owner_ceiling_fixture'@'%';
  GRANT SELECT ON crecisol_c05.c06_delegation_confirmation TO 'c06_owner_ceiling_fixture'@'%';
  GRANT SELECT ON crecisol_c05.c06_owner_root_ceiling TO 'c06_owner_ceiling_fixture'@'%';
@@ -110,7 +121,9 @@ assert "SELECT COUNT(*) FROM c06_owner_root_ceiling WHERE tenant_id=$T AND revis
 assert "SELECT COUNT(*) FROM c06_owner_root_ceiling WHERE tenant_id=$U AND revision=1 AND revoked_at_utc IS NULL" "1" "foreign root unchanged"
 assert "SELECT COUNT(*) FROM c06_delegation_grant" "1" "one historical subordinate grant"
 assert "SELECT COUNT(*) FROM c06_delegation_authority" "1" "one historical issuance provenance"
-assert "SELECT COUNT(*) FROM c05_identity_resource_grant" "3" "no additional direct private grant"
+assert "SELECT COUNT(*) FROM c05_identity_resource_grant" "4" "three original sources and one terminal synthetic ambiguity witness"
+assert "SELECT COUNT(*) FROM c05_identity_resource_grant WHERE tenant_id=$T AND account_id=$E AND revoked_at_utc IS NULL" "1" "no additional active direct private grant"
+assert "SELECT COUNT(*) FROM c05_identity_resource_grant WHERE tenant_id=$T AND account_id=$D" "0" "employee never receives direct read grant"
 reject "UPDATE c06_owner_ceiling_event SET revision=1" "ceiling event immutable" 1644
 reject "DELETE FROM c06_owner_ceiling_event" "ceiling history immutable" 1644
 reject "UPDATE c06_owner_ceiling_confirmation SET consumed_at_utc=NULL,accepted_step=NULL WHERE consumed_at_utc IS NOT NULL" "consumed proof immutable" 1644
