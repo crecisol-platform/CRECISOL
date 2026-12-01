@@ -20,6 +20,7 @@ export function decodePrivacyNotice(value:unknown,requestId:string):PrivacyNotic
      typeof status!=='string'||!(privacyNoticeStatuses as readonly string[]).includes(status)||
      typeof date!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(date)||
      !Number.isFinite(Date.parse(date))||Date.parse(date)<=0||Date.parse(date)>Date.now()+1000||
+     new Date(Date.parse(date)).toISOString().slice(0,19)!==date.slice(0,19)||
      r['disposition']!=='pending')throw new Error('notice_invalid');
   return Object.freeze({requestId:q,publicationId:p,revision,status:status as PrivacyNoticeStatus,recordedAtUtc:date,disposition:'pending'});
 }
