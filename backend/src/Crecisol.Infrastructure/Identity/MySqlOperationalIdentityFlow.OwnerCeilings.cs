@@ -240,6 +240,218 @@ public sealed partial class MySqlOperationalIdentityFlow
         return new(evidence,resourceOwner,stepFactor);
     }
 
+    // An authenticated, revision-bound cursor contains only the last
+    // authorized scope. It never discloses a denied candidate or a count.
+    private bool TryOwnerCeilingCursor(string cursor,string purpose,DateTimeOffset now,out byte[] last)
+    {
+        last=new byte[48];
+        if(cursor=="start")return true;
+        if(cursor.Length!=112)return false;
+        byte[]? plain=null;
+        try
+        {
+            var envelope=Convert.FromBase64String(cursor);
+            if(envelope.Length!=84||Convert.ToBase64String(envelope)!=cursor)return false;
+            plain=Unprotect(envelope,purpose);
+            if(plain.Length!=56)return false;
+            var expiry=System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(plain);
+            if(expiry<=now.ToUnixTimeSeconds()||expiry>now.ToUnixTimeSeconds()+300)return false;
+            plain.AsSpan(8,48).CopyTo(last);
+            for(int i=0;i<48;i+=16)if(DbId(last.AsSpan(i,16).ToArray())==Guid.Empty)return false;
+            return true;
+        }
+        catch(FormatException){return false;}
+        catch(CryptographicException){return false;}
+        finally{if(plain is not null)CryptographicOperations.ZeroMemory(plain);}
+    }
+    private string SealOwnerCeilingCursor(byte[] last,string purpose,DateTimeOffset now)
+    {
+        var plain=new byte[56];
+        try
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(plain,now.ToUnixTimeSeconds()+300);
+            last.CopyTo(plain,8);
+            return Convert.ToBase64String(Protect(plain,purpose));
+        }
+        finally{CryptographicOperations.ZeroMemory(plain);}
+    }
+    private async Task<OperationalIdentityResult> C06OwnerCeilingCatalogRead(Unit u,byte[] tenant,byte[] actor,
+        Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
+        Dictionary<string,object> factor,int idle,OperationalIdentityRequest request,CancellationToken ct)
+    {
+        if(Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_CEILING_LAB_ENABLED")!="true"||
+           !request.Host.EndsWith(".example.test",StringComparison.Ordinal)||!u.VerifiedActor||u.VerifiedHost is null||
+           Text(member,"role_code") is not ("OWNER" or "tenant-owner")||request.Fields.Count!=1||
+           !request.Fields.TryGetValue("cursor",out var cursor)||cursor is null||
+           !await HasCurrentTerms(u,tenant,actor))return new(false);
+        var clock=await u.One("SELECT UTC_TIMESTAMP(6) AS trusted_now_utc");
+        if(clock is null)return new(false);
+        var now=Utc(clock,"trusted_now_utc");
+        var ent=await u.One("""
+            SELECT revision FROM c06_delegation_lab_entitlement WHERE tenant_id=@t AND enabled=1
+              AND valid_from_utc<=@now AND valid_until_utc>@now FOR SHARE
+            """,("t",tenant),("now",now.UtcDateTime));
+        var totp=await u.One("""
+            SELECT factor_id,factor_revision FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_kind=1
+              AND factor_state=1 AND revoked_at_utc IS NULL FOR SHARE
+            """,("a",actor));
+        if(ent is null||totp is null||Number(ent,"revision")<=0)return new(false);
+        var er=Number(ent,"revision");var membership=Bytes(member,"membership_id");
+        var identity=ResolveC06TenantContextFromLockedRows(u.VerifiedHost,tenant,account,member,session,factor,idle,now);
+        var purpose=DelegationCursorPurpose(u,tenant,actor,account,member,session,factor,er)
+            +":owner-ceiling/v1:"+Hex(Bytes(totp,"factor_id"))+":"+Number(totp,"factor_revision").ToString(CultureInfo.InvariantCulture);
+        if(!TryOwnerCeilingCursor(cursor,purpose,now,out var last))return new(false);
+        static byte[] ScanKey(Dictionary<string,object> row)
+        {
+            var key=new byte[48];Bytes(row,"branch_id").CopyTo(key,0);Bytes(row,"resource_id").CopyTo(key,16);
+            Bytes(row,"membership_id").CopyTo(key,32);return key;
+        }
+        // Current scoped approvals are the entry point, not a tenant-wide
+        // directory. Candidate rows are not returned without the exact
+        // canonical locked writer check below. A ninth authorized row, not
+        // raw scan cardinality, is the sole proof of continuation.
+        Task<List<Dictionary<string,object>>> Candidates(byte[] after,bool first)=>u.All("""
+            SELECT DISTINCT au.branch_id,au.resource_id,m.membership_id
+            FROM c06_owner_admin_authority au
+            JOIN c05_identity_private_resource x ON x.tenant_id=au.tenant_id AND x.branch_id=au.branch_id AND x.resource_id=au.resource_id
+            JOIN c05_identity_branch b ON b.tenant_id=x.tenant_id AND b.branch_id=x.branch_id
+            JOIN c05_identity_membership m ON m.tenant_id=au.tenant_id AND m.account_id<>au.owner_account_id
+            JOIN c05_identity_account a ON a.account_id=m.account_id
+            LEFT JOIN c06_delegation_ceiling c ON c.tenant_id=au.tenant_id AND c.branch_id=au.branch_id
+              AND c.resource_id=au.resource_id AND c.action_id=au.action_id AND c.actor_membership_id=m.membership_id
+            WHERE au.tenant_id=@t AND au.owner_account_id=@a AND au.owner_membership_id=@m
+              AND au.account_revision=@ar AND au.membership_revision=@mr AND au.entitlement_revision=@er
+              AND au.revision=1 AND au.revoked_at_utc IS NULL AND au.recorded_at_utc<=@now
+              AND au.valid_from_utc<=@now AND au.valid_until_utc>@now AND au.action_id='identity.private.read'
+              AND (((au.action_mask & 4)=4 AND c.revision IS NULL AND b.active=1 AND x.resource_state=1
+                  AND m.role_code IN('ADMIN','tenant-admin') AND m.membership_state=1 AND a.account_state=1
+                  AND a.mailbox_verified_at_utc IS NOT NULL AND m.granted_at_utc<=@now AND m.expires_at_utc>@now
+                  AND EXISTS(SELECT 1 FROM c06_owner_root_ceiling rt
+                    WHERE rt.tenant_id=au.tenant_id AND rt.owner_account_id=au.owner_account_id
+                      AND rt.owner_membership_id=au.owner_membership_id AND rt.branch_id=au.branch_id
+                      AND rt.resource_id=au.resource_id AND rt.action_id=au.action_id AND rt.revision=1
+                      AND rt.revoked_at_utc IS NULL AND rt.valid_from_utc<=@now AND rt.valid_until_utc>@now
+                      AND rt.account_revision=au.account_revision AND rt.membership_revision=au.membership_revision
+                      AND rt.entitlement_revision=au.entitlement_revision
+                      AND ((rt.may_assign=1 AND au.may_assign=1) OR (rt.may_revoke=1 AND au.may_revoke=1))))
+                OR ((au.action_mask & 8)=8 AND c.revision=1 AND c.revoked_at_utc IS NULL
+                  AND EXISTS(SELECT 1 FROM c06_owner_ceiling_event ev
+                    WHERE ev.tenant_id=c.tenant_id AND ev.recipient_membership_id=c.actor_membership_id
+                      AND ev.branch_id=c.branch_id AND ev.resource_id=c.resource_id AND ev.action_id=c.action_id AND ev.revision=1)))
+              AND (@first=1 OR (au.branch_id,au.resource_id,m.membership_id)>(@lb,@lr,@lm))
+            ORDER BY au.branch_id,au.resource_id,m.membership_id LIMIT 9
+            """,("t",tenant),("a",actor),("m",membership),("ar",identity.AccountRevision),
+            ("mr",identity.MembershipRevision),("er",er),("now",now.UtcDateTime),("first",first?1:0),
+            ("lb",after[..16]),("lr",after[16..32]),("lm",after[32..48]));
+
+        async Task<OwnerCeilingSelection?> Choice(Dictionary<string,object> row)
+        {
+            var branch=Bytes(row,"branch_id");var resource=Bytes(row,"resource_id");var recipient=Bytes(row,"membership_id");
+            var target=await u.One("""
+                SELECT m.approval_revision,a.security_revision,c.revision
+                FROM c05_identity_membership m JOIN c05_identity_account a ON a.account_id=m.account_id
+                LEFT JOIN c06_delegation_ceiling c ON c.tenant_id=m.tenant_id AND c.actor_membership_id=m.membership_id
+                  AND c.branch_id=@b AND c.resource_id=@r AND c.action_id='identity.private.read'
+                WHERE m.tenant_id=@t AND m.membership_id=@recipient AND m.account_id<>@a FOR SHARE
+                """,("t",tenant),("b",branch),("r",resource),("recipient",recipient),("a",actor));
+            if(target is null)return null;
+            bool issuing=target["revision"] is DBNull;
+            if(!issuing&&Number(target,"revision")!=1)return null;
+            var mask=issuing?4:8;
+            // One exact live authority, selected deterministically. Never
+            // merge flags across approvals. Full current evidence is checked
+            // again by ReadOwnerCeilingEvidence, even on an apparently valid row.
+            var source=await u.One("""
+                SELECT au.authority_id,au.approval_ref,rt.root_approval_ref,rt.source_grant_id,rt.source_revision,
+                       (au.may_assign AND rt.may_assign) AS can_assign,(au.may_revoke AND rt.may_revoke) AS can_revoke,
+                       LEAST(au.valid_until_utc,e.valid_until_utc,rt.valid_until_utc,m.expires_at_utc,@ownerUntil,g.expires_at_utc) AS max_until
+                FROM c06_owner_admin_authority au
+                JOIN c06_delegation_lab_entitlement e ON e.tenant_id=au.tenant_id AND e.revision=au.entitlement_revision
+                JOIN c05_identity_membership m ON m.tenant_id=au.tenant_id AND m.membership_id=@recipient
+                LEFT JOIN c06_owner_root_ceiling rt ON @mask=4 AND rt.tenant_id=au.tenant_id
+                  AND rt.owner_membership_id=au.owner_membership_id AND rt.owner_account_id=au.owner_account_id
+                  AND rt.branch_id=au.branch_id AND rt.resource_id=au.resource_id AND rt.action_id=au.action_id
+                  AND rt.revision=1 AND rt.revoked_at_utc IS NULL AND rt.valid_from_utc<=@now AND rt.valid_until_utc>@now
+                  AND rt.account_revision=au.account_revision AND rt.membership_revision=au.membership_revision
+                  AND rt.entitlement_revision=au.entitlement_revision
+                LEFT JOIN c05_identity_resource_grant g ON g.tenant_id=rt.tenant_id AND g.grant_id=rt.source_grant_id
+                  AND g.grant_revision=rt.source_revision AND g.revoked_at_utc IS NULL AND g.expires_at_utc>@now
+                WHERE au.tenant_id=@t AND au.owner_account_id=@a AND au.owner_membership_id=@m
+                  AND au.account_revision=@ar AND au.membership_revision=@mr AND au.entitlement_revision=@er
+                  AND au.revision=1 AND au.revoked_at_utc IS NULL AND au.recorded_at_utc<=@now
+                  AND au.valid_from_utc<=@now AND au.valid_until_utc>@now AND (au.action_mask & @mask)=@mask
+                  AND au.branch_id=@b AND au.resource_id=@r AND au.action_id='identity.private.read'
+                  AND e.enabled=1 AND e.valid_from_utc<=au.valid_from_utc AND e.valid_until_utc>=au.valid_until_utc
+                  AND au.valid_from_utc>=@ownerFrom AND au.valid_until_utc<=@ownerUntil
+                  AND (@mask=8 OR (rt.root_approval_ref IS NOT NULL AND g.grant_id IS NOT NULL
+                       AND ((au.may_assign=1 AND rt.may_assign=1) OR (au.may_revoke=1 AND rt.may_revoke=1))))
+                ORDER BY au.valid_until_utc DESC,au.authority_id LIMIT 1 FOR SHARE
+                """,("t",tenant),("a",actor),("m",membership),("ar",identity.AccountRevision),("mr",identity.MembershipRevision),
+                ("er",er),("now",now.UtcDateTime),("mask",mask),("b",branch),("r",resource),("recipient",recipient),
+                ("ownerFrom",Utc(member,"granted_at_utc").UtcDateTime),("ownerUntil",Utc(member,"expires_at_utc").UtcDateTime));
+            if(source is null)return null;
+            Guid root=Guid.Empty,grant=Guid.Empty,prior=Guid.Empty;
+            long sourceRevision=0;bool assign=false,revoke=false;DateTimeOffset? until=null;
+            if(issuing)
+            {
+                if(source["root_approval_ref"] is DBNull||source["source_grant_id"] is DBNull||source["max_until"] is DBNull)return null;
+                root=DbId(Bytes(source,"root_approval_ref"));grant=DbId(Bytes(source,"source_grant_id"));
+                sourceRevision=Number(source,"source_revision");
+                assign=Number(source,"can_assign")==1;revoke=Number(source,"can_revoke")==1;
+                until=Utc(source,"max_until");
+                if(until<=now.AddSeconds(15))return null;
+            }
+            else
+            {
+                var eventRow=await u.One("""
+                    SELECT ev.event_id FROM c06_owner_ceiling_event ev
+                    WHERE ev.tenant_id=@t AND ev.recipient_membership_id=@m AND ev.branch_id=@b AND ev.resource_id=@r
+                      AND ev.action_id='identity.private.read' AND ev.revision=1 LIMIT 2 FOR SHARE
+                    """,("t",tenant),("m",recipient),("b",branch),("r",resource));
+                if(eventRow is null)return null;
+                prior=DbId(Bytes(eventRow,"event_id"));
+            }
+            var binding=new C06OwnerAdminBinding(identity.TenantId,DbId(Bytes(source,"authority_id")),1,
+                DbId(Bytes(source,"approval_ref")),er);
+            return new(binding,issuing?C06CeilingAdminCommand.Issue:C06CeilingAdminCommand.Revoke,
+                issuing?0:1,DbId(branch),DbId(resource),DbId(recipient),Number(target,"approval_revision"),
+                Number(target,"security_revision"),assign,revoke,until,root,grant,sourceRevision,prior,null,null);
+        }
+
+        var items=new List<C06OwnerCeilingChoice>(8);
+        byte[]? lastAuthorized=null;bool first=cursor=="start";
+        for(int batch=0;batch<8;batch++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var rows=await Candidates(last,first);first=false;
+            foreach(var row in rows)
+            {
+                last=ScanKey(row);
+                var selected=await Choice(row);
+                if(selected is null)continue;
+                var loaded=await ReadOwnerCeilingEvidence(u,tenant,actor,account,member,session,factor,idle,selected,ct);
+                if(loaded is null)continue;
+                if(items.Count==8)
+                    return new(true,new C06OwnerCeilingCatalog(items,SealOwnerCeilingCursor(lastAuthorized!,purpose,now)));
+                items.Add(CeilingChoice(selected));
+                lastAuthorized=last;
+            }
+            if(rows.Count<9)break;
+        }
+        // Deliberately do not publish a cursor derived from a denied row.
+        return new(true,new C06OwnerCeilingCatalog(items,null));
+    }
+    private static C06OwnerCeilingChoice CeilingChoice(OwnerCeilingSelection s)
+    {
+        static string N(long value)=>value.ToString(CultureInfo.InvariantCulture);
+        static string G(Guid value)=>value==Guid.Empty?"none":value.ToString("D");
+        return new(s.Binding.AuthorityId,s.Binding.ApprovalReference,"1",N(s.Binding.EntitlementRevision),
+            s.Command==C06CeilingAdminCommand.Issue?"issue":"revoke",N(s.ExpectedRevision),s.Branch,s.Resource,
+            s.RecipientMembership,N(s.RecipientMembershipRevision),N(s.RecipientAccountRevision),
+            s.MayAssign?"true":"false",s.MayRevoke?"true":"false",s.Until?.ToString("O",CultureInfo.InvariantCulture)??"none",
+            G(s.Root),G(s.Source),N(s.SourceRevision),G(s.PriorIssue));
+    }
+
     private async Task<OperationalIdentityResult> C06OwnerCeilingTransition(Unit u,byte[] tenant,byte[] actor,
         Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
         Dictionary<string,object> sessionFactor,int idle,OperationalIdentityRequest r,CancellationToken ct)
