@@ -52,6 +52,9 @@ on:
       - 'database/migrations/033_c06_privacy_notice.down.sql'
       - 'database/migrations/040_c06_root_mfa_evidence.sql'
       - 'database/migrations/040_c06_root_mfa_evidence.down.sql'
+      - 'database/migrations/041_c06_root_governance_event.sql'
+      - 'database/migrations/041_c06_root_governance_event.down.sql'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceWriter.cs'
       - 'database/tests/c06_11_root_mfa_proof_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootMfaProofLedger.cs'
       - 'backend/tests/Crecisol.C06Delegation.MySqlTests/RootMfaProofFixture.cs'
@@ -269,6 +272,7 @@ jobs:
       - run: C06_ROOT_GOVERNANCE_SOURCE_TESTS=1 C06_ROOT_GOVERNANCE_READER_TESTS=1 C06_ROOT_GOVERNANCE_POLICY_BOUND_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: bash -n database/tests/c06_11_root_mfa_proof_fixture.sh
       - run: C06_ROOT_MFA_PROOF_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
+      - run: C06_ROOT_MFA_PROOF_TESTS=1 C06_ROOT_TERMINAL_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
   e-confirmation:
     name: E2 | Actual C05 MFA, provenance, rollback, Kestrel HTTP and revocation
     runs-on: ubuntu-24.04

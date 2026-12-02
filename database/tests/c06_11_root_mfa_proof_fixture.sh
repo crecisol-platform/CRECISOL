@@ -11,6 +11,19 @@ assert "SELECT (SELECT COUNT(*) FROM c06_root_mfa_challenge)+(SELECT COUNT(*) FR
 apply "$down"
 assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='crecisol_c05' AND table_name IN('c06_root_mfa_challenge','c06_root_mfa_proof')" "0" "empty root MFA migration reversible"
 apply "$up"
+terminal="${C06_ROOT_TERMINAL_TESTS:-0}"
+[[ "$terminal" == 0 || "$terminal" == 1 ]]
+if [[ "$terminal" == 1 ]]; then
+ apply "$ROOT/database/migrations/025_c06_delegation_confirmation.sql"
+ apply "$ROOT/database/migrations/034_c06_owner_authority_sources.sql"
+ terminal_up="$ROOT/database/migrations/041_c06_root_governance_event.sql"
+ terminal_down="$ROOT/database/migrations/041_c06_root_governance_event.down.sql"
+ apply "$terminal_up"
+ assert "SELECT COUNT(*) FROM c06_root_governance_event" "0" "root terminal history starts empty"
+ apply "$terminal_down"
+ assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='crecisol_c05' AND table_name='c06_root_governance_event'" "0" "empty terminal migration reversible"
+ apply "$terminal_up"
+fi
 O1="UNHEX(REPEAT('a1',16))"; O2="UNHEX(REPEAT('a2',16))"
 F1="UNHEX(REPEAT('b1',16))"; F2="UNHEX(REPEAT('b2',16))"
 M1="UNHEX(REPEAT('c1',16))"; M2="UNHEX(REPEAT('c2',16))"
@@ -47,6 +60,13 @@ sql "INSERT INTO c06_root_policy_revision VALUES
  INSERT INTO c05_platform_session(token_hmac,operator_id,security_revision,mfa_at_utc,expires_at_utc,last_seen_at_utc,session_id,created_at_utc,auth_method)
  VALUES(UNHEX('${hashes[2]}'),$O1,1,$PAST,$END,UTC_TIMESTAMP(6),$S1,$PAST,'TOTP'),
  (UNHEX('${hashes[3]}'),$O2,1,$PAST,$END,UTC_TIMESTAMP(6),$S2,$PAST,'TOTP');"
+if [[ "$terminal" == 1 ]]; then
+ sql "INSERT INTO c06_delegation_lab_entitlement VALUES($T,1,1,$PAST,$END);
+ INSERT INTO c05_identity_resource_grant VALUES($T,$G1,$A,$BR,NULL,2,'RESOURCE_READ',$A,$PAST,$END,NULL,1);
+ INSERT INTO c06_root_governance_authority VALUES
+ ($T,UNHEX(REPEAT('e3',16)),UNHEX(REPEAT('f3',16)),$O1,1,$F1,1,$A,$MA,$BR,$RES,$ACTION,2,1,1,0,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE,UTC_TIMESTAMP(6),1,NULL),
+ ($T,UNHEX(REPEAT('e4',16)),UNHEX(REPEAT('f4',16)),$O2,1,$F2,1,$A,$MA,$BR,$RES,$ACTION,2,2,1,0,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE,UTC_TIMESTAMP(6),1,NULL);"
+fi
 password="$(openssl rand -hex 24)"
 sql "CREATE USER 'c06_root_mfa_test'@'%' IDENTIFIED BY '$password';
  GRANT SELECT(tenant_id) ON crecisol_c05.c04_tenant_catalog TO 'c06_root_mfa_test'@'%';
@@ -67,6 +87,18 @@ sql "CREATE USER 'c06_root_mfa_test'@'%' IDENTIFIED BY '$password';
  GRANT SELECT,INSERT,UPDATE ON crecisol_c05.c05_platform_attempt_quota TO 'c06_root_mfa_test'@'%';
  GRANT SELECT,INSERT ON crecisol_c05.c06_root_mfa_challenge TO 'c06_root_mfa_test'@'%';
  GRANT SELECT,INSERT ON crecisol_c05.c06_root_mfa_proof TO 'c06_root_mfa_test'@'%';"
+if [[ "$terminal" == 1 ]]; then
+ sql "GRANT SELECT(catalog_revision,lifecycle_state) ON crecisol_c05.c04_tenant_catalog TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT(approval_revision,membership_state,role_code,granted_at_utc,expires_at_utc) ON crecisol_c05.c05_identity_membership TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT(security_revision,account_state,mailbox_verified_at_utc) ON crecisol_c05.c05_identity_account TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT(resource_state) ON crecisol_c05.c05_identity_private_resource TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT(tenant_id,branch_id,active) ON crecisol_c05.c05_identity_branch TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT ON crecisol_c05.c06_delegation_ceiling TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT ON crecisol_c05.c06_delegation_lab_entitlement TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT(tenant_id,grant_id,account_id,branch_id,resource_id,grant_revision,permission_code,scope_kind,granted_at_utc,expires_at_utc,revoked_at_utc) ON crecisol_c05.c05_identity_resource_grant TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT ON crecisol_c05.c06_owner_root_ceiling TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT,INSERT ON crecisol_c05.c06_root_governance_event TO 'c06_root_mfa_test'@'%';"
+fi
 port="$(docker port "$NAME" 3306/tcp | sed -n 's/^127\.0\.0\.1://p')"
 [[ "$port" =~ ^[0-9]+$ && "$port" != 3306 ]]
 run_mfa(){
@@ -74,6 +106,34 @@ run_mfa(){
  C06_ROOT_MFA_PROOF_DSN="Server=127.0.0.1;Port=$port;Database=crecisol_c05;User ID=c06_root_mfa_test;Password=$password;SslMode=None;Pooling=False" \
  dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
 }
+if [[ "$terminal" == 1 ]]; then
+ run_mfa terminal-issue
+ assert "SELECT COUNT(*) FROM c06_owner_root_ceiling WHERE tenant_id=$T AND revision=1 AND revoked_at_utc IS NULL" "1" "terminal issue applied exact root"
+ assert "SELECT COUNT(*) FROM c06_root_governance_event WHERE tenant_id=$T AND command_code=1 AND root_revision=1" "1" "terminal issue event preserved"
+ sql "UPDATE c05_identity_resource_grant SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=$T AND grant_id=$G1;"
+ run_mfa terminal-withdraw
+ assert "SELECT COUNT(*) FROM c06_owner_root_ceiling WHERE tenant_id=$T AND revision=2 AND revoked_at_utc IS NOT NULL" "1" "terminal withdrawal applied despite revoked source"
+ assert "SELECT COUNT(*) FROM c06_root_governance_event WHERE tenant_id=$T" "2" "immutable issue and withdrawal events preserved"
+ assert "SELECT COUNT(*) FROM c06_root_mfa_proof WHERE stage_code=2" "2" "each terminal event has one real ratifier proof"
+ assert "SELECT COUNT(*) FROM c06_owner_root_ceiling WHERE tenant_id=$U" "0" "terminal operations cannot affect colliding tenant"
+ reject "UPDATE c06_root_governance_event SET root_revision=1" "terminal event immutable" 1644
+ reject "DELETE FROM c06_root_governance_event" "terminal event cannot be erased" 1644
+ for stmt in "UPDATE c06_owner_root_ceiling SET revision=2" "DELETE FROM c06_owner_root_ceiling" "UPDATE c06_root_governance_event SET root_revision=1" "DELETE FROM c06_root_governance_event"; do
+   if error="$(docker exec -e "MYSQL_PWD=$password" "$NAME" mysql --protocol=TCP -h127.0.0.1 -uc06_root_mfa_test -N -B -D crecisol_c05 -e "$stmt" 2>&1)"; then
+     echo "FAIL root terminal fixture exceeded privilege" >&2; exit 1
+   fi
+   [[ "$error" == *"ERROR 1142 "* || "$error" == *"ERROR 1143 "* ]]
+   echo "PASS C06-11 root terminal direct mutation privilege denied"
+ done
+ if error="$(apply "$terminal_down" 2>&1)"; then echo "FAIL root terminal populated history dropped" >&2; exit 1; fi
+ [[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 root terminal history not empty; preserve evidence"* ]]
+ assert "SELECT COUNT(*) FROM c06_root_governance_event" "2" "populated terminal rollback preserves history"
+ assert "SELECT COUNT(*) FROM c06_delegation_grant" "0" "terminal root creates no private grant"
+ sql "DROP USER 'c06_root_mfa_test'@'%'"
+ [[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
+ echo "PASS C06-11 ROOT TERMINAL FIXTURE; real TOTP issue and withdrawal, immutable terminal event"
+ return 0
+fi
 run_mfa consume
 assert "SELECT COUNT(*) FROM c06_root_mfa_challenge" "4" "exact prepared proposal, same and cross-tenant replay requests and ratifier"
 assert "SELECT COUNT(*) FROM c06_root_mfa_proof" "1" "only committed proposal proof persists"

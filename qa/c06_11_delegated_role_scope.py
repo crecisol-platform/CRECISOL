@@ -19,6 +19,7 @@ PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06RootIntentC
 PATHS=PATHS | {"database/migrations/039_c06_root_policy_revision.sql","database/migrations/039_c06_root_policy_revision.down.sql","database/tests/c06_11_root_policy_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootPolicySource.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/RootPolicySourceFixture.cs"}
 PATHS=PATHS | {"database/migrations/040_c06_root_mfa_evidence.sql","database/migrations/040_c06_root_mfa_evidence.down.sql"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootMfaProofLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/RootMfaProofFixture.cs","database/tests/c06_11_root_mfa_proof_fixture.sh"}
+PATHS=PATHS | {"database/migrations/041_c06_root_governance_event.sql","database/migrations/041_c06_root_governance_event.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceWriter.cs"}
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -2645,6 +2646,38 @@ def main():
     for invariant in ("independent operator quotas persist despite rollback","root proof writer privilege denied",
                       "populated rollback preserves root MFA history","root proof creates no private grant"):
         need(invariant in root_mfa_fixture,"root MFA SQL oracle missing "+invariant)
+    terminal_sql=(ROOT/"database/migrations/041_c06_root_governance_event.sql").read_text(encoding="utf-8")
+    terminal_down=(ROOT/"database/migrations/041_c06_root_governance_event.down.sql").read_text(encoding="utf-8")
+    terminal_writer=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceWriter.cs").read_text(encoding="utf-8")
+    for invariant in ("PRIMARY KEY(tenant_id,request_id)","uq_c06_rge_transition",
+                      "fk_c06_rge_proposal","fk_c06_rge_ratification",
+                      "proposer.conflict_login_hmac<>ratifier.conflict_login_hmac",
+                      "INSERT INTO c06_owner_root_ceiling","UPDATE c06_owner_root_ceiling SET revision=2",
+                      "revision=1 AND revoked_at_utc IS NULL","ROW_COUNT()<>1",
+                      "trg_c06_rge_no_update","trg_c06_rge_no_delete"):
+        need(invariant in terminal_sql,"root terminal SQL boundary missing "+invariant)
+    need("GRANT " not in terminal_sql and "INSERT INTO c06_root_governance_event" not in terminal_sql
+         and "C06 root terminal history not empty; preserve evidence" in terminal_down,
+         "terminal event must start empty, preserve history and grant nothing")
+    for invariant in ("transaction.IsolationLevel!=IsolationLevel.Serializable",
+                      "new MySqlC06RootMfaProofLedger(connection,transaction",
+                      "C06RootGovernancePolicy.Decide(evidence)","ReadRootAsync(i,true,ct)",
+                      "ReadRootAsync(i,false,ct)","MatchingGrantCount=count",
+                      "INSERT INTO c06_root_governance_event","actual==decision&&exact==decision"):
+        need(invariant in terminal_writer,"root terminal writer boundary missing "+invariant)
+    need("CommitAsync(" not in terminal_writer and "HttpContext" not in terminal_writer and
+         "INSERT INTO c06_owner_root_ceiling" not in terminal_writer and
+         "UPDATE c06_owner_root_ceiling" not in terminal_writer and
+         "C06_ROOT_MFA_PROOF_TESTS=1 C06_ROOT_TERMINAL_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh" in workflow,
+         "terminal writer must use MFA finalizer and one event insert; no independent commit or direct 034 mutation")
+    for invariant in ("terminal rollback preserves root event proof and global ratifier counter",
+                      "terminal root event proof and global counter commit atomically",
+                      "terminal withdrawal commits despite revoked source",
+                      "terminal replay cannot mutate root or append a second event"):
+        need(invariant in root_mfa_test,"terminal integration oracle missing "+invariant)
+    for invariant in ("root terminal direct mutation privilege denied",
+                      "populated terminal rollback preserves history","terminal operations cannot affect colliding tenant"):
+        need(invariant in root_mfa_fixture,"terminal SQL fixture oracle missing "+invariant)
     print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
 
 if __name__=="__main__":

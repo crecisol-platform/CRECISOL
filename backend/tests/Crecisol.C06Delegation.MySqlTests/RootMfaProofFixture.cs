@@ -17,7 +17,7 @@ internal static class RootMfaProofFixture
         if(cfg.Server!="127.0.0.1"||cfg.Database!="crecisol_c05"||cfg.Port==3306||cfg.UserID!="c06_root_mfa_test")
             throw new InvalidOperationException("Only disposable root MFA database allowed.");
         string phase=Environment.GetEnvironmentVariable("C06_ROOT_MFA_PROOF_PHASE")??"";
-        if(phase is not ("consume" or "revoked" or "proposer-withdrawn" or "identity-conflict"))throw new InvalidOperationException("Unknown root MFA fixture phase.");
+        if(phase is not ("consume" or "revoked" or "proposer-withdrawn" or "identity-conflict" or "terminal-issue" or "terminal-withdraw"))throw new InvalidOperationException("Unknown root MFA fixture phase.");
         var ct=CancellationToken.None;int checks=0;
         void Check(bool ok,string label)
         {
@@ -104,7 +104,7 @@ internal static class RootMfaProofFixture
             "SELECT COUNT(*) FROM c06_root_mfa_proof WHERE stage_code=@stage",("stage",stage)));
         var scope=new C06DelegationScope(TenantId.From(Id(0x11)),TenantBranchId.From(Id(0x71)),
             TenantResourceId.From(Id(0x73)),TenantRequiredAction.FromServerPolicy("identity.private.read"));
-        DateTimeOffset deadline=phase=="consume"?(await Now()).AddMinutes(4):
+        DateTimeOffset deadline=(phase is "consume" or "terminal-issue" or "terminal-withdraw")?(await Now()).AddMinutes(4):
             new DateTimeOffset(DateTime.SpecifyKind((DateTime)(await Scalar(
                 "SELECT deadline_utc FROM c06_root_mfa_challenge WHERE tenant_id=@tenant AND request_id=@request AND stage_code=1",
                 ("tenant",Key(Id(0x11))),("request",Key(Id(0x66)))))!,DateTimeKind.Utc));
@@ -113,8 +113,98 @@ internal static class RootMfaProofFixture
         var propose=C06RootGovernanceStage.Propose;var ratify=C06RootGovernanceStage.Ratify;
         var first=new C06RootAuthorityReference(Id(0xe1),Id(0xf1),1,Id(0xb1),1,1);
         var second=new C06RootAuthorityReference(Id(0xe2),Id(0xf2),1,Id(0xb2),1,1);
+        async Task<C06OwnerRootApproval?> ApplyTerminal(C06RootGovernanceIntent intent,C06RootAuthorityReference authority,
+            Guid challenge,string code,bool commit)
+        {
+            await using var tx=await db.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+            var writer=new MySqlC06RootGovernanceWriter(db,tx,crypto,Unprotect,Reserve,factorKey,intentKey);
+            var result=await writer.RatifyAsync(intent,authority,challenge,hashB,code,ct);
+            if(tx.Connection is not null)
+            {
+                if(commit)await tx.CommitAsync(ct);else await tx.RollbackAsync(ct);
+            }
+            return result;
+        }
+        async Task<long> TerminalEvents()=>Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_root_governance_event"));
+        async Task<long> RootRevision()
+        {
+            var value=await Scalar("SELECT revision FROM c06_owner_root_ceiling WHERE tenant_id=@tenant AND root_approval_ref=@root",
+                ("tenant",Key(scope.Tenant.Value)),("root",Key(Id(0x77))));
+            return value is null or DBNull?0:Convert.ToInt64(value);
+        }
+        async Task<DateTimeOffset> RootUtc(string column)
+        {
+            // Fixed fixture allowlist only; never interpolate a request value.
+            var sql=column switch
+            {
+                "from"=>"SELECT valid_from_utc FROM c06_owner_root_ceiling WHERE tenant_id=@tenant AND root_approval_ref=@root",
+                "until"=>"SELECT valid_until_utc FROM c06_owner_root_ceiling WHERE tenant_id=@tenant AND root_approval_ref=@root",
+                "recorded"=>"SELECT recorded_at_utc FROM c06_owner_root_ceiling WHERE tenant_id=@tenant AND root_approval_ref=@root",
+                _=>throw new InvalidOperationException("Unknown root fixture timestamp.")
+            };
+            return new DateTimeOffset(DateTime.SpecifyKind((DateTime)(await Scalar(sql,
+                ("tenant",Key(scope.Tenant.Value)),("root",Key(Id(0x77)))))!,DateTimeKind.Utc));
+        }
+        async Task RunTerminal()
+        {
+            bool withdrawing=phase=="terminal-withdraw";
+            long beforeA=await Counter(0xa1),beforeB=await Counter(0xa2);
+            var intent=issue;var proposerRef=first;var ratifierRef=second;
+            if(withdrawing)
+            {
+                Check(await RootRevision()==1&&await TerminalEvents()==1&&await Count(2)==1,
+                    "terminal withdrawal starts with exactly one committed issued root");
+                Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c05_identity_resource_grant WHERE tenant_id=@tenant AND grant_id=@source AND revoked_at_utc IS NOT NULL",
+                    ("tenant",Key(scope.Tenant.Value)),("source",Key(Id(0x81)))))==1,
+                    "terminal withdrawal fixture has revoked direct read source");
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                while(TotpSha1Verifier.StepAt(await Now())<=Math.Max(beforeA,beforeB)&&timer.Elapsed<TimeSpan.FromSeconds(40))
+                    await Task.Delay(200,ct);
+                Check(TotpSha1Verifier.StepAt(await Now())>Math.Max(beforeA,beforeB),"withdrawal uses a new global TOTP step");
+                var historic=new C06OwnerRootApproval(Id(0x77),1,new C06DelegationCeiling(scope,Actor(0x31),Id(0x41),1,
+                    true,false,await RootUtc("from"),await RootUtc("until"),null),1,1,1,Id(0x81),1,Actor(0x32),
+                    await RootUtc("recorded"),null);
+                intent=new C06RootGovernanceIntent(C06RootGovernanceCommand.Withdraw,Id(0x69),scope,Actor(0x31),Id(0x41),
+                    Id(0x77),1,1,(await Now()).AddMinutes(4),null,historic);
+                proposerRef=new C06RootAuthorityReference(Id(0xe3),Id(0xf3),1,Id(0xb1),1,1);
+                ratifierRef=new C06RootAuthorityReference(Id(0xe4),Id(0xf4),1,Id(0xb2),1,1);
+            }
+            else Check(await RootRevision()==0&&await TerminalEvents()==0&&await Count(2)==0,"terminal issuance starts empty");
+            long previousRevision=withdrawing?1:0,previousEvents=withdrawing?1:0;
+            var proposal=await InTransaction(l=>l.PrepareAsync(intent,propose,proposerRef,hashA,ct))
+                ??throw new InvalidOperationException("Terminal proposal preparation failed.");
+            string proposerCode=TotpSha1Verifier.ComputeCode(seedA,TotpSha1Verifier.StepAt(await Now()));
+            Check(await InTransaction(l=>l.ConsumeAsync(intent,propose,proposerRef,proposal,hashA,proposerCode,ct)) is not null,
+                "terminal proposal consumes real TOTP");
+            var ratifier=await InTransaction(l=>l.PrepareAsync(intent,ratify,ratifierRef,hashB,ct))
+                ??throw new InvalidOperationException("Terminal ratifier preparation failed.");
+            string code=TotpSha1Verifier.ComputeCode(seedB,TotpSha1Verifier.StepAt(await Now()));
+            Check(await ApplyTerminal(intent with {RootReference=Id(0x79)},ratifierRef,ratifier,code,true) is null,
+                "terminal writer denies changed committed root intent");
+            Check(await RootRevision()==previousRevision&&await TerminalEvents()==previousEvents&&await Count(2)==previousEvents,
+                "terminal denial preserves root and event");
+            code=TotpSha1Verifier.ComputeCode(seedB,TotpSha1Verifier.StepAt(await Now()));
+            var rolled=await ApplyTerminal(intent,ratifierRef,ratifier,code,false);
+            Check(rolled is not null&&rolled.Revision==previousRevision+1,"terminal writer stages exact decision");
+            Check(await RootRevision()==previousRevision&&await TerminalEvents()==previousEvents&&await Count(2)==previousEvents&&await Counter(0xa2)==beforeB,
+                "terminal rollback preserves root event proof and global ratifier counter");
+            code=TotpSha1Verifier.ComputeCode(seedB,TotpSha1Verifier.StepAt(await Now()));
+            var committed=await ApplyTerminal(intent,ratifierRef,ratifier,code,true);
+            Check(committed is not null&&committed.Revision==previousRevision+1&&committed.Reference==intent.RootReference,
+                withdrawing?"terminal withdrawal commits despite revoked source":"terminal issue commits exact root");
+            Check(await RootRevision()==previousRevision+1&&await TerminalEvents()==previousEvents+1&&await Count(2)==previousEvents+1&&await Counter(0xa2)>beforeB,
+                "terminal root event proof and global counter commit atomically");
+            Check(await ApplyTerminal(intent,ratifierRef,ratifier,code,true) is null&&await TerminalEvents()==previousEvents+1,
+                "terminal replay cannot mutate root or append a second event");
+            Console.WriteLine($"PASS C06-11 ROOT TERMINAL MYSQL phase={phase} checks={checks}; real TOTP and atomic root event");
+        }
         try
         {
+            if(phase is "terminal-issue" or "terminal-withdraw")
+            {
+                await RunTerminal();
+                return;
+            }
             if(phase!="consume")
             {
                 var challenge=new Guid((byte[])(await Scalar(

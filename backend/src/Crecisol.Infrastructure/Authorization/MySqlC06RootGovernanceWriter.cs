@@ -65,7 +65,7 @@ internal sealed class MySqlC06RootGovernanceWriter(MySqlConnection connection,My
             """;
         var predicate=byReference?" root_approval_ref=@root":
             " owner_membership_id=@member AND branch_id=@branch AND resource_id=@resource AND action_id=@action";
-        await using var cmd=Command(select+predicate+" LIMIT 2 FOR UPDATE",("tenant",Key(i.Scope.Tenant.Value)));
+        await using var cmd=Command(select+predicate+" LIMIT 2 FOR SHARE",("tenant",Key(i.Scope.Tenant.Value)));
         if(byReference)cmd.Parameters.AddWithValue("@root",Key(i.RootReference));
         else
         {
@@ -165,7 +165,7 @@ internal sealed class MySqlC06RootGovernanceWriter(MySqlConnection connection,My
         bool finalized;
         await using(var cmd=Command("""
             SELECT request_id FROM c06_root_governance_event
-            WHERE tenant_id=@tenant AND request_id=@request FOR UPDATE
+            WHERE tenant_id=@tenant AND request_id=@request FOR SHARE
             """,("tenant",Key(i.Scope.Tenant.Value)),("request",Key(i.RequestId))))
             finalized=await cmd.ExecuteScalarAsync(ct) is not null;
         if(finalized)return null;
