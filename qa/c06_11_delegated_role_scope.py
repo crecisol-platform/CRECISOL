@@ -13,6 +13,7 @@ PATHS=PATHS | {"frontend/src/app/pages/owner-role-editor.component.ts","frontend
 PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeWriteHttpContract.cs","docs/c06/C06_11_CATALOGO_PUBLICACION_AVISOS_V1.json"}
 PATHS=PATHS | {"database/migrations/037_c06_privacy_notice_queue_index.sql","database/migrations/037_c06_privacy_notice_queue_index.down.sql"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06RootGovernancePolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/RootGovernanceContracts.cs"}
+PATHS=PATHS | {"database/migrations/038_c06_root_governance_sources.sql","database/migrations/038_c06_root_governance_sources.down.sql","database/tests/c06_11_root_governance_sources_fixture.sh"}
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -2437,7 +2438,30 @@ def main():
     need("RootGovernanceContracts.Run(Check,identity,scope);" in owner_runner and
          "using MySql" not in root_policy and "HttpContext" not in root_policy,
          "root governance must be domain-only and exercised by .NET runner")
-    print("PASS C06-11 DELEGATION 142 isolated paths; bounded owner administration, independent root decision and structured notice; no normative activation")
+    root_sources=(ROOT/"database/migrations/038_c06_root_governance_sources.sql").read_text(encoding="utf-8")
+    root_sources_down=(ROOT/"database/migrations/038_c06_root_governance_sources.down.sql").read_text(encoding="utf-8")
+    root_sources_fixture=(ROOT/"database/tests/c06_11_root_governance_sources_fixture.sh").read_text(encoding="utf-8")
+    for invariant in ("UNIQUE KEY uq_c06_rfi_secret(seed_commitment)","uq_c06_rab_current_account(operator_id,account_revision)",
+                      "a.action_code='platform/mailbox/confirm' AND a.allowed=1","a.created_at_utc>=o.contact_changed_at_utc",
+                      "NEW.seed_cipher_sha256=UNHEX(SHA2(o.protected_seed,256))",
+                      "b.contact_cipher_sha256=UNHEX(SHA2(o.protected_contact,256))",
+                      "o.conflict_login_hmac<>owner.login_lookup_hmac","o.conflict_login_hmac<>subject.login_lookup_hmac",
+                      "REFERENCES c06_root_actor_binding(operator_id,factor_id,factor_revision,account_revision)",
+                      "REFERENCES c06_delegation_ceiling(tenant_id,actor_membership_id,branch_id,resource_id,action_id)",
+                      "trg_c06_rfi_no_delete","trg_c06_rab_no_delete","trg_c06_rga_no_delete",
+                      "OLD.revision<>1 OR NEW.revision<>2"):
+        need(invariant in root_sources,"root governance source boundary missing "+invariant)
+    need("GRANT " not in root_sources and "INSERT INTO c06_root_" not in root_sources and
+         "SIGNAL SQLSTATE '45000'" in root_sources_down and
+         "C06_ROOT_GOVERNANCE_SOURCE_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh" in workflow and
+         "bash -n database/tests/c06_11_root_governance_sources_fixture.sh" in workflow,
+         "root sources must stay empty, privilege-isolated and exercised by CI")
+    for invariant in ("shared factor commitment rejected","foreign mailbox proof rejected","old confirmation cannot bind changed contact",
+                      "changed encrypted factor denied even without revision change","cross-plane owner login conflict denied",
+                      "terminal authority cannot revive","terminal factor cannot revive","ERROR 1142 ",
+                      "populated rollback preserves source history","no private read grant created"):
+        need(invariant in root_sources_fixture,"root source test missing "+invariant)
+    print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
 
 if __name__=="__main__":
     main()
