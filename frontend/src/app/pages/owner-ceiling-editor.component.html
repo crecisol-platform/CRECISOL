@@ -72,7 +72,7 @@
                 <div><dt>Membresía</dt><dd>{{ choice.membershipId }}</dd></div>
               </dl>
             </div>
-            <form class="delegation-form" (submit)="prepare($event)">
+            <form class="delegation-form" [class.owner-ceiling-form--issue]="choice.command === 'issue'" (submit)="prepare($event)">
               @if (choice.command === 'issue') {
                 <fieldset class="owner-ceiling-faculties" [attr.aria-describedby]="selectionError() ? 'owner-ceiling-selection-error' : null">
                   <legend>Facultades a conceder</legend>
@@ -80,11 +80,13 @@
                   <label><input type="checkbox" name="assign" [disabled]="choice.mayAssign !== 'true' || busy()" (change)="clearSelectionError()"> Conceder permisos de consulta</label>
                   <label><input type="checkbox" name="revoke" [disabled]="choice.mayRevoke !== 'true' || busy()" (change)="clearSelectionError()"> Revocar permisos de consulta</label>
                 </fieldset>
-                <label for="owner-ceiling-duration">Vigencia solicitada</label>
-                <select class="cs-ui-control" id="owner-ceiling-duration" name="duration" [disabled]="busy()" (change)="clearSelectionError()">
-                  <option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option>
-                </select>
-                <p class="delegation-help">La vigencia se ajusta al máximo autorizado: {{ date(choice.expiresAtUtc) }}</p>
+                <div class="owner-ceiling-duration">
+                  <label for="owner-ceiling-duration">Vigencia solicitada</label>
+                  <select class="cs-ui-control" id="owner-ceiling-duration" name="duration" [disabled]="busy()" (change)="clearSelectionError()">
+                    <option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option>
+                  </select>
+                  <p class="delegation-help">La vigencia se ajusta al máximo autorizado: {{ date(choice.expiresAtUtc) }}</p>
+                </div>
                 <p class="delegation-help">Conceder estas facultades no otorga acceso directo a información privada ni permite crear otros límites.</p>
               } @else {
                 <p class="delegation-warning" role="note">El retiro es definitivo. Los permisos que dependan exclusivamente de este límite dejarán de ser efectivos. No se elimina el historial.</p>

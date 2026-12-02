@@ -466,17 +466,23 @@ for(const viewport of sizes)test('C06 owner ceiling bounded issue and responsive
   // footer or hidden authorization precondition is used to improve the image.
   for(const id of [offer.branchId,offer.resourceId,offer.membershipId])
     await expect(dialog.getByText(id,{exact:true})).toBeVisible();
-  await capture(page,info,'owner-ceiling-selection-'+viewport.width);
   const prepareAction=dialog.getByRole('button',{name:'Preparar confirmación',exact:true});
-  await dialog.getByLabel('Vigencia solicitada').focus();
-  await page.keyboard.press('Tab');
-  await expect(prepareAction).toBeFocused();
-  await expect.poll(async()=>{
+  const actionFullyVisible=async()=>{
     const frame=await dialog.getByRole('region',{name:'Contenido de la operación'}).boundingBox();
     const button=await prepareAction.boundingBox();
     return !!frame&&!!button&&button.height>=43&&button.x>=frame.x-1&&button.y>=frame.y-1&&
       button.x+button.width<=frame.x+frame.width+1&&button.y+button.height<=frame.y+frame.height+1;
-  }).toBe(true);
+  };
+  // On tablet/desktop the initial review must fit without relying on Tab to scroll.
+  if(viewport.width>=768){
+    await dialog.getByRole('region',{name:'Contenido de la operación'}).evaluate(element=>{element.scrollTop=0;});
+    await expect.poll(actionFullyVisible).toBe(true);
+  }
+  await capture(page,info,'owner-ceiling-selection-'+viewport.width);
+  await dialog.getByLabel('Vigencia solicitada').focus();
+  await page.keyboard.press('Tab');
+  await expect(prepareAction).toBeFocused();
+  await expect.poll(actionFullyVisible).toBe(true);
   expect(writes).toHaveLength(0);
   await capture(page,info,'owner-ceiling-review-'+viewport.width);
   await page.keyboard.press('Enter');

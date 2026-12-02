@@ -2393,7 +2393,11 @@ def main():
          "ceiling editor must keep focused validation and next action visible, and a single compact MFA summary")
     need('[class.owner-ceiling-review--selection]="step() === 1"' in ceiling_template and
          'delegation-review__summary owner-ceiling-scope' in ceiling_template and
-         'grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)' in ceiling_editor and
+         'grid-template-columns:repeat(3,minmax(0,1fr))' in ceiling_editor and
+         'grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)' in ceiling_editor and
+         'class="owner-ceiling-duration"' in ceiling_template and
+         'if(viewport.width>=768)' in owner_spec and
+         'await expect.poll(actionFullyVisible).toBe(true)' in owner_spec and
          'grid-template-columns:repeat(2,minmax(0,1fr))' in ceiling_editor and
          "owner-ceiling-selection-'+viewport.width" in owner_spec and
          "for(const id of [offer.branchId,offer.resourceId,offer.membershipId])" in owner_spec and

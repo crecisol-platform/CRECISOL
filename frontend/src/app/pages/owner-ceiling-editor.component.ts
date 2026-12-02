@@ -18,6 +18,7 @@ import { InstitutionalStateComponent } from '../ui/institutional-system';
     .owner-ceiling-scope .delegation-exact { gap:var(--cs-space-2); }
     .owner-ceiling-review--selection .delegation-form { gap:var(--cs-space-2); }
     .owner-ceiling-review--selection .delegation-help { margin-top:0; }
+    .owner-ceiling-duration { display:grid; gap:var(--cs-space-2); min-width:0; align-content:start; }
     .owner-ceiling-faculties { display:grid; gap:.5rem; min-width:0; margin:0; padding:.75rem; border:1px solid var(--cs-color-border); border-radius:var(--cs-radius-sm); }
     .owner-ceiling-faculties legend { padding-inline:.35rem; font-weight:650; font-size:var(--cs-text-sm); }
     .owner-ceiling-faculties label { display:flex; gap:.7rem; align-items:center; min-height:var(--cs-hit-target); font-size:var(--cs-text-sm); line-height:var(--cs-line-body); }
@@ -35,8 +36,13 @@ import { InstitutionalStateComponent } from '../ui/institutional-system';
       .owner-ceiling-faculties .delegation-help { grid-column:1 / -1; }
     }
     @media(min-width:900px) and (max-height:900px) {
-      .owner-ceiling-review--selection { grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr); align-items:start; }
+      .owner-ceiling-review--selection { gap:var(--cs-space-2); }
+      .owner-ceiling-scope .delegation-exact { grid-template-columns:repeat(3,minmax(0,1fr)); }
       .owner-ceiling-scope .delegation-exact > div { grid-template-columns:minmax(0,1fr); gap:.15rem; }
+      .owner-ceiling-scope .delegation-exact dd { overflow-wrap:anywhere; }
+      .owner-ceiling-review--selection .owner-ceiling-form--issue { grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr); align-items:start; }
+      .owner-ceiling-form--issue > .delegation-help,
+      .owner-ceiling-form--issue > .owner-ceiling-actions { grid-column:1 / -1; }
       .owner-ceiling-faculties { grid-template-columns:minmax(0,1fr); }
     }
     @media(max-width:480px), (max-height:800px) {
