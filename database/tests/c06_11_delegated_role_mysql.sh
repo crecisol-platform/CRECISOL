@@ -112,6 +112,9 @@ INSERT INTO c06_delegation_ceiling VALUES($T,$MA,$BR,$RES,$ACTION,1,1,1,$PAST,UT
 assert "SELECT COUNT(*) FROM c06_delegation_ceiling" "2" "colliding tenant scope remains separate"
 
 # Separate candidate root source mode, with no operational activation.
+if [[ "${C06_ROOT_GOVERNANCE_READER_TESTS:-0}" == 1 ]]; then
+  [[ "${C06_ROOT_GOVERNANCE_SOURCE_TESTS:-0}" == 1 ]]
+fi
 if [[ "${C06_ROOT_GOVERNANCE_SOURCE_TESTS:-0}" == 1 ]]; then
   [[ "${C06_OWNER_CEILING_FLOW_TESTS:-0}" == 0 && "${C06_OWNER_CEILING_STORAGE_TESTS:-0}" == 0 &&
      "${C06_OWNER_CEILING_READER_TESTS:-0}" == 0 && "${C06_OWNER_ROLE_FLOW_TESTS:-0}" == 0 &&

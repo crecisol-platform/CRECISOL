@@ -52,6 +52,10 @@ on:
       - 'database/migrations/038_c06_root_governance_sources.sql'
       - 'database/migrations/038_c06_root_governance_sources.down.sql'
       - 'database/tests/c06_11_root_governance_sources_fixture.sh'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceSources.cs'
+      - 'backend/tests/Crecisol.C06Delegation.MySqlTests/RootGovernanceSourcesFixture.cs'
+      - 'backend/src/Crecisol.Domain/Authorization/C06RootGovernancePolicy.cs'
+      - 'backend/tests/Crecisol.C06Delegation.ContractsTests/RootGovernanceContracts.cs'
       - 'database/migrations/037_c06_privacy_notice_queue_index.sql'
       - 'database/migrations/037_c06_privacy_notice_queue_index.down.sql'
       - 'database/migrations/034_c06_owner_authority_sources.sql'
@@ -245,6 +249,7 @@ jobs:
       - run: C06_DELEGATION_LIFECYCLE_TESTS=1 C06_DELEGATION_CYCLE_WRITER_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: C06_OWNER_ADMIN_SOURCE_TESTS=1 C06_OWNER_ADMIN_READER_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: C06_OWNER_CEILING_STORAGE_TESTS=1 C06_OWNER_CEILING_READER_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
+      - run: C06_ROOT_GOVERNANCE_SOURCE_TESTS=1 C06_ROOT_GOVERNANCE_READER_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
   e-confirmation:
     name: E2 | Actual C05 MFA, provenance, rollback, Kestrel HTTP and revocation
     runs-on: ubuntu-24.04

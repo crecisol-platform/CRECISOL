@@ -23,7 +23,16 @@ sql "INSERT INTO c05_platform_operator(operator_id,login_hmac,conflict_login_hma
  ($O3,UNHEX(REPEAT('a3',32)),UNHEX(REPEAT('31',32)),'synthetic',X'a3',1,1,X'b3',$PAST,0);
  INSERT INTO c05_platform_identity_audit(audit_id,operator_id,action_code,allowed,created_at_utc) VALUES
  ($M1,$O1,'platform/mailbox/confirm',1,$NOW),($M2,$O2,'platform/mailbox/confirm',1,$NOW),($BADM,$O3,'platform/mailbox/confirm',1,$NOW);"
-factor_sql(){ printf 'INSERT INTO c06_root_factor_identity VALUES(%s,%s,UNHEX(REPEAT(%s,32)),UTC_TIMESTAMP(6),NULL)' "$1" "$2" "$3"; }
+factor_sql(){
+ local digest
+ digest="$(python3 - "$3" <<'PY'
+import hashlib,hmac,sys
+seed=bytes.fromhex(sys.argv[1].strip("'"))*20
+print(hmac.new(bytes.fromhex("11")*32,b"CRECISOL/C06/root-factor/v1\0"+seed,hashlib.sha256).hexdigest())
+PY
+)"
+ printf "INSERT INTO c06_root_factor_identity VALUES(%s,%s,UNHEX('%s'),UTC_TIMESTAMP(6),NULL)" "$1" "$2" "$digest"
+}
 binding_sql(){
  printf "INSERT INTO c06_root_actor_binding VALUES(%s,%s,%s,%s,UNHEX(SHA2(%s,256)),UNHEX(SHA2(%s,256)),%s,%s,UTC_TIMESTAMP(6),NULL)" "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8"
 }
@@ -63,6 +72,30 @@ sql "START TRANSACTION; $one_authority; $two_authority; ROLLBACK;"
 assert "SELECT COUNT(*) FROM c06_root_governance_authority" "0" "authority issuance rollback"
 sql "$one_authority; $two_authority; $(authority_sql "$U" "$AUTH1" "$REF1" "$O1" 1 "$F1" 1 "$C" "$MC" "$BR" "$RES" 1 1 1 0);"
 assert "SELECT COUNT(*) FROM c06_root_governance_authority WHERE authority_id=$AUTH1" "2" "same reference exact tenant isolation"
+run_root_reader(){
+ local phase="$1"
+ [[ "${C06_ROOT_GOVERNANCE_READER_TESTS:-0}" == 1 ]] || return 0
+ local password port
+ password="$(openssl rand -hex 24)"
+ sql "CREATE USER 'c06_root_reader_test'@'%' IDENTIFIED BY '$password';
+  GRANT SELECT ON crecisol_c05.c06_root_factor_identity TO 'c06_root_reader_test'@'%';
+  GRANT SELECT ON crecisol_c05.c06_root_actor_binding TO 'c06_root_reader_test'@'%';
+  GRANT SELECT ON crecisol_c05.c06_root_governance_authority TO 'c06_root_reader_test'@'%';
+  GRANT SELECT(operator_id,active,recovery_pending,security_revision,protected_seed,protected_contact,contact_changed_at_utc,conflict_login_hmac)
+    ON crecisol_c05.c05_platform_operator TO 'c06_root_reader_test'@'%';
+  GRANT SELECT(audit_id,operator_id,action_code,allowed,created_at_utc)
+    ON crecisol_c05.c05_platform_identity_audit TO 'c06_root_reader_test'@'%';
+  GRANT SELECT(tenant_id,membership_id,account_id) ON crecisol_c05.c05_identity_membership TO 'c06_root_reader_test'@'%';
+  GRANT SELECT(account_id,login_lookup_hmac) ON crecisol_c05.c05_identity_account TO 'c06_root_reader_test'@'%';
+  GRANT SELECT(tenant_id,branch_id,resource_id,owner_account_id) ON crecisol_c05.c05_identity_private_resource TO 'c06_root_reader_test'@'%';"
+ port="$(docker port "$NAME" 3306/tcp | sed -n 's/^127\.0\.0\.1://p')"
+ [[ "$port" =~ ^[0-9]+$ && "$port" != 3306 ]]
+ C06_ROOT_GOVERNANCE_READER_PHASE="$phase" \
+ C06_ROOT_GOVERNANCE_READER_DSN="Server=127.0.0.1;Port=$port;Database=crecisol_c05;User ID=c06_root_reader_test;Password=$password;SslMode=None;Pooling=False" \
+ dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
+ sql "DROP USER 'c06_root_reader_test'@'%'"
+}
+run_root_reader current
 reject "UPDATE c06_root_factor_identity SET seed_commitment=UNHEX(REPEAT('99',32)) WHERE factor_id=$F1" "factor commitment immutable" 1644
 reject "UPDATE c06_root_actor_binding SET account_revision=2 WHERE factor_id=$F1" "binding revision immutable" 1644
 reject "UPDATE c06_root_governance_authority SET stage_code=2 WHERE tenant_id=$T AND authority_id=$AUTH1" "authority cannot switch stage" 1644
@@ -79,9 +112,11 @@ REG4="UNHEX(REPEAT('d4',16))"
 sql "$(binding_sql "$F1" 2 "$O1" 2 "X'a1'" "X'b1'" "$M1" "$REG4");"
 assert "SELECT COUNT(*) FROM c06_root_actor_binding WHERE factor_id=$F1" "2" "same real factor may rebind on a new account revision without recycling history"
 assert "SELECT COUNT(*) FROM c06_root_governance_authority WHERE tenant_id=$U AND authority_id=$AUTH1 AND revision=1" "1" "other tenant historical authority row unchanged"
+run_root_reader stale
 sql "UPDATE c06_root_factor_identity SET retired_at_utc=UTC_TIMESTAMP(6) WHERE factor_id=$F1;"
 reject "UPDATE c06_root_factor_identity SET retired_at_utc=NULL WHERE factor_id=$F1" "terminal factor cannot revive" 1644
 reject "$(authority_sql "$T" "$AUTH3" "$REF3" "$O1" 2 "$F1" 2 "$A" "$MA" "$BR" "$RES" 1 1 1 0)" "retired identity cannot acquire authority" 1644
+run_root_reader retired
 root_password="$(openssl rand -hex 24)"
 sql "CREATE USER 'c06_root_source_test'@'localhost' IDENTIFIED BY '$root_password';
  GRANT 'c05_identity_local_runtime' TO 'c06_root_source_test'@'localhost';

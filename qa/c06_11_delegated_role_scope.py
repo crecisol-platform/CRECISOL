@@ -14,6 +14,7 @@ PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeWriteHttpCont
 PATHS=PATHS | {"database/migrations/037_c06_privacy_notice_queue_index.sql","database/migrations/037_c06_privacy_notice_queue_index.down.sql"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06RootGovernancePolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/RootGovernanceContracts.cs"}
 PATHS=PATHS | {"database/migrations/038_c06_root_governance_sources.sql","database/migrations/038_c06_root_governance_sources.down.sql","database/tests/c06_11_root_governance_sources_fixture.sh"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/RootGovernanceSourcesFixture.cs"}
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -2461,6 +2462,24 @@ def main():
                       "terminal authority cannot revive","terminal factor cannot revive","ERROR 1142 ",
                       "populated rollback preserves source history","no private read grant created"):
         need(invariant in root_sources_fixture,"root source test missing "+invariant)
+    root_reader=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceSources.cs").read_text(encoding="utf-8")
+    root_reader_tests=(ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/RootGovernanceSourcesFixture.cs").read_text(encoding="utf-8")
+    for invariant in ("transaction.IsolationLevel!=IsolationLevel.Serializable","HMACSHA256.HashData(key,message)",
+                      "CRECISOL/C06/root-factor/v1","CryptographicOperations.FixedTimeEquals(expected,serverComputedFactorCommitment.Span)",
+                      "au.tenant_id=@t AND au.authority_id=@id AND au.approval_ref=@approval",
+                      "au.command_code=@command AND au.stage_code=@stage AND au.policy_revision=@policy",
+                      "o.security_revision=b.account_revision","f.retired_at_utc IS NULL",
+                      "o.conflict_login_hmac<>historical.login_lookup_hmac","(@command=2 OR r.owner_account_id=@historical)",
+                      "LIMIT 2 FOR SHARE","return await rows.ReadAsync(ct)?null:result"):
+        need(invariant in root_reader,"root governance reader boundary missing "+invariant)
+    need("INSERT INTO" not in root_reader and "UPDATE " not in root_reader and "CommitAsync" not in root_reader and
+         "C06_ROOT_GOVERNANCE_SOURCE_TESTS=1 C06_ROOT_GOVERNANCE_READER_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh" in workflow and
+         "run_root_reader current" in root_sources_fixture and "run_root_reader stale" in root_sources_fixture and
+         "run_root_reader retired" in root_sources_fixture,
+         "root reader must be read-only and exercised under actual MySQL")
+    for invariant in ("weak isolation rejected","wrong actual factor commitment denied","foreign tenant cannot borrow owner authority",
+                      "resource owner substitution denied","completed transaction rejected","root reader cannot inspect private content"):
+        need(invariant in root_reader_tests,"root reader test missing "+invariant)
     print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
 
 if __name__=="__main__":

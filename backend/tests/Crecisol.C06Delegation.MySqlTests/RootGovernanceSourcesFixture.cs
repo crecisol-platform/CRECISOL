@@ -1,0 +1,137 @@
+using System.Data;
+using System.Security.Cryptography;
+using Crecisol.Domain.Authorization;
+using Crecisol.Domain.Tenancy;
+using Crecisol.Infrastructure.Authorization;
+using MySqlConnector;
+
+internal static class RootGovernanceSourcesFixture
+{
+    internal static async Task Run()
+    {
+        var phase=Environment.GetEnvironmentVariable("C06_ROOT_GOVERNANCE_READER_PHASE");
+        if(phase is not ("current" or "stale" or "retired"))
+            throw new InvalidOperationException("Unknown root governance fixture phase.");
+        var dsn=Environment.GetEnvironmentVariable("C06_ROOT_GOVERNANCE_READER_DSN")??
+            throw new InvalidOperationException("Disposable root source DSN required.");
+        var cfg=new MySqlConnectionStringBuilder(dsn);
+        if(cfg.Server!="127.0.0.1"||cfg.Database!="crecisol_c05"||cfg.Port==3306||
+           cfg.UserID!="c06_root_reader_test")
+            throw new InvalidOperationException("Only disposable root governance source fixture allowed.");
+        await using var db=new MySqlConnection(cfg.ConnectionString);
+        await db.OpenAsync();
+        var ct=CancellationToken.None;
+        int checks=0;
+        void Check(bool ok,string label)
+        {
+            if(!ok)throw new InvalidOperationException("C06-11 ROOT SOURCE READ FAIL "+label);
+            checks++;Console.WriteLine("PASS C06-11 ROOT SOURCE READ "+label);
+        }
+        async Task NoPrivilege(string sql,string label)
+        {
+            await using var cmd=new MySqlCommand(sql,db);
+            try { await cmd.ExecuteNonQueryAsync(ct);throw new InvalidOperationException("Unexpected root reader privilege."); }
+            catch(MySqlException ex) when(ex.Number is 1142 or 1143){Check(true,label);}
+        }
+        await NoPrivilege("SELECT password_phc FROM c05_platform_operator LIMIT 1","root reader cannot inspect password");
+        await NoPrivilege("SELECT mailbox_ciphertext FROM c05_identity_account LIMIT 1","root reader cannot inspect tenant mailbox");
+        await NoPrivilege("SELECT display_reference FROM c05_identity_private_resource LIMIT 1","root reader cannot inspect private content");
+        await NoPrivilege("UPDATE c06_root_governance_authority SET revision=revision WHERE 1=0","root reader cannot alter authority");
+        await NoPrivilege("DELETE FROM c06_root_actor_binding WHERE 1=0","root reader cannot erase bindings");
+        await NoPrivilege("INSERT INTO c06_root_factor_identity SELECT * FROM c06_root_factor_identity WHERE 1=0","root reader cannot mint factor");
+        await using(var weak=await db.BeginTransactionAsync(IsolationLevel.ReadCommitted,ct))
+        {
+            try
+            {
+                await new MySqlC06RootGovernanceSources(db,weak).ReadAuthorityAsync(null,default,null,null,default,default,ct);
+                throw new InvalidOperationException("Weak root source isolation allowed.");
+            }
+            catch(InvalidOperationException ex) when(ex.Message=="Serializable root governance sources transaction required.")
+            {Check(true,"weak isolation rejected");}
+            await weak.RollbackAsync(ct);
+        }
+        await using var tx=await db.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await using var clock=new MySqlCommand("SELECT UTC_TIMESTAMP(6)",db,tx);
+        var now=new DateTimeOffset(DateTime.SpecifyKind((DateTime)(await clock.ExecuteScalarAsync(ct))!,DateTimeKind.Utc));
+        Guid Id(string hex)=>new(Convert.FromHexString(string.Concat(Enumerable.Repeat(hex,16))),bigEndian:true);
+        TenantActorId Actor(string hex)=>TenantActorId.From(Id(hex));
+        var t=TenantId.From(Id("11"));var u=TenantId.From(Id("22"));
+        var scope=new C06DelegationScope(t,TenantBranchId.From(Id("71")),TenantResourceId.From(Id("73")),
+            TenantRequiredAction.FromServerPolicy("identity.private.read"));
+        var issue=new C06RootGovernanceIntent(C06RootGovernanceCommand.Issue,Guid.NewGuid(),scope,Actor("31"),Id("41"),
+            Guid.NewGuid(),0,1,now.AddMinutes(4),new(1,1,1,1,1,Guid.NewGuid(),1,Actor("32"),true,false,now.AddMinutes(5)),null);
+        var foreign=issue with {Scope=scope with {Tenant=u},Owner=Actor("33"),OwnerMembershipId=Id("43"),
+            Issue=issue.Issue! with {ResourceOwner=Actor("33")}};
+        var first=new C06RootAuthorityReference(Id("e1"),Id("f1"),1,Id("b1"),1,1);
+        var second=new C06RootAuthorityReference(Id("e2"),Id("f2"),1,Id("b2"),1,1);
+        var key=Enumerable.Repeat((byte)0x11,32).ToArray();
+        var seedA=Enumerable.Repeat((byte)1,20).ToArray();
+        var seedB=Enumerable.Repeat((byte)2,20).ToArray();
+        var macA=C06RootFactorCommitment.Compute(key,seedA);
+        var macB=C06RootFactorCommitment.Compute(key,seedB);
+        try
+        {
+            Check(!CryptographicOperations.FixedTimeEquals(macA,macB),"different real synthetic seeds have different commitments");
+            Check(macA.Length==32&&macB.Length==32,"commitments fixed length");
+            try
+            {
+                C06RootFactorCommitment.Compute(key,new byte[20]);
+                throw new InvalidOperationException("Zero seed accepted.");
+            }
+            catch(InvalidOperationException ex) when(ex.Message=="Protected root factor provenance required.")
+            {Check(true,"zero seed denied");}
+            var store=new MySqlC06RootGovernanceSources(db,tx);
+            Task<C06RootAuthoritySource?> Read(C06RootGovernanceIntent i,C06RootGovernanceStage stage,
+                TenantActorId actor,C06RootAuthorityReference reference,byte[] mac,DateTimeOffset? at=null)=>
+                store.ReadAuthorityAsync(i,stage,actor,reference,at??now,mac,ct);
+            var a=await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first,macA);
+            var b=await Read(issue,C06RootGovernanceStage.Ratify,Actor("a2"),second,macB);
+            var c=await Read(foreign,C06RootGovernanceStage.Propose,Actor("a1"),first,macA);
+            Check(b is not null&&b.Authority.Actor==Actor("a2")&&b.Authority.Stage==C06RootGovernanceStage.Ratify,
+                "unrelated ratifier remains available");
+            if(phase=="current")
+            {
+                Check(a is not null&&a.Authority.Actor==Actor("a1")&&a.Authority.Scope==scope&&
+                    a.Authority.FactorId==first.FactorId&&a.Authority.FactorRevision==1&&a.Authority.AccountRevision==1&&
+                    a.Authority.MayAssign&&!a.Authority.MayRevoke&&a.RegistrationReference==Id("d1"),
+                    "exact independent proposer and registered provenance");
+                Check(c is not null&&c.Authority.Scope.Tenant==u&&c.Authority.Owner==Actor("33"),"colliding tenant reference resolves exact owner");
+                Check(await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first,macB) is null,"wrong actual factor commitment denied");
+                Check(await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first,new byte[32]) is null,"zero commitment denied");
+                Check(await Read(issue,C06RootGovernanceStage.Ratify,Actor("a1"),first,macA) is null,"proposer cannot substitute ratifier");
+                Check(await Read(issue,C06RootGovernanceStage.Propose,Actor("a2"),first,macA) is null,"another actor cannot borrow authority");
+                Check(await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first with {FactorId=Id("b2")},macA) is null,"foreign factor denied");
+                Check(await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first with {FactorRevision=2},macA) is null,"invented factor revision denied");
+                Check(await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first with {AccountRevision=2},macA) is null,"invented account revision denied");
+                Check(await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first with {ApprovalReference=Guid.NewGuid()},macA) is null,"invented approval denied");
+                Check(await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first with {AuthorityRevision=2},macA) is null,"terminal authority selector denied");
+                Check(await Read(issue with {PolicyRevision=2},C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,"different policy revision denied");
+                Check(await Read(issue with {Scope=scope with {Tenant=u}},C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,"foreign tenant cannot borrow owner authority");
+                Check(await Read(issue with {Scope=scope with {Branch=TenantBranchId.From(Id("72"))}},C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,"foreign branch denied");
+                Check(await Read(issue with {Scope=scope with {Resource=TenantResourceId.From(Id("74"))}},C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,"foreign resource denied");
+                Check(await Read(issue with {Scope=scope with {Action=TenantRequiredAction.FromServerPolicy("cases.read")}},C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,"other action denied");
+                Check(await Read(issue with {Command=C06RootGovernanceCommand.Withdraw},C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,"issuance source cannot withdraw");
+                Check(await Read(issue with {Issue=issue.Issue! with {ResourceOwner=Actor("33")}},C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,"resource owner substitution denied");
+                Check(await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first,macA,now.AddHours(1)) is null,"future client clock denied");
+                Check(a is not null&&!a.ToString().Contains(Id("d1").ToString(),StringComparison.OrdinalIgnoreCase),"source representation redacts provenance");
+            }
+            else
+            {
+                Check(a is null&&c is null,"withdrawn or stale binding denies both historical tenant sources");
+            }
+            await tx.RollbackAsync(ct);
+            try
+            {
+                await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first,macA);
+                throw new InvalidOperationException("Completed root source transaction reused.");
+            }
+            catch(InvalidOperationException ex) when(ex.Message=="Serializable root governance sources transaction required.")
+            {Check(true,"completed transaction rejected");}
+        }
+        finally
+        {
+            foreach(var data in new[]{key,seedA,seedB,macA,macB})CryptographicOperations.ZeroMemory(data);
+        }
+        Console.WriteLine($"PASS C06-11 ROOT SOURCE MYSQL phase={phase} checks={checks}; synthetic factor provenance and locked metadata, not MFA");
+    }
+}
