@@ -2659,6 +2659,21 @@ def main():
     root_mfa=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootMfaProofLedger.cs").read_text(encoding="utf-8")
     root_mfa_test=(ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/RootMfaProofFixture.cs").read_text(encoding="utf-8")
     root_mfa_fixture=(ROOT/"database/tests/c06_11_root_mfa_proof_fixture.sh").read_text(encoding="utf-8")
+    root_phase_runner=(ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Program.cs").read_text(encoding="utf-8")
+    phase_guard=re.search(r'if\(phase is not \(([^)]+)\)\)throw new InvalidOperationException\("Unknown root MFA fixture phase\."\);',root_mfa_test)
+    need(phase_guard is not None,"root MFA fixture must own an exact phase allowlist")
+    root_phases=set(re.findall(r'"([a-z-]+)"',phase_guard.group(1)))
+    shell_phases=set(re.findall(r"(?m)^\s*run_mfa ([a-z-]+)\s*$",root_mfa_fixture))
+    need(root_phases==shell_phases=={"consume","revoked","proposer-withdrawn","identity-conflict",
+                                    "terminal-prepare","terminal-issue","terminal-withdraw"},
+         "root MFA entrypoint phases must match every actual shell scenario")
+    need('if(Environment.GetEnvironmentVariable("C06_ROOT_MFA_PROOF_PHASE") is { } rootMfaPhase)' in root_phase_runner and
+         "await RootMfaProofFixture.Run(rootMfaPhase);" in root_phase_runner and
+         root_phase_runner.index("await RootMfaProofFixture.Run(rootMfaPhase);")<root_phase_runner.index('C06_DELEGATION_TEST_DSN') and
+         root_mfa_test.index("Unknown root MFA fixture phase.")<root_mfa_test.index('C06_ROOT_MFA_PROOF_DSN') and
+         "run_mfa invalid-phase" in root_mfa_fixture and
+         "unknown root MFA phase denied before database dispatch" in root_mfa_fixture,
+         "root MFA dispatch must reject unknown phases before selecting any disposable database")
     for invariant in ("transaction.IsolationLevel!=IsolationLevel.Serializable",
                       "s.token_hmac=@token","s.auth_method='TOTP'","s.security_revision=o.security_revision",
                       "ReadPolicyBoundAuthorityAsync","C06RootFactorCommitment.Compute",

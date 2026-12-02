@@ -106,6 +106,14 @@ run_mfa(){
  C06_ROOT_MFA_PROOF_DSN="Server=127.0.0.1;Port=$port;Database=crecisol_c05;User ID=c06_root_mfa_test;Password=$password;SslMode=None;Pooling=False" \
  dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
 }
+# Fail closed at the dedicated entry point, even if a phase is misspelled.
+# No database connection or mutation is allowed before the phase check.
+if error="$(run_mfa invalid-phase 2>&1)"; then
+ echo "FAIL unknown root MFA fixture phase was accepted" >&2; exit 1
+fi
+[[ "$error" == *"Unknown root MFA fixture phase."* && "$error" != *"Disposable test DSN required."* ]] ||
+ { echo "FAIL unknown root MFA phase reached the wrong fixture" >&2; exit 1; }
+echo "PASS C06-11 D unknown root MFA phase denied before database dispatch"
 # Structural SQL oracle: the real proposal and exact ratifier challenge were
 # prepared by .NET. Only this disposable root fixture simulates the second
 # counter/proof, then applies an optional invalidation BEFORE the terminal

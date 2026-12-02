@@ -10,14 +10,13 @@ using MySqlConnector;
 
 internal static class RootMfaProofFixture
 {
-    internal static async Task Run()
+    internal static async Task Run(string phase)
     {
+        if(phase is not ("consume" or "revoked" or "proposer-withdrawn" or "identity-conflict" or "terminal-prepare" or "terminal-issue" or "terminal-withdraw"))throw new InvalidOperationException("Unknown root MFA fixture phase.");
         var cfg=new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("C06_ROOT_MFA_PROOF_DSN")
             ??throw new InvalidOperationException("Disposable root MFA fixture DSN required."));
         if(cfg.Server!="127.0.0.1"||cfg.Database!="crecisol_c05"||cfg.Port==3306||cfg.UserID!="c06_root_mfa_test")
             throw new InvalidOperationException("Only disposable root MFA database allowed.");
-        string phase=Environment.GetEnvironmentVariable("C06_ROOT_MFA_PROOF_PHASE")??"";
-        if(phase is not ("consume" or "revoked" or "proposer-withdrawn" or "identity-conflict" or "terminal-prepare" or "terminal-issue" or "terminal-withdraw"))throw new InvalidOperationException("Unknown root MFA fixture phase.");
         var ct=CancellationToken.None;int checks=0;
         void Check(bool ok,string label)
         {
