@@ -969,7 +969,55 @@ internal static class PrivacyNoticeFixture
             var paCurrent=Change(paFields,"planRevision","2");
             await Deny(paConfirm,Confirm(paCurrent,paProof1,Code(2)),"profile superseded proof cannot follow new version",4);
             await FreshStep(accounts[2],factorIds[2]);
-            var paProof2=await Prepare(paPrepare,paCurrent,4);
+            const string resolverFlag="CRECISOL_C06_PRIVACY_PROFILE_RESOLVER_HTTP_LAB_ENABLED";
+            const string paInspect="privacy/profile-access/inspect",paCatalog="privacy/profile-access/catalog";
+            var paFind=new Dictionary<string,string>{{"requestId",paRequest.ToString("D")}};
+            Environment.SetEnvironmentVariable(resolverFlag,"true");
+            await using var profileResolverWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
+            async Task ProfileResolverDeny(string op,Dictionary<string,string> fields,HttpStatusCode status,string label,
+                int who=4,bool anonymous=false,string host="delegation-a.example.test",bool csrf=true)
+            {
+                using var response=await profileResolverWire.Send(op,fields,anonymous?null:tokens[who],host,browser:true,csrf:csrf);
+                Check(response.StatusCode==status&&string.IsNullOrWhiteSpace(await response.Content.ReadAsStringAsync(ct))&&
+                    response.Headers.CacheControl is {NoStore:true,Private:true},label);
+            }
+            await ProfileResolverDeny(paInspect,paFind,HttpStatusCode.Unauthorized,"profile resolver HTTP denies anonymous",anonymous:true);
+            await ProfileResolverDeny(paInspect,paFind,HttpStatusCode.Unauthorized,"profile resolver HTTP denies reviewer",who:0);
+            await ProfileResolverDeny(paInspect,paFind,HttpStatusCode.Unauthorized,"profile resolver HTTP denies subject",who:5);
+            await ProfileResolverDeny(paInspect,paFind,HttpStatusCode.Unauthorized,"profile resolver HTTP denies foreign host",host:"delegation-b.example.test");
+            await ProfileResolverDeny(paInspect,paFind,HttpStatusCode.BadRequest,"profile resolver HTTP requires CSRF",csrf:false);
+            await ProfileResolverDeny(paPrepare,Change(paCurrent,"planRevision","01"),HttpStatusCode.BadRequest,"profile resolver HTTP rejects noncanonical revision");
+            await ProfileResolverDeny(paPrepare,paFields,HttpStatusCode.Unauthorized,"profile resolver HTTP rejects stale plan");
+            await ProfileResolverDeny(paPrepare,Change(paCurrent,"effect","erase"),HttpStatusCode.BadRequest,"profile resolver HTTP rejects effect selector");
+            using(var response=await profileResolverWire.Send(paCatalog,new Dictionary<string,string>{{"cursor","start"}},tokens[4],browser:true))
+            {
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},"profile resolver HTTP bounded private catalog");
+                using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                var page=json.RootElement;
+                Check(page.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(new[]{"items","nextCursor"})&&
+                    page.GetProperty("items").GetArrayLength()==1&&page.GetProperty("nextCursor").ValueKind==JsonValueKind.Null&&
+                    page.GetProperty("items")[0].GetProperty("requestId").GetGuid()==paRequest,"profile resolver HTTP exact own authorized catalog");
+            }
+            using(var response=await profileResolverWire.Send(paInspect,paFind,tokens[4],browser:true))
+            {
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},"profile resolver HTTP authorized inspection");
+                using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));var row=json.RootElement;
+                Check(row.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(new[]{
+                    "requestId","right","category","submittedAtUtc","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision","outcome","disposition"})&&
+                    row.GetProperty("requestId").GetGuid()==paRequest&&row.GetProperty("planRevision").GetString()=="2"&&
+                    row.GetProperty("right").GetString()=="access"&&row.GetProperty("category").GetString()=="profile"&&
+                    row.GetProperty("outcome").GetString()=="further-review","profile resolver HTTP metadata only");
+            }
+            Check(await ProfileEvents()==0&&await ProfileConsumed()==0&&Equals(paCounter,await Counter()),"profile resolver HTTP discovery has no effect");
+            C06PrivacyPreparation paProof2;
+            using(var response=await profileResolverWire.Send(paPrepare,paCurrent,tokens[4],browser:true))
+            {
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},"profile resolver HTTP exact preparation");
+                using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                Check(json.RootElement.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(new[]{"challenge","expiresAtUtc"}),
+                    "profile resolver HTTP preparation contains challenge only");
+                paProof2=new(json.RootElement.GetProperty("challenge").GetString()!,json.RootElement.GetProperty("expiresAtUtc").GetDateTimeOffset());
+            }
             try
             {
                 var failed=await Call(paConfirm,Confirm(paCurrent,paProof2,Code(2)),4,target:rollbackFlow);
@@ -978,10 +1026,22 @@ internal static class PrivacyNoticeFixture
             catch(MySqlException ex) when(ex.Number==1142){Check(true,"profile late publication failure denied");}
             Check(await ProfileEvents()==0&&await ProfileConsumed()==0&&Equals(paCounter,await Counter())&&await ProfileSuccessAudit()==0,
                 "profile rollback preserves proof counter and publication");
-            var paPublished=await Call(paConfirm,Confirm(paCurrent,paProof2,Code(2)),4);
-            Check(paPublished.Allowed&&paPublished.Value is C06ProfileAccessPublication {Revision:1},
-                "profile actual MFA publication contains receipt only");
-            var paReceipt=(C06ProfileAccessPublication)paPublished.Value!;
+            C06ProfileAccessPublication paReceipt;
+            using(var response=await profileResolverWire.Send(paConfirm,Confirm(paCurrent,paProof2,Code(2)),tokens[4],browser:true))
+            {
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},"profile resolver HTTP real MFA confirmation");
+                using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));var row=json.RootElement;
+                Check(row.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(new[]{
+                    "requestId","publicationId","revision","recordedAtUtc","status","disposition"})&&
+                    row.GetProperty("requestId").GetGuid()==paRequest&&row.GetProperty("revision").GetString()=="1"&&
+                    row.GetProperty("status").GetString()=="category-action-recorded"&&row.GetProperty("disposition").GetString()=="pending",
+                    "profile actual MFA publication contains receipt only");
+                paReceipt=new(paRequest,row.GetProperty("publicationId").GetGuid(),1,row.GetProperty("recordedAtUtc").GetDateTimeOffset());
+            }
+            await ProfileResolverDeny(paInspect,paFind,HttpStatusCode.Unauthorized,"profile resolver HTTP cannot reuse published attestation");
+            await ProfileResolverDeny(paConfirm,Confirm(paCurrent,paProof2,Code(2)),HttpStatusCode.Unauthorized,"profile resolver HTTP rejects committed replay");
+            Environment.SetEnvironmentVariable(resolverFlag,null);
+            await ProfileResolverDeny(paInspect,paFind,HttpStatusCode.NotFound,"profile resolver HTTP disabled after registration");
             var paSelector=new Dictionary<string,string>(StringComparer.Ordinal)
             {["requestId"]=paRequest.ToString("D"),["publicationId"]=paReceipt.PublicationId.ToString("D")};
             await Deny(paRead,paSelector,"profile resolver cannot read private data",4);
@@ -1084,6 +1144,7 @@ internal static class PrivacyNoticeFixture
         }
         finally
         {
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_RESOLVER_HTTP_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_HTTP_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED",null);

@@ -181,6 +181,24 @@ public static class OperationalIdentityModule
                 endpoints.MapPost("/api/v1/identity/" + selected,
                     (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
             }
+        // Profile resolver has a separate opt-in surface from subject access.
+        if (C06PrivacyProfileResolverHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyNoticeWriteHttpContract.Operations.Contains) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyProfileAccessHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Privacy profile resolver route inventory collision.");
+        if (C06PrivacyProfileResolverHttpContract.Enabled)
+            foreach (var operation in C06PrivacyProfileResolverHttpContract.Operations)
+            {
+                var selected = operation;
+                endpoints.MapPost("/api/v1/identity/" + selected,
+                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+            }
         // Notice discovery is a separate read-only laboratory surface.
         if (C06PrivacyNoticeHttpContract.Operations.Any(Operations.ContainsKey) ||
             C06PrivacyNoticeHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
@@ -247,7 +265,8 @@ public static class OperationalIdentityModule
         var ownerAdmin = C06OwnerAdminHttpContract.TryFields(operation, out var ownerFields);
         var noticeWrite = C06PrivacyNoticeWriteHttpContract.TryFields(operation, out var noticeWriteFields);
         var profileAccess = C06PrivacyProfileAccessHttpContract.TryFields(operation, out var profileAccessFields);
-        var expectedFields = profileAccess ? profileAccessFields! : noticeWrite ? noticeWriteFields! : ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];
+        var profileResolver = C06PrivacyProfileResolverHttpContract.TryFields(operation, out var profileResolverFields);
+        var expectedFields = profileResolver ? profileResolverFields! : profileAccess ? profileAccessFields! : noticeWrite ? noticeWriteFields! : ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];
         // All identity responses, including denials and neutral receipts, are private.
         context.Response.Headers.CacheControl = "no-store, private";
         context.Response.Headers.Pragma = "no-cache";
@@ -257,6 +276,7 @@ public static class OperationalIdentityModule
         if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();
         if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.Enabled) return Results.NotFound();
         if (profileAccess && !C06PrivacyProfileAccessHttpContract.Enabled) return Results.NotFound();
+        if (profileResolver && !C06PrivacyProfileResolverHttpContract.Enabled) return Results.NotFound();
         if (ownerAdmin && !C06OwnerAdminHttpContract.EnabledFor(operation)) return Results.NotFound();
         var browser = OperationalBrowserSessionTransport.IsBrowser(request);
         try
@@ -332,12 +352,15 @@ public static class OperationalIdentityModule
                     // Publication revisions use the independent canonical Int64
                     // parser below; preserve the historic limits for other routes.
                     if (noticeWrite && name == "expectedRevision") continue;
+                    if (profileResolver && name == "expectedRevision") continue;
                     if (name is "minutes" or "expectedRevision" &&
                         (value.Length > (review && name == "expectedRevision" ? 19 : 10) || !value.All(char.IsAsciiDigit))) return Results.BadRequest();
                 }
                 if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.IsValidIntent(operation, fields))
                     return Results.BadRequest();
                 if (profileAccess && !C06PrivacyProfileAccessHttpContract.IsValidIntent(operation, fields))
+                    return Results.BadRequest();
+                if (profileResolver && !C06PrivacyProfileResolverHttpContract.IsValidIntent(operation, fields))
                     return Results.BadRequest();
             }
             finally { CryptographicOperations.ZeroMemory(bytes); }
@@ -355,6 +378,13 @@ public static class OperationalIdentityModule
                     return Results.Unauthorized();
                 if (browser) return browserTransport.Receipt(context, operation, ownerSafe, browserSession);
                 return ownerSafe.Allowed ? Results.Ok(ownerSafe.Value) : Results.Unauthorized();
+            }
+            if (profileResolver)
+            {
+                if (!C06PrivacyProfileResolverHttpContract.TryApply(operation, fields, result, out var profileResolverSafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, profileResolverSafe, browserSession);
+                return profileResolverSafe.Allowed ? Results.Ok(profileResolverSafe.Value) : Results.Unauthorized();
             }
             if (profileAccess)
             {

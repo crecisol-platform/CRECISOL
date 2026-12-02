@@ -70,7 +70,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         // Isolated notice inspection/publication and separate subject read.
         if (r.Operation is "privacy/notice/catalog" or "privacy/notice/inspect" or "privacy/notice/prepare" or "privacy/notice/confirm" or "privacy/notice/read")
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
-        if (r.Operation is "privacy/profile-access/prepare" or "privacy/profile-access/confirm" or "privacy/profile-access/read")
+        if (r.Operation is "privacy/profile-access/catalog" or "privacy/profile-access/inspect" or "privacy/profile-access/prepare" or "privacy/profile-access/confirm" or "privacy/profile-access/read")
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         // Laboratory role administration: no normative grant.
         if (r.Operation == "owner/roles/catalog")

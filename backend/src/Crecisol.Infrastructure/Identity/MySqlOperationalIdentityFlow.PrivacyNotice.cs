@@ -252,7 +252,7 @@ public sealed partial class MySqlOperationalIdentityFlow
     // is an authority, challenge, subject disclosure or category action.
     private async Task<OperationalIdentityResult> C06InspectNotice(Unit u,byte[] tenant,byte[] actor,
         Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
-        Dictionary<string,object> factor,int idle,OperationalIdentityRequest r,CancellationToken ct)
+        Dictionary<string,object> factor,int idle,OperationalIdentityRequest r,CancellationToken ct,bool profileAccess=false)
     {
         if(r.Fields.Count!=1||!r.Fields.TryGetValue("requestId",out var selected)||
            !Guid.TryParseExact(selected,"D",out var request)||request==Guid.Empty)return new(false);
@@ -275,11 +275,11 @@ public sealed partial class MySqlOperationalIdentityFlow
             WHERE q.tenant_id=@t AND q.request_id=@q AND q.account_id<>@a AND q.identity_state='mfa-verified'
               AND au.resolver_account_id=@a AND au.resolver_membership_id=@m
               AND au.account_revision=@ar AND au.membership_revision=@mr
-              AND au.effect_code=1 AND au.revoked_at_utc IS NULL
+              AND au.effect_code=@effect AND au.revoked_at_utc IS NULL
               AND au.valid_from_utc<=UTC_TIMESTAMP(6) AND au.valid_until_utc>UTC_TIMESTAMP(6)
             LIMIT 1 FOR SHARE
             """,("t",tenant),("q",request.ToByteArray(true)),("a",actor),("m",Bytes(member,"membership_id")),
-            ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")));
+            ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")),("effect",profileAccess?2:1));
         if(row is null)return new(false);
         var selection=new NoticeSelection(request,Number(row,"expected_revision"),Number(row,"plan_revision"),
             Number(row,"recipient_revision"),Number(row,"authority_revision"),Number(row,"attestation_revision"),null,null);
@@ -292,7 +292,7 @@ public sealed partial class MySqlOperationalIdentityFlow
               AND factor_state=1 AND revoked_at_utc IS NULL FOR SHARE
             """,("a",actor));
         if(stepFactor is null)return new(false);
-        var evidence=await LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct);
+        var evidence=await LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct,profileAccess);
         if(evidence is null)return new(false);
         var i=evidence.Intent;
         return new(true,new C06PrivacyNoticeInspection(i.Scope.RequestId,i.Scope.Right,i.Scope.Category,
@@ -305,7 +305,7 @@ public sealed partial class MySqlOperationalIdentityFlow
     // Exhaustion without a proven end is a neutral denial, not a partial page.
     private async Task<OperationalIdentityResult> C06NoticeCatalog(Unit u,byte[] tenant,byte[] actor,
         Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
-        Dictionary<string,object> factor,int idle,OperationalIdentityRequest r,CancellationToken ct)
+        Dictionary<string,object> factor,int idle,OperationalIdentityRequest r,CancellationToken ct,bool profileAccess=false)
     {
         if(r.Fields.Count!=1||!r.Fields.TryGetValue("cursor",out var cursor)||cursor is null||u.VerifiedHost is null)
             return new(false);
@@ -320,7 +320,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         if(stepFactor is null)return new(false);
         // Reuse the authenticated cursor envelope with a separate purpose.
         // Bind to the verified host and both session and step-up factor revisions.
-        var purpose="c06-notice-catalog/v1:"+r.Host+":"+PrivacyContext(u,tenant,actor,account,member,session,factor)+
+        var purpose=(profileAccess?"c06-profile-access-catalog/v1:":"c06-notice-catalog/v1:")+r.Host+":"+PrivacyContext(u,tenant,actor,account,member,session,factor)+
             ":"+Hex(Bytes(stepFactor,"factor_id"))+":"+Number(stepFactor,"factor_revision").ToString(CultureInfo.InvariantCulture);
         if(!TryReviewCursor(cursor,purpose,now,out var last))return new(false);
         var items=new List<C06PrivacyNoticeInspection>(C06PrivacyNoticePage.PageSize);
@@ -334,12 +334,12 @@ public sealed partial class MySqlOperationalIdentityFlow
             SELECT h.request_id FROM c06_privacy_resolution_authority_head h FORCE INDEX (ix_c06_prh_resolver_queue)
             WHERE h.tenant_id=@t AND h.resolver_account_id=@a AND h.resolver_membership_id=@m
               AND h.account_revision=@ar AND h.membership_revision=@mr
-              AND h.effect_code=1 AND h.revoked_at_utc IS NULL AND h.request_id>@last
+              AND h.effect_code=@effect AND h.revoked_at_utc IS NULL AND h.request_id>@last
               AND h.valid_from_utc<=@now AND h.valid_until_utc>@now
             ORDER BY h.request_id LIMIT 1 FOR SHARE
             """,("t",tenant),("a",actor),("m",Bytes(member,"membership_id")),
             ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")),
-            ("last",after),("now",now.UtcDateTime));
+            ("last",after),("now",now.UtcDateTime),("effect",profileAccess?2:1));
         for(int inspected=0;inspected<=maximumCandidates;inspected++)
         {
             ct.ThrowIfCancellationRequested();
@@ -350,7 +350,7 @@ public sealed partial class MySqlOperationalIdentityFlow
             var id=DbId(last);
             var fields=new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=id.ToString("D")};
             var result=await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,
-                r with {Operation="privacy/notice/inspect",Fields=fields},ct);
+                r with {Operation=profileAccess?"privacy/profile-access/inspect":"privacy/notice/inspect",Fields=fields},ct,profileAccess);
             if(!result.Allowed)continue;
             if(result.Value is not C06PrivacyNoticeInspection candidate||candidate.RequestId!=id)return new(false);
             if(items.Count==C06PrivacyNoticePage.PageSize)
@@ -454,13 +454,13 @@ public sealed partial class MySqlOperationalIdentityFlow
         if(Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED")!="true"||
            !r.Host.EndsWith(".example.test",StringComparison.Ordinal)||!u.VerifiedActor||u.VerifiedHost is null)
             return new(false);
-        bool profileAccess=r.Operation is "privacy/profile-access/prepare" or "privacy/profile-access/confirm" or "privacy/profile-access/read";
+        bool profileAccess=r.Operation is "privacy/profile-access/catalog" or "privacy/profile-access/inspect" or "privacy/profile-access/prepare" or "privacy/profile-access/confirm" or "privacy/profile-access/read";
         if(profileAccess&&Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED")!="true")
             return new(false);
         if(r.Operation=="privacy/profile-access/read")return await C06ReadOwnProfileAccess(u,tenant,actor,r);
         if(r.Operation=="privacy/notice/read")return await C06ReadOwnNotice(u,tenant,actor,r);
-        if(r.Operation=="privacy/notice/catalog")return await C06NoticeCatalog(u,tenant,actor,account,member,session,factor,idle,r,ct);
-        if(r.Operation=="privacy/notice/inspect")return await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        if(r.Operation is "privacy/notice/catalog" or "privacy/profile-access/catalog")return await C06NoticeCatalog(u,tenant,actor,account,member,session,factor,idle,r,ct,profileAccess);
+        if(r.Operation is "privacy/notice/inspect" or "privacy/profile-access/inspect")return await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,r,ct,profileAccess);
         if(!profileAccess&&r.Operation is not ("privacy/notice/prepare" or "privacy/notice/confirm"))return new(false);
         var selection=ParseNotice(r);if(selection is null)return new(false);
         var stepFactor=await u.One("""

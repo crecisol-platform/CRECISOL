@@ -26,6 +26,8 @@ PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyProfileAccessHttpCo
 
 PATHS=PATHS | {"frontend/src/app/identity/privacy-profile-access-client.model.ts"}
 
+PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyProfileResolverHttpContract.cs","docs/c06/C06_11_CATALOGO_RESOLUTOR_PERFIL_V1.json"}
+
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -470,6 +472,10 @@ HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalI
 HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].extend([["        // Notice discovery is a separate read-only laboratory surface.","        // Profile access is its own default-off subject-only projection.\n        if (C06PrivacyProfileAccessHttpContract.Operations.Any(Operations.ContainsKey) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06PrivacyNoticeWriteHttpContract.Operations.Contains) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains))\n            throw new InvalidOperationException(\"Privacy profile access route inventory collision.\");\n        if (C06PrivacyProfileAccessHttpContract.Enabled)\n            foreach (var operation in C06PrivacyProfileAccessHttpContract.Operations)\n            {\n                var selected = operation;\n                endpoints.MapPost(\"/api/v1/identity/\" + selected,\n                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));\n            }\n        // Notice discovery is a separate read-only laboratory surface."],["        var expectedFields = noticeWrite ? noticeWriteFields! : ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];","        var profileAccess = C06PrivacyProfileAccessHttpContract.TryFields(operation, out var profileAccessFields);\n        var expectedFields = profileAccess ? profileAccessFields! : noticeWrite ? noticeWriteFields! : ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];"],["        if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.Enabled) return Results.NotFound();","        if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.Enabled) return Results.NotFound();\n        if (profileAccess && !C06PrivacyProfileAccessHttpContract.Enabled) return Results.NotFound();"],["                if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();","                if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();\n                if (profileAccess && !C06PrivacyProfileAccessHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();"],["            if (noticeWrite)\n            {","            if (profileAccess)\n            {\n                if (!C06PrivacyProfileAccessHttpContract.TryApply(operation, fields, result, out var profileAccessSafe))\n                    return Results.Unauthorized();\n                if (browser) return browserTransport.Receipt(context, operation, profileAccessSafe, browserSession);\n                return profileAccessSafe.Allowed ? Results.Ok(profileAccessSafe.Value) : Results.Unauthorized();\n            }\n            if (noticeWrite)\n            {"]])
 
 HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].extend([["import { createTotpQr } from './totp-setup-qr';","import { decodePrivacyProfileAccess, type PrivacyProfileAccess } from './privacy-profile-access-client.model';\nimport { createTotpQr } from './totp-setup-qr';"],["  // The review and notice resolver share transport/session lifecycle only.","  async privacyProfileAccess(requestId:string):Promise<PrivacyProfileAccess>{\n    const revision=this.sessionRevision,context=this.delegationContext();\n    if(this.state()!=='authenticated')throw new Error('identity_unavailable');\n    const response=await this.post<unknown>('privacy/profile-access/read',{requestId});\n    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')\n      throw new Error('identity_unavailable');\n    return decodePrivacyProfileAccess(response,requestId);\n  }\n\n  // The review and notice resolver share transport/session lifecycle only."]])
+
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["\"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\"","\"privacy/profile-access/catalog\" or \"privacy/profile-access/inspect\" or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\""])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].append(["\"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\"","\"privacy/profile-access/catalog\" or \"privacy/profile-access/inspect\" or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\""])
+HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].extend([["        // Notice discovery is a separate read-only laboratory surface.","        // Profile resolver has a separate opt-in surface from subject access.\n        if (C06PrivacyProfileResolverHttpContract.Operations.Any(Operations.ContainsKey) ||\n            C06PrivacyProfileResolverHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||\n            C06PrivacyProfileResolverHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||\n            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||\n            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||\n            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||\n            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyNoticeWriteHttpContract.Operations.Contains) ||\n            C06PrivacyProfileResolverHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains) ||\n            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyProfileAccessHttpContract.Operations.Contains))\n            throw new InvalidOperationException(\"Privacy profile resolver route inventory collision.\");\n        if (C06PrivacyProfileResolverHttpContract.Enabled)\n            foreach (var operation in C06PrivacyProfileResolverHttpContract.Operations)\n            {\n                var selected = operation;\n                endpoints.MapPost(\"/api/v1/identity/\" + selected,\n                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));\n            }\n        // Notice discovery is a separate read-only laboratory surface."],["        var expectedFields = profileAccess ? profileAccessFields! : noticeWrite ? noticeWriteFields! : ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];","        var profileResolver = C06PrivacyProfileResolverHttpContract.TryFields(operation, out var profileResolverFields);\n        var expectedFields = profileResolver ? profileResolverFields! : profileAccess ? profileAccessFields! : noticeWrite ? noticeWriteFields! : ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];"],["        if (profileAccess && !C06PrivacyProfileAccessHttpContract.Enabled) return Results.NotFound();","        if (profileAccess && !C06PrivacyProfileAccessHttpContract.Enabled) return Results.NotFound();\n        if (profileResolver && !C06PrivacyProfileResolverHttpContract.Enabled) return Results.NotFound();"],["                    if (noticeWrite && name == \"expectedRevision\") continue;","                    if (noticeWrite && name == \"expectedRevision\") continue;\n                    if (profileResolver && name == \"expectedRevision\") continue;"],["                if (profileAccess && !C06PrivacyProfileAccessHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();","                if (profileAccess && !C06PrivacyProfileAccessHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();\n                if (profileResolver && !C06PrivacyProfileResolverHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();"],["            if (profileAccess)\n            {","            if (profileResolver)\n            {\n                if (!C06PrivacyProfileResolverHttpContract.TryApply(operation, fields, result, out var profileResolverSafe))\n                    return Results.Unauthorized();\n                if (browser) return browserTransport.Receipt(context, operation, profileResolverSafe, browserSession);\n                return profileResolverSafe.Allowed ? Results.Ok(profileResolverSafe.Value) : Results.Unauthorized();\n            }\n            if (profileAccess)\n            {"]])
 
 def main():
     historical_product_end()
@@ -1044,10 +1050,26 @@ def main():
          pr["normative_grantable"] is False and pr["read_only"] is True and pr["cache_control"]=="no-store, private" and
          pr["denied_payload"]=="empty","profile HTTP overlay projection drift")
     expected_routes.append(profile_routes)
-    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,3,4,1] and
-         len(set().union(*expected_routes))==103,"reviewed identity route inventory collision")
+    profile_resolver=load_catalog("docs/c06/C06_11_CATALOGO_RESOLUTOR_PERFIL_V1.json")
+    resolver_commands=("catalog","inspect","prepare","confirm")
+    resolver_routes={"/api/v1/identity/privacy/profile-access/"+cmd for cmd in resolver_commands}
+    need(profile_resolver["authority"]=="LAB_ONLY_NOT_GRANTABLE" and profile_resolver["schema_version"]==1 and
+         profile_resolver["scope"]=="independent_profile_access_resolver_only" and profile_resolver["default_enabled"] is False and
+         profile_resolver["activated_normative"]==[] and profile_resolver["required_flags"]==["CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED","CRECISOL_C06_PRIVACY_PROFILE_RESOLVER_HTTP_LAB_ENABLED"] and
+         profile_resolver["page_size"]==3 and profile_resolver["maximum_candidate_rows"]==32 and
+         len(profile_resolver["actions"])==4 and {row["http_route"] for row in profile_resolver["actions"]}==resolver_routes,
+         "profile resolver scope drift")
+    for row in profile_resolver["actions"]:
+        need(row["operation_code"] in ["privacy/profile-access/"+cmd for cmd in resolver_commands] and
+             row["http_route"]=="/api/v1/identity/"+row["operation_code"] and row["method"]=="POST" and
+             row["requires_independent_resolver"] is True and row["requires_fresh_mfa"]==row["operation_code"].endswith("/confirm") and
+             row["normative_grantable"] is False and row["denied_payload"]=="empty" and row["cache_control"]=="no-store, private",
+             "profile resolver transport drift")
+    expected_routes.append(resolver_routes)
+    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,3,4,1,4] and
+         len(set().union(*expected_routes))==107,"reviewed identity route inventory collision")
     wire_fixture=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs").read_text(encoding="utf-8")
-    for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice","OwnerRole","OwnerCeiling","NoticeWrite","ProfileAccess"),expected_routes):
+    for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice","OwnerRole","OwnerCeiling","NoticeWrite","ProfileAccess","ProfileResolver"),expected_routes):
         matches=re.findall(r"private static readonly string\[\] "+label+r"Routes\s*=\s*\[([\s\S]*?)\];",wire_fixture)
         need(len(matches)==1,"missing route oracle "+label)
         routes=re.findall(r'"([^"]+)"',matches[0])
@@ -1283,10 +1305,11 @@ def main():
     for invariant in ('r.Fields.Count!=1','q.tenant_id=@t AND q.request_id=@q AND q.account_id<>@a',
                       'au.resolver_account_id=@a AND au.resolver_membership_id=@m',
                       'au.account_revision=@ar AND au.membership_revision=@mr',
-                      'au.effect_code=1 AND au.revoked_at_utc IS NULL',
+                      'au.effect_code=@effect AND au.revoked_at_utc IS NULL',
+                      '("effect",profileAccess?2:1)',
                       'au.revision=(', 'latest.tenant_id=@t AND latest.request_id=@q AND latest.resolver_account_id=@a',
                       'ORDER BY latest.revision DESC LIMIT 1','ORDER BY rp.revision DESC LIMIT 1',
-                      'LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct)',
+                      'LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct,profileAccess)',
                       'new C06PrivacyNoticeInspection'):
         need(invariant in inspection,"notice inspection current scope guard missing "+invariant)
     need("await u.Run(" not in inspection and "await AcceptTotp(" not in inspection and "NoticeIntentDigest(" not in inspection and
@@ -1312,7 +1335,8 @@ def main():
                       'FORCE INDEX (ix_c06_prh_resolver_queue)',
                       'h.tenant_id=@t AND h.resolver_account_id=@a AND h.resolver_membership_id=@m',
                       'h.account_revision=@ar AND h.membership_revision=@mr',
-                      'h.effect_code=1 AND h.revoked_at_utc IS NULL AND h.request_id>@last',
+                      'h.effect_code=@effect AND h.revoked_at_utc IS NULL AND h.request_id>@last',
+                      '("effect",profileAccess?2:1)','c06-profile-access-catalog/v1:',
                       'h.valid_from_utc<=@now AND h.valid_until_utc>@now',
                       'ORDER BY h.request_id LIMIT 1 FOR SHARE',
                       'inspected<=maximumCandidates','if(inspected==maximumCandidates)break;',
@@ -1534,6 +1558,23 @@ def main():
                       "profile HTTP exact nine-field projection","profile HTTP does not register resolver",
                       "profile HTTP deactivation after registration","profile HTTP superseded basis denies disclosure"):
         need(invariant in notice_test,"missing profile HTTP integration oracle "+invariant)
+    resolver_contract=(ROOT/"backend/src/Crecisol.Api/Contracts/C06PrivacyProfileResolverHttpContract.cs").read_text(encoding="utf-8")
+    for flag in profile_resolver["required_flags"]:
+        need('Environment.GetEnvironmentVariable("'+flag+'")=="true"' in resolver_contract,"profile resolver flag missing "+flag)
+    for invariant in ('row.Right!="access"','row.Category!="profile"','row.Outcome!=C06PrivacyReviewOutcome.FurtherReview',
+                      'C06PrivacyNoticeWriteHttpContract.IsValidIntent(syntax,fields)','C06ProfileAccessPublication receipt',
+                      'receipt.RequestId!=request','status="category-action-recorded"','disposition="pending"'):
+        need(invariant in resolver_contract,"profile resolver closed contract missing "+invariant)
+    need("C06ProfileAccessProjection" not in resolver_contract and "photoPngBase64" not in resolver_contract and
+         "C06PrivacyProfileResolverHttpContract.IsValidIntent(operation, fields)" in transport and
+         transport.index("C06PrivacyProfileResolverHttpContract.IsValidIntent(operation, fields)")<transport.index("await flow.ExecuteAsync("),
+         "profile resolver must never project subject data or bypass parser")
+    for invariant in ("profile resolver HTTP denies anonymous","profile resolver HTTP denies reviewer","profile resolver HTTP denies subject",
+                      "profile resolver HTTP denies foreign host","profile resolver HTTP requires CSRF","profile resolver HTTP rejects stale plan",
+                      "profile resolver HTTP exact own authorized catalog","profile resolver HTTP metadata only",
+                      "profile resolver HTTP discovery has no effect","profile resolver HTTP exact preparation",
+                      "profile resolver HTTP real MFA confirmation","profile resolver HTTP rejects committed replay","profile resolver HTTP disabled after registration"):
+        need(invariant in notice_test,"missing profile resolver integration oracle "+invariant)
     notice_model=(ROOT/"frontend/src/app/identity/privacy-notice-client.model.ts").read_text(encoding="utf-8")
     resolver_api=(ROOT/"frontend/src/app/identity/identity-api.service.ts").read_text(encoding="utf-8")
     resolver_workspace=(ROOT/"frontend/src/app/pages/identity-workspace.component.html").read_text(encoding="utf-8")
