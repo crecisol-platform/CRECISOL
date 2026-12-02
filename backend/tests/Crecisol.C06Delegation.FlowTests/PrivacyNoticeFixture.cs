@@ -989,6 +989,47 @@ internal static class PrivacyNoticeFixture
             await ProfileResolverDeny(paPrepare,Change(paCurrent,"planRevision","01"),HttpStatusCode.BadRequest,"profile resolver HTTP rejects noncanonical revision");
             await ProfileResolverDeny(paPrepare,paFields,HttpStatusCode.Unauthorized,"profile resolver HTTP rejects stale plan");
             await ProfileResolverDeny(paPrepare,Change(paCurrent,"effect","erase"),HttpStatusCode.BadRequest,"profile resolver HTTP rejects effect selector");
+            // Both routes are registered and the same resolver holds a live
+            // notice authority for another request. Neither purpose may borrow
+            // the other's plan, authority, challenge or data.
+            var noticeOnlyRequest=historicRevokedPage.Ids[0];
+            var noticeOnlyFind=Change(paFind,"requestId",noticeOnlyRequest.ToString("D"));
+            var noticeOnlySelection=new Dictionary<string,string>(StringComparer.Ordinal)
+            {["requestId"]=noticeOnlyRequest.ToString("D"),["expectedRevision"]="0",["planRevision"]="1",
+             ["recipientRevision"]="1",["authorityRevision"]="1",["attestationRevision"]="2"};
+            var crossProofCount=Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation"));
+            using(var response=await profileResolverWire.Send(inspect,noticeOnlyFind,tokens[4],browser:true))
+            {
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                    "effect isolation positive control same resolver can inspect live notice");
+                using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                Check(json.RootElement.GetProperty("requestId").GetGuid()==noticeOnlyRequest&&
+                    json.RootElement.GetProperty("outcome").GetString()!="further-review",
+                    "effect isolation positive control exact notice metadata");
+            }
+            await ProfileResolverDeny(paInspect,noticeOnlyFind,HttpStatusCode.Unauthorized,"profile resolver denies live notice authority");
+            await ProfileResolverDeny(paPrepare,noticeOnlySelection,HttpStatusCode.Unauthorized,"profile resolver denies live notice plan");
+            await ProfileResolverDeny(inspect,paFind,HttpStatusCode.Unauthorized,"notice resolver denies live profile authority");
+            await ProfileResolverDeny(prepare,paCurrent,HttpStatusCode.Unauthorized,"notice resolver denies live profile plan");
+            await ProfileResolverDeny(confirm,Confirm(paFields,paProof1,Code(2)),HttpStatusCode.Unauthorized,
+                "notice resolver denies profile challenge");
+            await ProfileResolverDeny(paCatalog,new Dictionary<string,string>{{"cursor",Convert.ToBase64String(RandomNumberGenerator.GetBytes(52))}},
+                HttpStatusCode.Unauthorized,"profile resolver denies unauthenticated cursor");
+            await ProfileResolverDeny(paCatalog,new Dictionary<string,string>{{"cursor","not-a-cursor"}},
+                HttpStatusCode.BadRequest,"profile resolver rejects malformed cursor");
+            using(var response=await profileResolverWire.Send(paInspect,paFind,tokens[4]))
+            {
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                    "profile resolver bearer positive control");
+                using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                Check(json.RootElement.GetProperty("requestId").GetGuid()==paRequest&&
+                    json.RootElement.GetProperty("right").GetString()=="access"&&
+                    json.RootElement.GetProperty("category").GetString()=="profile"&&
+                    json.RootElement.EnumerateObject().Count()==11,"profile resolver bearer returns metadata only");
+            }
+            Check(await Notices()==1&&await Consumed()==1&&await ProfileEvents()==0&&await ProfileConsumed()==0&&
+                crossProofCount==Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation"))&&
+                Equals(paCounter,await Counter()),"effect isolation denies without proof consumption publication or MFA counter change");
             using(var response=await profileResolverWire.Send(paCatalog,new Dictionary<string,string>{{"cursor","start"}},tokens[4],browser:true))
             {
                 Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},"profile resolver HTTP bounded private catalog");
