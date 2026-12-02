@@ -24,6 +24,7 @@ on:
       - 'frontend/src/app/pages/privacy-review.component.html'
       - 'frontend/src/app/pages/privacy-review.component.css'
       - 'frontend/tests/c06-privacy-review.spec.ts'
+      - 'frontend/src/app/ui/institutional-modal/institutional-modal.component.css'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyRequests.cs'
       - 'backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs'
       - 'backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs'
