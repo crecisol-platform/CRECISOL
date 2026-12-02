@@ -1011,8 +1011,11 @@ internal static class PrivacyNoticeFixture
             await ProfileResolverDeny(paPrepare,noticeOnlySelection,HttpStatusCode.Unauthorized,"profile resolver denies live notice plan");
             await ProfileResolverDeny(inspect,paFind,HttpStatusCode.Unauthorized,"notice resolver denies live profile authority");
             await ProfileResolverDeny(prepare,paCurrent,HttpStatusCode.Unauthorized,"notice resolver denies live profile plan");
-            await ProfileResolverDeny(confirm,Confirm(paFields,paProof1,Code(2)),HttpStatusCode.Unauthorized,
-                "notice resolver denies profile challenge");
+            var stillValidNoticeCursor=await RealPage(continuation);
+            Check(stillValidNoticeCursor.Ids.Length==0&&stillValidNoticeCursor.Next is null,
+                "effect isolation positive control notice cursor remains authentic after revocation");
+            await ProfileResolverDeny(paCatalog,Change(firstPage,"cursor",continuation),HttpStatusCode.Unauthorized,
+                "profile resolver denies authentic notice cursor in same session",who:2);
             await ProfileResolverDeny(paCatalog,new Dictionary<string,string>{{"cursor",Convert.ToBase64String(RandomNumberGenerator.GetBytes(52))}},
                 HttpStatusCode.Unauthorized,"profile resolver denies unauthenticated cursor");
             await ProfileResolverDeny(paCatalog,new Dictionary<string,string>{{"cursor","not-a-cursor"}},
@@ -1059,6 +1062,12 @@ internal static class PrivacyNoticeFixture
                     "profile resolver HTTP preparation contains challenge only");
                 paProof2=new(json.RootElement.GetProperty("challenge").GetString()!,json.RootElement.GetProperty("expiresAtUtc").GetDateTimeOffset());
             }
+            // The challenge is fresh and valid for profile confirmation;
+            // presenting it to the notice route must not consume it.
+            await ProfileResolverDeny(confirm,Confirm(paCurrent,paProof2,Code(2)),HttpStatusCode.Unauthorized,
+                "notice resolver denies fresh profile challenge");
+            Check(await ProfileEvents()==0&&await ProfileConsumed()==0&&Equals(paCounter,await Counter()),
+                "cross-effect challenge rejection preserves current MFA and publication");
             try
             {
                 var failed=await Call(paConfirm,Confirm(paCurrent,paProof2,Code(2)),4,target:rollbackFlow);
