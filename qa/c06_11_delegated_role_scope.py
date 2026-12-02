@@ -17,6 +17,7 @@ PATHS=PATHS | {"database/migrations/038_c06_root_governance_sources.sql","databa
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/RootGovernanceSourcesFixture.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06RootIntentCommitment.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/RootIntentCommitmentContracts.cs"}
 PATHS=PATHS | {"database/migrations/039_c06_root_policy_revision.sql","database/migrations/039_c06_root_policy_revision.down.sql","database/tests/c06_11_root_policy_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootPolicySource.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/RootPolicySourceFixture.cs"}
+PATHS=PATHS | {"database/migrations/040_c06_root_mfa_evidence.sql","database/migrations/040_c06_root_mfa_evidence.down.sql"}
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -2582,6 +2583,20 @@ def main():
          "run_root_reader policy-bound-late" in root_sources_fixture and
          "run_root_reader policy-bound-superseded" in root_sources_fixture,
          "policy-bound 038/039 fixture must execute on real MySQL")
+    proof_sql=(ROOT/"database/migrations/040_c06_root_mfa_evidence.sql").read_text(encoding="utf-8")
+    proof_down=(ROOT/"database/migrations/040_c06_root_mfa_evidence.down.sql").read_text(encoding="utf-8")
+    for invariant in ("PRIMARY KEY(tenant_id,request_id,stage_code)",
+                      "UNIQUE KEY uq_c06_rmp_operator_step(operator_id,accepted_step)",
+                      "c.intent_digest=NEW.intent_digest","c.operator_id<>NEW.operator_id",
+                      "c.factor_id<>NEW.factor_id","c.session_id<>NEW.session_id",
+                      "o.last_totp_step=NEW.accepted_step","s.auth_method='TOTP'",
+                      "c.deadline_utc>UTC_TIMESTAMP(6)","trg_c06_rmp_no_update","trg_c06_rmp_no_delete",
+                      "trg_c06_rmc_no_update","trg_c06_rmc_no_delete"):
+        need(invariant in proof_sql,"root MFA persistence boundary missing "+invariant)
+    need("GRANT " not in proof_sql and "ALTER TABLE " not in proof_sql and
+         "INSERT INTO c06_root_mfa_" not in proof_sql and
+         "C06 root MFA history not empty; preserve evidence" in proof_down,
+         "root MFA storage must be empty and preserve history; no runtime activation")
     print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
 
 if __name__=="__main__":
