@@ -789,9 +789,219 @@ internal static class PrivacyNoticeFixture
                 "catalog multipage and revocation preserve publication proof factor and audit");
             Console.WriteLine(FormattableString.Invariant($"MEASURE C06-11 NOTICE CATALOG eligible=4 first_ms={page1.Ms:F2} next_ms={page2.Ms:F2} revoked_ms={afterRevocation.Ms:F2} restart_ms={restarted.Ms:F2}"));
             Console.WriteLine($"PASS C06-11 PRIVACY NOTICE MFA MYSQL checks={checks}; structured internal publication only, no legal fulfilment");
+
+            // New category scenario after the historical notice assertions.
+            // Only approval sources are synthetic; intake, review, MFA,
+            // publication and profile writes use the actual runtime flow.
+            var paProfile=new Dictionary<string,string>(StringComparer.Ordinal)
+            {["displayName"]="Synthetic Profile V1",["language"]="es-HN",["timeZone"]="America/Tegucigalpa"};
+            Check((await Call("profile/save",paProfile,5)).Allowed,"profile actual source saved by subject");
+            await FreshStep(catalogSubject,factorIds[3]);
+            var paIntake=new Dictionary<string,string>(StringComparer.Ordinal)
+            {["requestKey"]=Guid.NewGuid().ToString("D"),["right"]="access",["category"]="profile",["reason"]="Synthetic profile access"};
+            var paIntakePrepared=await intakeFlow.ExecuteAsync(new("delegation-a.example.test","::ffff:127.0.0.5",
+                "privacy/requests/prepare",paIntake,tokens[5]),ct);
+            Check(paIntakePrepared.Allowed&&paIntakePrepared.Value is C06PrivacyPreparation,"profile actual intake preparation");
+            var paReceived=await intakeFlow.ExecuteAsync(new("delegation-a.example.test","::ffff:127.0.0.5",
+                "privacy/requests/confirm",Confirm(paIntake,(C06PrivacyPreparation)paIntakePrepared.Value!,Code(3)),tokens[5]),ct);
+            Check(paReceived.Allowed&&paReceived.Value is C06PrivacyReceipt,"profile genuine MFA intake receipt");
+            var paRequest=((C06PrivacyReceipt)paReceived.Value!).RequestId;var paQ=Key(paRequest);
+            var paPolicy=Key(Guid.NewGuid());var paRef=Key(Guid.NewGuid());
+            var paPolicyRev=1L+Convert.ToInt64(await Scalar("""
+                SELECT COALESCE(MAX(revision),0) FROM c06_privacy_review_policy
+                WHERE tenant_id=@t AND right_code='access' AND category_code='profile'
+                """,("t",t)));
+            Check(await Exec("""
+                INSERT INTO c06_privacy_review_policy
+                (tenant_id,policy_id,revision,right_code,category_code,approval_ref,purpose_rule_ref,legal_basis_rule_ref,
+                 retention_rule_ref,valid_from_utc,valid_until_utc)
+                VALUES(@t,@id,@rev,'access','profile',@ref,@ref,@ref,@ref,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 20 MINUTE)
+                """,("t",t),("id",paPolicy),("rev",paPolicyRev),("ref",paRef))==1,"profile synthetic independent policy");
+            async Task<byte[]> AppendProfileBasis(long revision)
+            {
+                var basisId=Key(Guid.NewGuid());
+                Check(await Exec("""
+                    INSERT INTO c06_privacy_review_basis
+                    (tenant_id,request_id,basis_id,revision,policy_id,policy_revision,identity_ref,purpose_ref,legal_ref,
+                     retention_ref,hold_ref,verification_ref,applicability,retention_state,retain_until_utc,hold_state,evaluated_at_utc)
+                    VALUES(@t,@q,@id,@rev,@policy,@pr,@ref,@ref,@ref,@ref,@ref,@ref,1,1,NULL,1,UTC_TIMESTAMP(6))
+                    """,("t",t),("q",paQ),("id",basisId),("rev",revision),("policy",paPolicy),("pr",paPolicyRev),
+                    ("ref",Key(Guid.NewGuid())))==1,"profile independent basis revision "+revision);
+                return basisId;
+            }
+            var paBasis=await AppendProfileBasis(1);
+            for(int reviewer=0;reviewer<2;reviewer++)
+            {
+                Check(await Exec("""
+                    INSERT INTO c06_privacy_review_authority
+                    (tenant_id,request_id,authority_id,revision,reviewer_account_id,reviewer_membership_id,
+                     account_revision,membership_revision,authority_ref,may_assess,may_attest,valid_from_utc,valid_until_utc)
+                    SELECT @t,@q,@id,1,a.account_id,m.membership_id,a.security_revision,m.approval_revision,
+                     @ref,@assess,@attest,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 20 MINUTE
+                    FROM c05_identity_account a JOIN c05_identity_membership m ON m.account_id=a.account_id
+                    WHERE a.account_id=@a AND m.tenant_id=@t AND m.membership_id=@m
+                    """,("t",t),("q",paQ),("id",Key(Guid.NewGuid())),("ref",Key(Guid.NewGuid())),
+                    ("assess",reviewer==0?1:0),("attest",reviewer==1?1:0),("a",accounts[reviewer]),("m",members[reviewer]))==1,
+                    "profile independent reviewer authority");
+            }
+            var paReview=new Dictionary<string,string>(StringComparer.Ordinal)
+            {
+                ["requestId"]=paRequest.ToString("D"),["command"]="assess",["expectedRevision"]="0",
+                ["policyRevision"]=paPolicyRev.ToString(CultureInfo.InvariantCulture),["basisRevision"]="1",
+                ["authorityRevision"]="1",["outcome"]="further-review"
+            };
+            await FreshStep(accounts[0],factorIds[0]);
+            var paAssessProof=await Prepare("privacy/review/prepare",paReview,0);
+            var paAssessed=await Call("privacy/review/confirm",Confirm(paReview,paAssessProof,Code(0)),0);
+            Check(paAssessed.Allowed&&paAssessed.Value is C06PrivacyReviewReceipt {Revision:1,Outcome:C06PrivacyReviewOutcome.FurtherReview},
+                "profile genuine assessment MFA");
+            var paAttest=Change(Change(paReview,"command","attest"),"expectedRevision","1");
+            await FreshStep(accounts[1],factorIds[1]);
+            var paAttestProof=await Prepare("privacy/review/prepare",paAttest,1);
+            var paAttested=await Call("privacy/review/confirm",Confirm(paAttest,paAttestProof,Code(1)),1);
+            Check(paAttested.Allowed&&paAttested.Value is C06PrivacyReviewReceipt {Revision:2,Outcome:C06PrivacyReviewOutcome.FurtherReview},
+                "profile independent attestation MFA");
+            var paAttestation=Key(((C06PrivacyReviewReceipt)paAttested.Value!).EventId);
+            var paHandler=Key(Guid.Parse("7f060011-a001-4000-8000-000000000001"));
+            var paTarget=Key(Guid.NewGuid());var paPlan=Key(Guid.NewGuid());var paTemplate=Key(Guid.NewGuid());
+            async Task StageProfileVersion(long revision)
+            {
+                var verifiedRef=Key(Guid.NewGuid());
+                Check(await Exec("""
+                    INSERT INTO c06_privacy_resolution_target
+                    (tenant_id,request_id,target_id,revision,subject_account_id,handler_id,handler_revision,
+                     verification_ref,protected_records_excluded,verified_at_utc)
+                    VALUES(@t,@q,@id,@rev,@subject,@handler,1,@ref,1,UTC_TIMESTAMP(6))
+                    """,("t",t),("q",paQ),("id",paTarget),("rev",revision),("subject",catalogSubject),
+                    ("handler",paHandler),("ref",verifiedRef))==1,"profile independent target revision "+revision);
+                byte[] protectedProfile,profilePhoto;long photoState;DateTime updated;
+                await using(var cmd=new MySqlCommand("""
+                    SELECT protected_profile,photo_state,photo_png,updated_at_utc
+                    FROM c05_identity_scoped_profile WHERE tenant_id=@t AND account_id=@a
+                    """,db))
+                {
+                    cmd.Parameters.AddWithValue("@t",t);cmd.Parameters.AddWithValue("@a",catalogSubject);
+                    await using var reader=await cmd.ExecuteReaderAsync(ct);
+                    Check(await reader.ReadAsync(ct),"profile exact target source row");
+                    protectedProfile=(byte[])reader.GetValue(0);photoState=Convert.ToInt64(reader.GetValue(1));
+                    profilePhoto=reader.IsDBNull(2)?Array.Empty<byte>():(byte[])reader.GetValue(2);updated=reader.GetDateTime(3);
+                }
+                using(var stream=new MemoryStream())
+                {
+                    using var writer=new BinaryWriter(stream,Encoding.UTF8,true);
+                    writer.Write("CRECISOL/C06/profile-access-target/v1");writer.Write(t);writer.Write(catalogSubject);
+                    writer.Write(paQ);writer.Write(paTarget);writer.Write(revision);writer.Write(updated.Ticks);
+                    writer.Write(protectedProfile.Length);writer.Write(protectedProfile);writer.Write(photoState);
+                    writer.Write(profilePhoto.Length);writer.Write(profilePhoto);writer.Flush();
+                    var encoded=stream.ToArray();var commitment=HMACSHA256.HashData(tokenKey,encoded);
+                    try
+                    {
+                        Check(await Exec("""
+                            INSERT INTO c06_privacy_profile_access_target
+                            (tenant_id,request_id,target_revision,target_id,subject_account_id,verification_ref,profile_updated_at_utc,profile_commitment)
+                            VALUES(@t,@q,@rev,@target,@subject,@ref,@updated,@commitment)
+                            """,("t",t),("q",paQ),("rev",revision),("target",paTarget),("subject",catalogSubject),
+                            ("ref",verifiedRef),("updated",updated),("commitment",commitment))==1,"profile version independently committed");
+                    }
+                    finally{CryptographicOperations.ZeroMemory(encoded);CryptographicOperations.ZeroMemory(commitment);
+                        CryptographicOperations.ZeroMemory(protectedProfile);CryptographicOperations.ZeroMemory(profilePhoto);
+                        if(stream.TryGetBuffer(out var buffer))CryptographicOperations.ZeroMemory(buffer.AsSpan());}
+                }
+                Check(await Exec("""
+                    INSERT INTO c06_privacy_resolution_plan
+                    (tenant_id,request_id,plan_id,revision,attestation_id,attestation_revision,policy_id,policy_revision,
+                     basis_id,basis_revision,response_template_id,response_template_revision,handler_id,handler_revision,target_id,target_revision,
+                     effect_code,approval_ref,protected_records_excluded,valid_from_utc,valid_until_utc)
+                    VALUES(@t,@q,@id,@rev,@att,2,@policy,@pr,@basis,1,@template,1,@handler,1,@target,@rev,2,@ref,1,
+                     UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE)
+                    """,("t",t),("q",paQ),("id",paPlan),("rev",revision),("att",paAttestation),("policy",paPolicy),("pr",paPolicyRev),
+                    ("basis",paBasis),("template",paTemplate),("handler",paHandler),("target",paTarget),("ref",Key(Guid.NewGuid())))==1,
+                    "profile exact plan revision "+revision);
+            }
+            Check(await Exec("""
+                INSERT INTO c06_privacy_resolution_recipient
+                (tenant_id,request_id,recipient_id,revision,subject_account_id,verification_ref,valid_from_utc,valid_until_utc)
+                VALUES(@t,@q,@id,1,@subject,@ref,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE)
+                """,("t",t),("q",paQ),("id",Key(Guid.NewGuid())),("subject",catalogSubject),("ref",Key(Guid.NewGuid())))==1,
+                "profile exact recipient");
+            await StageProfileVersion(1);
+            Check(await Exec("""
+                INSERT INTO c06_privacy_resolution_authority
+                (tenant_id,request_id,authority_id,revision,resolver_account_id,resolver_membership_id,account_revision,
+                 membership_revision,approval_ref,effect_code,valid_from_utc,valid_until_utc)
+                SELECT @t,@q,@id,1,a.account_id,m.membership_id,a.security_revision,m.approval_revision,
+                 @ref,2,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE
+                FROM c05_identity_account a JOIN c05_identity_membership m ON m.account_id=a.account_id
+                WHERE a.account_id=@a AND m.tenant_id=@t AND m.membership_id=@m
+                """,("t",t),("q",paQ),("id",Key(Guid.NewGuid())),("ref",Key(Guid.NewGuid())),("a",accounts[2]),("m",members[2]))==1,
+                "profile independent resolution authority");
+            const string paPrepare="privacy/profile-access/prepare",paConfirm="privacy/profile-access/confirm",paRead="privacy/profile-access/read";
+            var paFields=new Dictionary<string,string>(StringComparer.Ordinal)
+            {["requestId"]=paRequest.ToString("D"),["expectedRevision"]="0",["planRevision"]="1",
+             ["recipientRevision"]="1",["authorityRevision"]="1",["attestationRevision"]="2"};
+            await Deny(paPrepare,paFields,"profile disabled by default",4);
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED","true");
+            await Deny(paPrepare,paFields,"profile reviewer cannot resolve",0);
+            await Deny(paPrepare,paFields,"profile subject cannot self resolve",5);
+            await Deny(prepare,paFields,"profile category cannot pass notice-only path",4);
+            var paProof1=await Prepare(paPrepare,paFields,4);
+            var paCounter=await Counter();
+            Check((await Call("profile/save",Change(paProfile,"displayName","Synthetic Profile V2"),5)).Allowed,
+                "profile changed through real subject path");
+            var paPixels=new byte[64*64*4];
+            Array.Fill(paPixels,(byte)127);
+            Check((await Call("profile/photo-upload",new(StringComparer.Ordinal){["pixels"]=Convert.ToBase64String(paPixels)},5)).Allowed,
+                "profile actual raster saved");
+            var paExpectedPng=Convert.ToBase64String(C06ProtectedContent.EncodePhoto(paPixels));
+            await Deny(paConfirm,Confirm(paFields,paProof1,Code(2)),"profile changed target denies old MFA intent",4);
+            async Task<long> ProfileEvents()=>Convert.ToInt64(await Scalar(
+                "SELECT COUNT(*) FROM c06_privacy_notice_event WHERE tenant_id=@t AND request_id=@q",("t",t),("q",paQ)));
+            async Task<long> ProfileConsumed()=>Convert.ToInt64(await Scalar(
+                "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE tenant_id=@t AND request_id=@q AND consumed_at_utc IS NOT NULL",
+                ("t",t),("q",paQ)));
+            Check(await ProfileEvents()==0&&await ProfileConsumed()==0&&Equals(paCounter,await Counter()),
+                "profile changed source preserves proof counter and publication");
+            await StageProfileVersion(2);
+            var paCurrent=Change(paFields,"planRevision","2");
+            await Deny(paConfirm,Confirm(paCurrent,paProof1,Code(2)),"profile superseded proof cannot follow new version",4);
+            await FreshStep(accounts[2],factorIds[2]);
+            var paProof2=await Prepare(paPrepare,paCurrent,4);
+            try
+            {
+                var failed=await Call(paConfirm,Confirm(paCurrent,paProof2,Code(2)),4,target:rollbackFlow);
+                Check(!failed.Allowed,"profile late publication failure denied");
+            }
+            catch(MySqlException ex) when(ex.Number==1142){Check(true,"profile late publication failure denied");}
+            Check(await ProfileEvents()==0&&await ProfileConsumed()==0&&Equals(paCounter,await Counter()),
+                "profile rollback preserves proof counter and publication");
+            var paPublished=await Call(paConfirm,Confirm(paCurrent,paProof2,Code(2)),4);
+            Check(paPublished.Allowed&&paPublished.Value is C06ProfileAccessPublication {Revision:1},
+                "profile actual MFA publication contains receipt only");
+            var paReceipt=(C06ProfileAccessPublication)paPublished.Value!;
+            var paSelector=new Dictionary<string,string>(StringComparer.Ordinal)
+            {["requestId"]=paRequest.ToString("D"),["publicationId"]=paReceipt.PublicationId.ToString("D")};
+            await Deny(paRead,paSelector,"profile resolver cannot read private data",4);
+            await Deny(paRead,paSelector,"profile same-tenant reviewer denied",0);
+            await Deny(paRead,paSelector,"profile foreign host denied",5,"delegation-b.example.test");
+            await Deny(paRead,Change(paSelector,"publicationId",Guid.NewGuid().ToString("D")),"profile forged publication denied",5);
+            await Deny(paRead,Change(paSelector,"subjectId",Guid.NewGuid().ToString("D")),"profile browser subject selector denied",5);
+            await Deny(read,paSelector,"profile generic notice route cannot disclose data",5);
+            var paOpened=await Call(paRead,paSelector,5);
+            Check(paOpened.Allowed&&paOpened.Value is C06ProfileAccessProjection paProjection&&paProjection.Publication==paReceipt&&
+                paProjection.DisplayName=="Synthetic Profile V2"&&paProjection.Language=="es-HN"&&
+                paProjection.TimeZone=="America/Tegucigalpa"&&paProjection.PhotoPngBase64==paExpectedPng,
+                "profile subject receives exact actual profile and canonical raster");
+            await Deny(paConfirm,Confirm(paCurrent,paProof2,Code(2)),"profile committed MFA replay denied",4);
+            await AppendProfileBasis(2);
+            await Deny(paRead,paSelector,"profile superseded basis denies disclosure without profile change",5);
+            Check(await ProfileEvents()==1&&await ProfileConsumed()==1&&!Equals(paCounter,await Counter()),
+                "profile one immutable publication and one real MFA proof");
+            Console.WriteLine($"PASS C06-11 PROFILE ACCESS MFA MYSQL cumulative checks={checks}; isolated profile only");
+
         }
         finally
         {
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",null);

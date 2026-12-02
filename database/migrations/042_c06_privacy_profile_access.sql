@@ -28,7 +28,7 @@ BEGIN
      AND t.target_id=NEW.target_id AND t.revision=NEW.target_revision
      AND t.verification_ref=NEW.verification_ref AND t.withdrawn_at_utc IS NULL
      AND t.protected_records_excluded=1 AND t.handler_id=UNHEX('7F060011A00140008000000000000001') AND t.handler_revision=1
-     AND pf.updated_at_utc=NEW.profile_updated_at_utc
+     AND pf.updated_at_utc=NEW.profile_updated_at_utc AND pf.photo_state IN(0,2)
      AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_target n WHERE n.tenant_id=t.tenant_id
        AND n.request_id=t.request_id AND n.revision>t.revision))
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 profile access target denied'; END IF;
@@ -121,7 +121,7 @@ BEGIN
              AND rt.target_id=p.target_id AND rt.handler_id=p.handler_id AND rt.handler_revision=p.handler_revision
              AND rt.subject_account_id=q.account_id AND pa.subject_account_id=q.account_id
              AND rt.withdrawn_at_utc IS NULL AND rt.protected_records_excluded=1
-             AND pf.updated_at_utc=pa.profile_updated_at_utc
+             AND pf.updated_at_utc=pa.profile_updated_at_utc AND pf.photo_state IN(0,2)
              AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_target newer_target WHERE newer_target.tenant_id=rt.tenant_id
                AND newer_target.request_id=rt.request_id AND newer_target.revision>rt.revision))))
      AND p.withdrawn_at_utc IS NULL AND p.protected_records_excluded=1
@@ -257,7 +257,7 @@ BEGIN
              AND rt.target_id=p.target_id AND rt.handler_id=p.handler_id AND rt.handler_revision=p.handler_revision
              AND rt.subject_account_id=q.account_id AND pa.subject_account_id=q.account_id
              AND rt.withdrawn_at_utc IS NULL AND rt.protected_records_excluded=1
-             AND pf.updated_at_utc=pa.profile_updated_at_utc
+             AND pf.updated_at_utc=pa.profile_updated_at_utc AND pf.photo_state IN(0,2)
              AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_target newer_target WHERE newer_target.tenant_id=rt.tenant_id
                AND newer_target.request_id=rt.request_id AND newer_target.revision>rt.revision))))
      AND p.withdrawn_at_utc IS NULL AND p.protected_records_excluded=1
@@ -356,7 +356,7 @@ SELECT 1 FROM c06_privacy_notice_confirmation c JOIN c06_privacy_request q ON q.
              AND rt.target_id=p.target_id AND rt.handler_id=p.handler_id AND rt.handler_revision=p.handler_revision
              AND rt.subject_account_id=q.account_id AND pa.subject_account_id=q.account_id
              AND rt.withdrawn_at_utc IS NULL AND rt.protected_records_excluded=1
-             AND pf.updated_at_utc=pa.profile_updated_at_utc
+             AND pf.updated_at_utc=pa.profile_updated_at_utc AND pf.photo_state IN(0,2)
              AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_target newer_target WHERE newer_target.tenant_id=rt.tenant_id
                AND newer_target.request_id=rt.request_id AND newer_target.revision>rt.revision))))
      AND p.withdrawn_at_utc IS NULL AND p.protected_records_excluded=1

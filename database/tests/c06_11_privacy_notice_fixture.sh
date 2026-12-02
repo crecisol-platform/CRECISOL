@@ -81,6 +81,8 @@ for principal in c06_privacy_notice_test c06_privacy_notice_rollback_test; do
        GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_review_confirmation TO '$principal'@'%';
        GRANT UPDATE(consumed_at_utc,accepted_step) ON crecisol_c05.c06_privacy_review_confirmation TO '$principal'@'%';
        GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_review_provenance TO '$principal'@'%';
+       GRANT SELECT ON crecisol_c05.c06_privacy_resolution_target TO '$principal'@'%';
+       GRANT SELECT ON crecisol_c05.c06_privacy_profile_access_target TO '$principal'@'%';
        GRANT SELECT ON crecisol_c05.c06_privacy_resolution_recipient TO '$principal'@'%';
        GRANT SELECT ON crecisol_c05.c06_privacy_resolution_plan TO '$principal'@'%';
        GRANT SELECT ON crecisol_c05.c06_privacy_resolution_authority TO '$principal'@'%';
@@ -90,6 +92,10 @@ for principal in c06_privacy_notice_test c06_privacy_notice_rollback_test; do
        GRANT SELECT ON crecisol_c05.c06_privacy_notice_event TO '$principal'@'%';"
 done
 sql "GRANT INSERT ON crecisol_c05.c06_privacy_notice_event TO 'c06_privacy_notice_test'@'%';
+     GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_review_policy TO 'c06_delegation_fixture_test'@'%';
+     GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_resolution_target TO 'c06_delegation_fixture_test'@'%';
+     GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_profile_access_target TO 'c06_delegation_fixture_test'@'%';
+     GRANT SELECT ON crecisol_c05.c05_identity_scoped_profile TO 'c06_delegation_fixture_test'@'%';
      GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_resolution_recipient TO 'c06_delegation_fixture_test'@'%';
      GRANT UPDATE(withdrawn_at_utc) ON crecisol_c05.c06_privacy_resolution_recipient TO 'c06_delegation_fixture_test'@'%';
      GRANT SELECT,INSERT ON crecisol_c05.c06_privacy_resolution_plan TO 'c06_delegation_fixture_test'@'%';
@@ -121,10 +127,21 @@ C06_DELEGATION_FIXTURE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c
 C06_PRIVACY_NOTICE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_privacy_notice_test;Password=$notice_runtime_password;SslMode=None;Pooling=False" \
 C06_PRIVACY_NOTICE_ROLLBACK_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_privacy_notice_rollback_test;Password=$notice_rollback_password;SslMode=None;Pooling=False" \
   dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj"
-assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "1" "exact one protected notice"
-assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL" "1" "exact one consumed notice proof"
-assert "SELECT COUNT(*) FROM c06_privacy_review_provenance" "12" "four original plus eight genuine catalog review MFA transitions"
-assert "SELECT COUNT(*) FROM c06_privacy_request WHERE disposition_state='pending'" "8" "four original plus four genuine catalog requests remain pending"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_event WHERE status_code IN(1,2,3)" "1" "exact one protected notice"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL AND outcome_code IN(1,2,3)" "1" "exact one consumed notice proof"
+assert "SELECT COUNT(*) FROM c06_privacy_review_provenance v WHERE NOT EXISTS(SELECT 1 FROM c06_privacy_profile_access_target pa WHERE pa.tenant_id=v.tenant_id AND pa.request_id=v.request_id)" "12" "four original plus eight genuine catalog review MFA transitions"
+assert "SELECT COUNT(*) FROM c06_privacy_review_provenance" "14" "profile adds exactly two genuine review proofs"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "2" "historical notice and profile publication"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_event WHERE status_code=4 AND category_execution_id IS NOT NULL" "1" "one actual profile access publication"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL" "2" "historical and category MFA proof consumed once each"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE outcome_code=4 AND consumed_at_utc IS NOT NULL" "1" "one consumed profile proof"
+assert "SELECT COUNT(*) FROM c06_privacy_profile_access_target" "2" "two immutable approved profile versions"
+assert "SELECT COUNT(DISTINCT request_id) FROM c06_privacy_profile_access_target" "1" "exact one category request"
+assert "SELECT COUNT(*) FROM c05_identity_audit WHERE action_code='privacy/profile-access/confirm' AND outcome_code=1" "1" "profile successful confirm audit committed exactly once"
+reject "UPDATE c06_privacy_profile_access_target SET profile_commitment=profile_commitment" "profile target update denied" 1644
+reject "DELETE FROM c06_privacy_profile_access_target" "profile target deletion denied" 1644
+assert "SELECT COUNT(*) FROM c06_privacy_request q WHERE disposition_state='pending' AND NOT EXISTS(SELECT 1 FROM c06_privacy_profile_access_target pa WHERE pa.tenant_id=q.tenant_id AND pa.request_id=q.request_id)" "8" "four original plus four genuine catalog requests remain pending"
+assert "SELECT COUNT(*) FROM c06_privacy_request WHERE disposition_state='pending'" "9" "profile publication is not legal fulfilment or disposition"
 assert "SELECT COUNT(*) FROM c06_privacy_request WHERE account_id=UNHEX('$notice_catalog_subject') AND right_code='access' AND category_code='identity'" "4" "exact four extra real catalog receipts"
 assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority WHERE resolver_account_id=UNHEX(REPEAT('37',16)) AND effect_code=1 AND revoked_at_utc IS NOT NULL" "2" "exact two catalog authorities revoked"
 assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority WHERE resolver_account_id=UNHEX(REPEAT('37',16)) AND effect_code=1 AND revision>1" "80" "eighty independent historical source revisions retained"
@@ -198,8 +215,8 @@ assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head WHERE $notice
 sql "UPDATE c06_privacy_resolution_authority SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE $notice_race_filter AND revision=1"
 assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head WHERE $notice_race_filter AND revision=2 AND revoked_at_utc IS NULL" "1" "notice historical revocation never replaces current head"
 assert "$notice_head_drift" "0" "notice projection remains canonical after rollback and concurrent writes"
-assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "1" "notice head race creates no publication"
-assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL" "1" "notice head race consumes no additional proof"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_event WHERE status_code IN(1,2,3)" "1" "notice head race creates no publication"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL AND outcome_code IN(1,2,3)" "1" "notice head race consumes no additional proof"
 # Reversal on populated history: only the reconstructible projection goes.
 notice_authority_count="$(sql "SELECT COUNT(*) FROM c06_privacy_resolution_authority")"
 notice_head_count="$(sql "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head")"
@@ -217,9 +234,14 @@ reject "DELETE FROM c06_privacy_notice_event" "notice history immutable" 1644
 reject "UPDATE c06_privacy_notice_confirmation SET consumed_at_utc=NULL,accepted_step=NULL WHERE consumed_at_utc IS NOT NULL" "notice consumed proof cannot revive" 1644
 reject "DELETE FROM c06_privacy_notice_confirmation" "notice proof history immutable" 1644
 reject "INSERT INTO c06_privacy_notice_event(tenant_id,request_id,revision,event_id,publication_id,subject_account_id,attestation_revision,status_code,challenge_hmac,recorded_at_utc) VALUES($T,$Q_access,1,UNHEX(REPEAT('81',16)),UNHEX(REPEAT('82',16)),$A,2,1,UNHEX(REPEAT('83',32)),UTC_TIMESTAMP(6))" "notice cannot be manufactured without proof" 1644
+if error="$(apply "$profile_down" 2>&1)"; then echo "FAIL populated profile access reversal" >&2; exit 1; fi
+[[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 profile access history must be preserved"* ]]
+assert "SELECT COUNT(*) FROM c06_privacy_profile_access_target" "2" "refused profile reversal preserves both versions"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_event WHERE status_code=4" "1" "refused profile reversal preserves publication"
 if error="$(apply "$notice_down" 2>&1)"; then echo "FAIL populated notice reversal" >&2; exit 1; fi
 [[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 notice history must be preserved"* ]]
-assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "1" "refused notice reversal preserves publication"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_event WHERE status_code IN(1,2,3)" "1" "refused notice reversal preserves publication"
 [[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
 sql "DROP USER 'c06_privacy_notice_test'@'%','c06_privacy_notice_rollback_test'@'%';"
-echo "PASS C06-11 NOTICE SQL: real review MFA, real notice MFA and rollback, subject-only structured receipt; no category effect"
+echo "PASS C06-11 NOTICE SQL: real review MFA, real notice MFA and rollback, subject-only structured receipt; no category effect in notice path"
+echo "PASS C06-11 PROFILE ACCESS SQL: real MFA, version change, rollback, subject-only projection and history preservation"

@@ -44,7 +44,7 @@ public sealed partial class MySqlOperationalIdentityFlow
               AND q.right_code='access' AND q.category_code='profile' AND q.identity_state='mfa-verified'
               AND rt.target_id=@target AND rt.revision=@rev AND rt.handler_id=@handler AND rt.handler_revision=1
               AND rt.withdrawn_at_utc IS NULL AND rt.protected_records_excluded=1 AND rt.verified_at_utc<=@now
-              AND pf.updated_at_utc=pa.profile_updated_at_utc
+              AND pf.updated_at_utc=pa.profile_updated_at_utc AND pf.photo_state IN(0,2)
               AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_target newer WHERE newer.tenant_id=rt.tenant_id
                 AND newer.request_id=rt.request_id AND newer.revision>rt.revision)
             LIMIT 1 FOR SHARE
@@ -76,11 +76,25 @@ public sealed partial class MySqlOperationalIdentityFlow
             JOIN c06_privacy_resolution_recipient rp ON rp.tenant_id=c.tenant_id AND rp.request_id=c.request_id
               AND rp.recipient_id=c.recipient_id AND rp.revision=c.recipient_revision AND rp.subject_account_id=q.account_id
             JOIN c06_privacy_review_policy pol ON pol.tenant_id=p.tenant_id AND pol.policy_id=p.policy_id AND pol.revision=p.policy_revision
+            JOIN c06_privacy_review_basis b ON b.tenant_id=p.tenant_id AND b.request_id=p.request_id
+              AND b.basis_id=p.basis_id AND b.revision=p.basis_revision
+              AND b.policy_id=pol.policy_id AND b.policy_revision=pol.revision
+            JOIN c06_privacy_review_event att ON att.tenant_id=p.tenant_id AND att.request_id=p.request_id
+              AND att.event_id=p.attestation_id AND att.revision=p.attestation_revision
             WHERE n.tenant_id=@t AND n.request_id=@q AND n.publication_id=@p AND n.subject_account_id=@a
               AND n.status_code=4 AND n.category_execution_id IS NOT NULL
               AND q.right_code='access' AND q.category_code='profile' AND q.identity_state='mfa-verified'
               AND c.outcome_code=4 AND c.consumed_at_utc=n.recorded_at_utc AND c.accepted_step IS NOT NULL
               AND c.expected_revision=n.revision-1 AND p.effect_code=2 AND p.handler_id=@handler AND p.handler_revision=1
+              AND p.protected_records_excluded=1 AND c.attestation_id=att.event_id AND c.attestation_revision=att.revision
+              AND n.attestation_revision=att.revision AND att.command_code=2 AND att.outcome_code=4
+              AND att.basis_id=b.basis_id AND att.basis_revision=b.revision
+              AND att.policy_id=pol.policy_id AND att.policy_revision=pol.revision
+              AND b.applicability=1 AND b.identity_ref IS NOT NULL AND b.purpose_ref IS NOT NULL
+              AND b.legal_ref IS NOT NULL AND b.retention_ref IS NOT NULL AND b.hold_ref IS NOT NULL
+              AND b.retention_state<>0 AND b.hold_state<>0
+              AND NOT EXISTS(SELECT 1 FROM c06_privacy_review_basis newer WHERE newer.tenant_id=b.tenant_id
+                AND newer.request_id=b.request_id AND newer.revision>b.revision)
               AND p.withdrawn_at_utc IS NULL AND p.valid_from_utc<=UTC_TIMESTAMP(6) AND p.valid_until_utc>UTC_TIMESTAMP(6)
               AND rp.withdrawn_at_utc IS NULL AND rp.valid_from_utc<=UTC_TIMESTAMP(6) AND rp.valid_until_utc>UTC_TIMESTAMP(6)
               AND pol.withdrawn_at_utc IS NULL AND pol.valid_from_utc<=UTC_TIMESTAMP(6) AND pol.valid_until_utc>UTC_TIMESTAMP(6)
@@ -102,22 +116,32 @@ public sealed partial class MySqlOperationalIdentityFlow
         var scope=new C06PrivacyReviewScope(DbTenant(tenant),DbActor(actor),request,"access","profile");
         var target=await ReadExactProfileTarget(u,scope,NoticeVersion(row,"target_id","target_revision"),Utc(row,"trusted_now_utc"));
         if(target is null)return new(false);
+        var projection=DecodeProfileAccess(tenant,actor,target,
+            new(request,publication,Number(row,"revision"),Utc(row,"recorded_at_utc")));
+        if(projection is null)return new(false);
+        u.Subject=actor;
+        return new(true,projection);
+    }
+
+    // Confirm must prove that the committed snapshot is readable, not merely
+    // that a pointer exists. Only the subject path returns the decoded value.
+    private C06ProfileAccessProjection? DecodeProfileAccess(byte[] tenant,byte[] subject,
+        Dictionary<string,object> target,C06ProfileAccessPublication publication)
+    {
         byte[]? plain=null;byte[]? canonical=null;
         try
         {
-            plain=Unprotect(Bytes(target,"protected_profile"),"scoped-profile:"+Hex(tenant)+Hex(actor));
+            plain=Unprotect(Bytes(target,"protected_profile"),"scoped-profile:"+Hex(tenant)+Hex(subject));
             var profile=JsonSerializer.Deserialize<ScopedProfile>(plain);
-            if(profile is null||profile.DisplayName is null||profile.Language is null||profile.TimeZone is null)return new(false);
+            if(profile is null||profile.DisplayName is null||profile.Language is null||profile.TimeZone is null)return null;
             var state=Number(target,"photo_state");
             if(state==2)canonical=CanonicalProfilePng.Normalize(Bytes(target,"photo_png"));
-            else if(state is not (0 or 1))return new(false);
-            u.Subject=actor;
-            return new(true,new C06ProfileAccessProjection(
-                new(request,publication,Number(row,"revision"),Utc(row,"recorded_at_utc")),
-                profile.DisplayName,profile.Language,profile.TimeZone,canonical is null?null:Convert.ToBase64String(canonical)));
+            else if(state!=0)return null;
+            return new C06ProfileAccessProjection(publication,profile.DisplayName,profile.Language,profile.TimeZone,
+                canonical is null?null:Convert.ToBase64String(canonical));
         }
         catch(Exception ex) when(ex is CryptographicException or JsonException or InvalidOperationException)
-        {return new(false);}
+        {return null;}
         finally{if(plain is not null)CryptographicOperations.ZeroMemory(plain);if(canonical is not null)CryptographicOperations.ZeroMemory(canonical);}
     }
 }

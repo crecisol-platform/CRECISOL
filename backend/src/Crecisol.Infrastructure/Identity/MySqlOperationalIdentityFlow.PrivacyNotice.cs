@@ -549,8 +549,10 @@ public sealed partial class MySqlOperationalIdentityFlow
                 Guid? executionId=profileAccess?Guid.NewGuid():null;
                 if(profileAccess)
                 {
-                    if(await ReadExactProfileTarget(u,i.Scope,i.Target!,now) is null)
-                        throw new InvalidOperationException("Approved profile version changed.");
+                    var exactProfile=await ReadExactProfileTarget(u,i.Scope,i.Target!,now);
+                    if(exactProfile is null||DecodeProfileAccess(tenant,subject,exactProfile,
+                        new(i.Scope.RequestId,publicationId,revision,now)) is null)
+                        throw new InvalidOperationException("Approved profile version is unavailable.");
                     if(await u.Run("""
                         INSERT INTO c06_privacy_notice_event
                         (tenant_id,request_id,revision,event_id,previous_revision,previous_event_id,publication_id,
