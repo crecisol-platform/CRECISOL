@@ -20,6 +20,8 @@ PATHS=PATHS | {"database/migrations/039_c06_root_policy_revision.sql","database/
 PATHS=PATHS | {"database/migrations/040_c06_root_mfa_evidence.sql","database/migrations/040_c06_root_mfa_evidence.down.sql"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootMfaProofLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/RootMfaProofFixture.cs","database/tests/c06_11_root_mfa_proof_fixture.sh"}
 PATHS=PATHS | {"database/migrations/041_c06_root_governance_event.sql","database/migrations/041_c06_root_governance_event.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceWriter.cs"}
+PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","database/migrations/042_c06_privacy_profile_access.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs"}
+
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -457,6 +459,9 @@ def historical_product_end():
         need((ROOT/path).read_text(encoding="utf-8").strip()==expected_text,
              "historical audit modified beyond exact successor change: "+path)
     return BASE
+
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].append(["        // Laboratory role administration: no normative grant.","        if (r.Operation is \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\")\n            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);\n        // Laboratory role administration: no normative grant."])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["            or \"owner/roles/prepare\" or \"owner/roles/confirm\"","            or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\"\n            or \"owner/roles/prepare\" or \"owner/roles/confirm\""])
 
 def main():
     historical_product_end()
