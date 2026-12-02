@@ -59,3 +59,15 @@ public sealed record C06PrivacyNoticePage(IReadOnlyList<C06PrivacyNoticeInspecti
     public const int PageSize=3;
     public override string ToString()=>"C06PrivacyNoticePage[redacted;not_a_grant]";
 }
+
+/// <summary>Internal access publication receipt, not legal closure.</summary>
+public sealed record C06ProfileAccessPublication(Guid RequestId,Guid PublicationId,long Revision,DateTimeOffset RecordedAtUtc)
+{
+    public override string ToString()=>"C06ProfileAccessPublication[redacted]";
+}
+/// <summary>Actual subject-only projection of the exact approved profile version.</summary>
+public sealed record C06ProfileAccessProjection(C06ProfileAccessPublication Publication,string DisplayName,
+    string Language,string TimeZone,string? PhotoPngBase64)
+{
+    public override string ToString()=>"C06ProfileAccessProjection[redacted]";
+}
