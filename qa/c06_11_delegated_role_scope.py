@@ -15,6 +15,7 @@ PATHS=PATHS | {"database/migrations/037_c06_privacy_notice_queue_index.sql","dat
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06RootGovernancePolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/RootGovernanceContracts.cs"}
 PATHS=PATHS | {"database/migrations/038_c06_root_governance_sources.sql","database/migrations/038_c06_root_governance_sources.down.sql","database/tests/c06_11_root_governance_sources_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/RootGovernanceSourcesFixture.cs"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06RootIntentCommitment.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/RootIntentCommitmentContracts.cs"}
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -2510,6 +2511,28 @@ def main():
                       "binding withdrawal alone denies current authority",
                       "retirement alone denies otherwise-current ratifier and binding"):
         need(invariant in root_reader_tests,"root reader test missing "+invariant)
+    root_intent=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06RootIntentCommitment.cs").read_text(encoding="utf-8")
+    root_intent_tests=(ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/RootIntentCommitmentContracts.cs").read_text(encoding="utf-8")
+    root_intent_project=(ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj").read_text(encoding="utf-8")
+    for invariant in ('"CRECISOL/C06/root-intent/v1"u8',"HMACSHA256.HashData(intentKey",
+                      "intentKey.Length!=32","writer.Write(i.PolicyRevision)","Time(i.DeadlineUtc)",
+                      "G(i.RequestId);Scope(i.Scope)","G(i.Owner.Value);G(i.OwnerMembershipId);G(i.RootReference)",
+                      "writer.Write(t.CatalogRevision)","G(t.SourceGrantId);writer.Write(t.SourceGrantRevision)",
+                      "G(t.ResourceOwner.Value);writer.Write(t.MayAssign);writer.Write(t.MayRevoke)",
+                      "G(r.Reference);writer.Write(r.Revision);Scope(c.Scope);G(c.Actor.Value)",
+                      "G(r.ResourceOwner.Value);Time(r.RecordedAtUtc);OptionalTime(r.WithdrawnAtUtc)",
+                      "CryptographicOperations.ZeroMemory(stream.GetBuffer())"):
+        need(invariant in root_intent,"root intent binding missing "+invariant)
+    need("using MySql" not in root_intent and "HttpContext" not in root_intent and
+         "RootIntentCommitmentContracts.Run(Check);" in owner_runner and
+         '<Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06RootIntentCommitment.cs"' in root_intent_project and
+         "backend/src/Crecisol.Infrastructure/Authorization/C06RootIntentCommitment.cs" in workflow and "backend/tests/Crecisol.C06Delegation.ContractsTests/RootIntentCommitmentContracts.cs" in workflow,
+         "root intent commitment must remain isolated and exercised in contracts")
+    for invariant in ("91EFDDB7D0442F60E1E9ACC2A54DB17835F6D77A3D77F178D57C331700A1F5D7",
+                      "C16C4AFC8AF6F5B5965EA09D5D0760B0A2BDBFC732B2E4EAC8A9FD943B15F673",
+                      "deadline microsecond","historic source revision","historic owner mismatch",
+                      "mixed shape","terminal historic root","dedicated key binding"):
+        need(invariant in root_intent_tests,"root intent independent contract missing "+invariant)
     print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
 
 if __name__=="__main__":

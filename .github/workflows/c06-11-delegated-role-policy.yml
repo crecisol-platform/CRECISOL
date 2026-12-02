@@ -54,6 +54,8 @@ on:
       - 'database/migrations/038_c06_root_governance_sources.down.sql'
       - 'database/tests/c06_11_root_governance_sources_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceSources.cs'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/C06RootIntentCommitment.cs'
+      - 'backend/tests/Crecisol.C06Delegation.ContractsTests/RootIntentCommitmentContracts.cs'
       - 'backend/tests/Crecisol.C06Delegation.MySqlTests/RootGovernanceSourcesFixture.cs'
       - 'backend/src/Crecisol.Domain/Authorization/C06RootGovernancePolicy.cs'
       - 'backend/tests/Crecisol.C06Delegation.ContractsTests/RootGovernanceContracts.cs'
