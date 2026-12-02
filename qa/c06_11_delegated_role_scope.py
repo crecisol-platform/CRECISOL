@@ -2617,8 +2617,15 @@ def main():
     for invariant in ("new OperationalIdentityCrypto(","TotpSha1Verifier.ComputeCode",
                       "rollback reverts proof and global counter together","consumed challenge cannot replay",
                       "C05 accepted step cannot replay on new root request","changed exact intent commitment denied",
-                      "ratifier rolled back until exact root finalizer exists","revoked current ratifier session denied"):
+                      "ratifier rolled back until exact root finalizer exists","revoked current ratifier session denied",
+                      "C05 accepted step cannot replay across authorized tenants",
+                      "ratifier cannot consume without transactional finalizer",
+                      "withdrawn proposer authority denies prepared ratification"):
         need(invariant in root_mfa_test,"root MFA real integration test missing "+invariant)
+    for invariant in ("ReadConsumedProposal(intent,digest","proposal.Proof.ConsumedAtUtc>issued",
+                      "p.Proof.FactorId!=r.Bound.Source.Authority.FactorId",
+                      "finalizeRatification!(evidence,ct)","stage==C06RootGovernanceStage.Ratify)!=(finalizeRatification is not null)"):
+        need(invariant in root_mfa,"root ratification finalizer or current proposal boundary missing "+invariant)
     for invariant in ("independent operator quotas persist despite rollback","root proof writer privilege denied",
                       "populated rollback preserves root MFA history","root proof creates no private grant"):
         need(invariant in root_mfa_fixture,"root MFA SQL oracle missing "+invariant)

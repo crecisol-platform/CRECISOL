@@ -7,6 +7,12 @@ using MySqlConnector;
 
 namespace Crecisol.Infrastructure.Authorization;
 
+internal sealed record C06RootMfaRatificationEvidence(C06RootGovernanceAuthority Proposer,
+    C06RootGovernanceAuthority Ratifier,C06RootGovernanceProof Proposal,C06RootGovernanceProof Ratification)
+{
+    public override string ToString()=>"RootMfaRatificationEvidence[redacted;not_authorization]";
+}
+
 /// <summary>
 /// Isolated, internal C06 root MFA adapter. No HTTP/DI, no root writer.
 /// Call only from a trusted C05 server adapter: sessionHash is the existing
@@ -134,6 +140,86 @@ internal sealed class MySqlC06RootMfaProofLedger(MySqlConnection connection,MySq
         finally { if(!transferred)CryptographicOperations.ZeroMemory(seed); }
     }
 
+    private sealed record ConsumedProposal(C06RootGovernanceAuthority Authority,C06RootGovernanceProof Proof)
+    {
+        public override string ToString()=>"RootConsumedProposal[redacted]";
+    }
+
+    // Reconstruct historical session evidence from the immutable proof, not
+    // from the ratifier or a still-live proposer cookie. Revalidate the actual
+    // current proposer account, factor commitment and 038/039 authority.
+    private async Task<ConsumedProposal?> ReadConsumedProposal(C06RootGovernanceIntent intent,
+        ReadOnlyMemory<byte> digest,DateTimeOffset now,CancellationToken ct)
+    {
+        TenantActorId actor;C06RootAuthorityReference reference;Guid sessionId,proofId;
+        DateTimeOffset issued,consumed,authenticated,expires;byte[] protectedSeed;
+        await using(var cmd=Command("""
+            SELECT c.operator_id,c.authority_id,c.approval_ref,c.authority_revision,c.factor_id,
+                   c.factor_revision,c.account_revision,c.session_id,c.issued_at_utc,c.intent_digest,
+                   pr.proof_id,pr.consumed_at_utc,pr.session_authenticated_at_utc,
+                   pr.session_expires_at_utc,o.protected_seed
+            FROM c06_root_mfa_challenge c
+            JOIN c06_root_mfa_proof pr ON pr.tenant_id=c.tenant_id AND pr.request_id=c.request_id
+                AND pr.stage_code=c.stage_code AND pr.proof_id=c.challenge_id AND pr.operator_id=c.operator_id
+            JOIN c05_platform_operator o ON o.operator_id=c.operator_id
+                AND o.security_revision=c.account_revision AND o.active=1 AND o.recovery_pending=0
+            WHERE c.tenant_id=@tenant AND c.request_id=@request AND c.stage_code=1
+              AND c.root_reference=@root AND c.command_code=@command AND c.policy_revision=@policy
+              AND c.deadline_utc=@deadline AND c.deadline_utc>UTC_TIMESTAMP(6)
+            LIMIT 2 FOR SHARE
+            """,("tenant",Key(intent.Scope.Tenant.Value)),("request",Key(intent.RequestId)),
+            ("root",Key(intent.RootReference)),("command",(byte)intent.Command),
+            ("policy",intent.PolicyRevision),("deadline",intent.DeadlineUtc.UtcDateTime)))
+        await using(var rows=await cmd.ExecuteReaderAsync(ct))
+        {
+            if(!await rows.ReadAsync(ct))return null;
+            var expected=(byte[])rows.GetValue(rows.GetOrdinal("intent_digest"));
+            try { if(!CryptographicOperations.FixedTimeEquals(expected,digest.Span))return null; }
+            finally { CryptographicOperations.ZeroMemory(expected); }
+            actor=TenantActorId.From(Id(rows,"operator_id"));
+            reference=new C06RootAuthorityReference(Id(rows,"authority_id"),Id(rows,"approval_ref"),
+                rows.GetInt64(rows.GetOrdinal("authority_revision")),Id(rows,"factor_id"),
+                rows.GetInt64(rows.GetOrdinal("factor_revision")),rows.GetInt64(rows.GetOrdinal("account_revision")));
+            sessionId=Id(rows,"session_id");proofId=Id(rows,"proof_id");
+            issued=Utc(rows,"issued_at_utc");consumed=Utc(rows,"consumed_at_utc");
+            authenticated=Utc(rows,"session_authenticated_at_utc");expires=Utc(rows,"session_expires_at_utc");
+            protectedSeed=(byte[])rows.GetValue(rows.GetOrdinal("protected_seed"));
+            if(await rows.ReadAsync(ct))return null;
+        }
+        if(proofId==Guid.Empty||sessionId==Guid.Empty||authenticated>issued||issued>consumed||
+           consumed>=expires||consumed>=now||now>=intent.DeadlineUtc||
+           intent.DeadlineUtc-consumed>TimeSpan.FromMinutes(5))return null;
+        byte[] seed;
+        try { seed=unprotectSeed(protectedSeed,"platform-factor:"+Convert.ToHexString(Key(actor.Value))); }
+        catch(CryptographicException){return null;}
+        catch(ArgumentException){return null;}
+        try
+        {
+            if(seed.Length!=20||seed.AsSpan().IndexOfAnyExcept((byte)0)<0)return null;
+            var mac=C06RootFactorCommitment.Compute(factorKey.Span,seed);
+            try
+            {
+                var bound=await new MySqlC06RootGovernanceSources(connection,transaction)
+                    .ReadPolicyBoundAuthorityAsync(intent,C06RootGovernanceStage.Propose,actor,reference,now,mac,ct);
+                if(bound is null||intent.DeadlineUtc>bound.Source.Authority.UntilUtc||
+                   consumed<bound.Source.Authority.FromUtc||consumed>=bound.Source.Authority.UntilUtc)return null;
+                var authority=bound.Source.Authority;
+                var snapshot=TrustedActorSessionSnapshot.RestoreFromTrustedIdentityProvider(actor,
+                    ActorSessionState.Active,reference.AccountRevision,authenticated,consumed,expires);
+                var proof=new C06RootGovernanceProof(proofId,intent,C06RootGovernanceStage.Propose,reference.AuthorityId,
+                    reference.AuthorityRevision,reference.AccountRevision,sessionId,snapshot,
+                    reference.FactorId,reference.FactorRevision,issued,consumed);
+                return new ConsumedProposal(authority,proof);
+            }
+            finally { CryptographicOperations.ZeroMemory(mac); }
+        }
+        finally { CryptographicOperations.ZeroMemory(seed); }
+    }
+
+    private static bool Independent(ConsumedProposal p,BoundSession r)=>
+        p.Authority.Actor!=r.Session.Actor&&p.Authority.AuthorityId!=r.Bound.Source.Authority.AuthorityId&&
+        p.Proof.SessionId!=r.Session.SessionId&&p.Proof.FactorId!=r.Bound.Source.Authority.FactorId;
+
     internal async Task<Guid?> PrepareAsync(C06RootGovernanceIntent intent,C06RootGovernanceStage stage,
         C06RootAuthorityReference reference,ReadOnlyMemory<byte> sessionHash,CancellationToken ct)
     {
@@ -147,6 +233,11 @@ internal sealed class MySqlC06RootMfaProofLedger(MySqlConnection connection,MySq
             var now=await Clock(ct);
             if(!bound.Session.IsLive(now)||now>=intent.DeadlineUtc||
                intent.DeadlineUtc>now.AddMinutes(5))return null;
+            if(stage==C06RootGovernanceStage.Ratify)
+            {
+                var proposal=await ReadConsumedProposal(intent,digest,now,ct);
+                if(proposal is null||!Independent(proposal,bound))return null;
+            }
             var id=Guid.NewGuid();var s=bound.Session;
             await using var cmd=Command("""
                 INSERT INTO c06_root_mfa_challenge(tenant_id,request_id,stage_code,challenge_id,
@@ -170,10 +261,14 @@ internal sealed class MySqlC06RootMfaProofLedger(MySqlConnection connection,MySq
 
     internal async Task<C06RootGovernanceProof?> ConsumeAsync(C06RootGovernanceIntent intent,
         C06RootGovernanceStage stage,C06RootAuthorityReference reference,Guid challengeId,
-        ReadOnlyMemory<byte> sessionHash,string? code,CancellationToken ct)
+        ReadOnlyMemory<byte> sessionHash,string? code,CancellationToken ct,
+        Func<C06RootMfaRatificationEvidence,CancellationToken,Task<bool>>? finalizeRatification=null)
     {
         RequireTransaction();
-        if(challengeId==Guid.Empty||code is null||code.Length!=6||code.Any(ch=>ch is <'0' or >'9'))return null;
+        // Ratification cannot be consumed as a standalone operation. Only
+        // the eventual trusted root writer may supply the finalizer.
+        if((stage==C06RootGovernanceStage.Ratify)!=(finalizeRatification is not null)||
+           challengeId==Guid.Empty||code is null||code.Length!=6||code.Any(ch=>ch is <'0' or >'9'))return null;
         var digest=C06RootIntentCommitment.Compute(intentKey.Span,intent);
         if(digest is null)return null;
         try
@@ -205,6 +300,13 @@ internal sealed class MySqlC06RootMfaProofLedger(MySqlConnection connection,MySq
                 try { if(!CryptographicOperations.FixedTimeEquals(expected,digest))return null; }
                 finally { CryptographicOperations.ZeroMemory(expected); }
                 if(await rows.ReadAsync(ct))return null;
+            }
+            ConsumedProposal? proposal=null;
+            if(stage==C06RootGovernanceStage.Ratify)
+            {
+                proposal=await ReadConsumedProposal(intent,digest,await Clock(ct),ct);
+                if(proposal is null||!Independent(proposal,bound)||proposal.Proof.ProofId==challengeId||
+                   proposal.Proof.ConsumedAtUtc>issued)return null;
             }
             // Mandatory independently committed quota; rollback cannot erase
             // attempts. No verification (including backup codes) before quota.
@@ -241,13 +343,26 @@ internal sealed class MySqlC06RootMfaProofLedger(MySqlConnection connection,MySq
                 }
                 var snapshot=TrustedActorSessionSnapshot.RestoreFromTrustedIdentityProvider(s.Actor,ActorSessionState.Active,
                     s.AccountRevision,s.Created,now,s.Expires);
-                return new C06RootGovernanceProof(challengeId,intent,stage,reference.AuthorityId,reference.AuthorityRevision,
+                var proof=new C06RootGovernanceProof(challengeId,intent,stage,reference.AuthorityId,reference.AuthorityRevision,
                     s.AccountRevision,s.SessionId,snapshot,reference.FactorId,reference.FactorRevision,issued,now);
+                if(stage==C06RootGovernanceStage.Ratify)
+                {
+                    // Must run the trusted final root decision/write in THIS
+                    // transaction. No successful result if it declines.
+                    var evidence=new C06RootMfaRatificationEvidence(proposal!.Authority,bound.Bound.Source.Authority,
+                        proposal.Proof,proof);
+                    if(!await finalizeRatification!(evidence,ct))
+                    {
+                        await transaction.RollbackAsync(CancellationToken.None);
+                        return null;
+                    }
+                }
+                return proof;
             }
             catch
             {
                 // No caller can commit a counter update without its proof.
-                await transaction.RollbackAsync(CancellationToken.None);
+                if(transaction.Connection==connection)await transaction.RollbackAsync(CancellationToken.None);
                 throw;
             }
         }

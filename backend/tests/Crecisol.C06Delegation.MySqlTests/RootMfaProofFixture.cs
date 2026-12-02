@@ -17,7 +17,7 @@ internal static class RootMfaProofFixture
         if(cfg.Server!="127.0.0.1"||cfg.Database!="crecisol_c05"||cfg.Port==3306||cfg.UserID!="c06_root_mfa_test")
             throw new InvalidOperationException("Only disposable root MFA database allowed.");
         string phase=Environment.GetEnvironmentVariable("C06_ROOT_MFA_PROOF_PHASE")??"";
-        if(phase is not ("consume" or "revoked"))throw new InvalidOperationException("Unknown root MFA fixture phase.");
+        if(phase is not ("consume" or "revoked" or "proposer-withdrawn"))throw new InvalidOperationException("Unknown root MFA fixture phase.");
         var ct=CancellationToken.None;int checks=0;
         void Check(bool ok,string label)
         {
@@ -54,17 +54,20 @@ internal static class RootMfaProofFixture
             var h=Hash("platform-quota","root-mfa:"+Convert.ToHexString(Key(actor.Value)));
             try
             {
+                await using var clock=new MySqlCommand(
+                    "SELECT TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',UTC_TIMESTAMP(6)) DIV 60",quota,tx);
+                long window=Convert.ToInt64(await clock.ExecuteScalarAsync(token));
                 await using var cmd=new MySqlCommand("""
                     INSERT INTO c05_platform_attempt_quota(bucket_hmac,window_utc,attempts)
-                    VALUES(@h,TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',UTC_TIMESTAMP(6)) DIV 60,1)
+                    VALUES(@h,@window,1)
                     ON DUPLICATE KEY UPDATE attempts=LEAST(attempts+1,1000)
                     """,quota,tx);
-                cmd.Parameters.AddWithValue("@h",h);await cmd.ExecuteNonQueryAsync(token);
+                cmd.Parameters.AddWithValue("@h",h);cmd.Parameters.AddWithValue("@window",window);
+                await cmd.ExecuteNonQueryAsync(token);
                 await using var read=new MySqlCommand("""
-                    SELECT attempts FROM c05_platform_attempt_quota WHERE bucket_hmac=@h
-                      AND window_utc=TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',UTC_TIMESTAMP(6)) DIV 60
+                    SELECT attempts FROM c05_platform_attempt_quota WHERE bucket_hmac=@h AND window_utc=@window
                     """,quota,tx);
-                read.Parameters.AddWithValue("@h",h);
+                read.Parameters.AddWithValue("@h",h);read.Parameters.AddWithValue("@window",window);
                 int count=Convert.ToInt32(await read.ExecuteScalarAsync(token));
                 await tx.CommitAsync(token);return count>0&&count<=5;
             }
@@ -78,7 +81,10 @@ internal static class RootMfaProofFixture
             await using var tx=await db.BeginTransactionAsync(IsolationLevel.Serializable,ct);
             var ledger=new MySqlC06RootMfaProofLedger(db,tx,crypto,Unprotect,Reserve,factorKey,intentKey);
             var result=await action(ledger);
-            if(commit)await tx.CommitAsync(ct);else await tx.RollbackAsync(ct);
+            if(tx.Connection is not null)
+            {
+                if(commit)await tx.CommitAsync(ct);else await tx.RollbackAsync(ct);
+            }
             return result;
         }
         async Task<object?> Scalar(string sql,params (string Name,object Value)[] values)
@@ -109,15 +115,17 @@ internal static class RootMfaProofFixture
         var second=new C06RootAuthorityReference(Id(0xe2),Id(0xf2),1,Id(0xb2),1,1);
         try
         {
-            if(phase=="revoked")
+            if(phase!="consume")
             {
                 var challenge=new Guid((byte[])(await Scalar(
                     "SELECT challenge_id FROM c06_root_mfa_challenge WHERE tenant_id=@tenant AND request_id=@request AND stage_code=2",
                     ("tenant",Key(Id(0x11))),("request",Key(Id(0x66)))))!,bigEndian:true);
                 string code=TotpSha1Verifier.ComputeCode(seedB,TotpSha1Verifier.StepAt(await Now()));
-                Check(await InTransaction(l=>l.ConsumeAsync(issue,ratify,second,challenge,hashB,code,ct)) is null,
-                    "revoked current ratifier session denied");
-                Check(await Counter(0xa2)==-1&&await Count(2)==0,"revoked session leaves counter and ratification unchanged");
+                bool finalized=false;
+                Check(await InTransaction(l=>l.ConsumeAsync(issue,ratify,second,challenge,hashB,code,ct,
+                    (_,_)=>{finalized=true;return Task.FromResult(false);})) is null&&!finalized,
+                    phase=="revoked"?"revoked current ratifier session denied":"withdrawn proposer authority denies prepared ratification");
+                Check(await Counter(0xa2)==-1&&await Count(2)==0,"invalidated authority or session leaves counter and ratification unchanged");
             }
             else
             {
@@ -164,16 +172,27 @@ internal static class RootMfaProofFixture
                 Check(newChallenge.HasValue,"new request can prepare separately");
                 Check(await InTransaction(l=>l.ConsumeAsync(other,propose,first,newChallenge!.Value,hashA,real,ct)) is null,
                     "C05 accepted step cannot replay on new root request");
+                var foreign=issue with {RequestId=Id(0x68),Scope=scope with {Tenant=TenantId.From(Id(0x22))},
+                    Owner=Actor(0x33),OwnerMembershipId=Id(0x43),Issue=issue.Issue! with {ResourceOwner=Actor(0x33)}};
+                var foreignChallenge=await InTransaction(l=>l.PrepareAsync(foreign,propose,first,hashA,ct));
+                Check(foreignChallenge.HasValue,"separately authorized tenant challenge prepared");
+                Check(await InTransaction(l=>l.ConsumeAsync(foreign,propose,first,foreignChallenge!.Value,hashA,real,ct)) is null,
+                    "C05 accepted step cannot replay across authorized tenants");
                 Check(await Count(1)==1,"replay leaves proof history unchanged");
                 Check(await InTransaction(l=>l.PrepareAsync(issue with {Issue=issue.Issue! with {UntilUtc=issue.Issue!.UntilUtc.AddSeconds(1)}},
                     ratify,second,hashB,ct)) is null,"ratification cannot change proposed intent");
                 var ratifier=await InTransaction(l=>l.PrepareAsync(issue,ratify,second,hashB,ct));
                 Check(ratifier.HasValue,"independent ratifier prepares same exact intent");
                 string secondCode=TotpSha1Verifier.ComputeCode(seedB,TotpSha1Verifier.StepAt(await Now()));
-                var confirmation=await InTransaction(l=>l.ConsumeAsync(issue,ratify,second,ratifier!.Value,hashB,secondCode,ct),false);
-                Check(confirmation is not null&&confirmation.Stage==ratify&&confirmation.Session.ActorId==Actor(0xa2)&&
-                    confirmation.ProofId!=challenge&&confirmation.FactorId!=committed!.FactorId&&
-                    confirmation.SessionId!=committed.SessionId,"independent real ratifier proof staged");
+                Check(await InTransaction(l=>l.ConsumeAsync(issue,ratify,second,ratifier!.Value,hashB,secondCode,ct)) is null,
+                    "ratifier cannot consume without transactional finalizer");
+                C06RootMfaRatificationEvidence? evidence=null;
+                var confirmation=await InTransaction(l=>l.ConsumeAsync(issue,ratify,second,ratifier!.Value,hashB,secondCode,ct,
+                    (e,_)=>{evidence=e;return Task.FromResult(false);}));
+                Check(confirmation is null&&evidence is not null&&evidence.Ratification.Stage==ratify&&
+                    evidence.Ratification.Session.ActorId==Actor(0xa2)&&evidence.Ratification.ProofId!=challenge&&
+                    evidence.Ratification.FactorId!=committed!.FactorId&&evidence.Ratification.SessionId!=committed.SessionId&&
+                    evidence.Proposal==committed,"independent real ratifier and reconstructed proposer staged");
                 Check(await Counter(0xa2)==-1&&await Count(2)==0,"ratifier rolled back until exact root finalizer exists");
             }
             Console.WriteLine($"PASS C06-11 ROOT MFA MYSQL phase={phase} checks={checks}; real TOTP, no root activation");

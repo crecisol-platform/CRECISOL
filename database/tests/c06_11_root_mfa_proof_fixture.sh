@@ -28,7 +28,8 @@ PY
 )
 [[ "${#hashes[@]}" == 4 ]]
 sql "INSERT INTO c06_root_policy_revision VALUES
- ($T,1,UNHEX(REPEAT('90',16)),1,1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 HOUR);
+ ($T,1,UNHEX(REPEAT('90',16)),1,1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 HOUR),
+ ($U,1,UNHEX(REPEAT('90',16)),1,1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 HOUR);
  INSERT INTO c05_platform_operator(operator_id,login_hmac,conflict_login_hmac,password_phc,protected_seed,active,security_revision,protected_contact,contact_changed_at_utc,recovery_pending) VALUES
  ($O1,UNHEX(REPEAT('a1',32)),UNHEX(REPEAT('a4',32)),'synthetic',$E1,1,1,X'b1',$PAST,0),
  ($O2,UNHEX(REPEAT('a2',32)),UNHEX(REPEAT('a5',32)),'synthetic',$E2,1,1,X'b2',$PAST,0);
@@ -41,7 +42,8 @@ sql "INSERT INTO c06_root_policy_revision VALUES
  ($F2,1,$O2,1,UNHEX(SHA2($E2,256)),UNHEX(SHA2(X'b2',256)),$M2,UNHEX(REPEAT('d2',16)),UTC_TIMESTAMP(6),NULL);
  INSERT INTO c06_root_governance_authority VALUES
  ($T,UNHEX(REPEAT('e1',16)),UNHEX(REPEAT('f1',16)),$O1,1,$F1,1,$A,$MA,$BR,$RES,$ACTION,1,1,1,1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE,UTC_TIMESTAMP(6),1,NULL),
- ($T,UNHEX(REPEAT('e2',16)),UNHEX(REPEAT('f2',16)),$O2,1,$F2,1,$A,$MA,$BR,$RES,$ACTION,1,2,1,1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE,UTC_TIMESTAMP(6),1,NULL);
+ ($T,UNHEX(REPEAT('e2',16)),UNHEX(REPEAT('f2',16)),$O2,1,$F2,1,$A,$MA,$BR,$RES,$ACTION,1,2,1,1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE,UTC_TIMESTAMP(6),1,NULL),
+ ($U,UNHEX(REPEAT('e1',16)),UNHEX(REPEAT('f1',16)),$O1,1,$F1,1,$C,$MC,$BR,$RES,$ACTION,1,1,1,1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE,UTC_TIMESTAMP(6),1,NULL);
  INSERT INTO c05_platform_session(token_hmac,operator_id,security_revision,mfa_at_utc,expires_at_utc,last_seen_at_utc,session_id,created_at_utc,auth_method)
  VALUES(UNHEX('${hashes[2]}'),$O1,1,$PAST,$END,UTC_TIMESTAMP(6),$S1,$PAST,'TOTP'),
  (UNHEX('${hashes[3]}'),$O2,1,$PAST,$END,UTC_TIMESTAMP(6),$S2,$PAST,'TOTP');"
@@ -73,9 +75,12 @@ run_mfa(){
  dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
 }
 run_mfa consume
-assert "SELECT COUNT(*) FROM c06_root_mfa_challenge" "3" "exact prepared proposal, replay test request and ratifier"
+assert "SELECT COUNT(*) FROM c06_root_mfa_challenge" "4" "exact prepared proposal, same and cross-tenant replay requests and ratifier"
 assert "SELECT COUNT(*) FROM c06_root_mfa_proof" "1" "only committed proposal proof persists"
-assert "SELECT COUNT(*) FROM c05_platform_attempt_quota WHERE attempts>0" "2" "independent operator quotas persist despite rollback"
+assert "SELECT COUNT(DISTINCT bucket_hmac) FROM c05_platform_attempt_quota WHERE attempts>0" "2" "independent operator quotas persist despite rollback"
+# Invalidation after challenge preparation, independently of the other actor.
+sql "UPDATE c06_root_governance_authority SET revision=2,withdrawn_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=$T AND authority_id=UNHEX(REPEAT('e1',16));"
+run_mfa proposer-withdrawn
 sql "UPDATE c05_platform_session SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE session_id=$S2;"
 run_mfa revoked
 reject "UPDATE c06_root_mfa_challenge SET intent_digest=UNHEX(REPEAT('ab',32))" "challenge history immutable" 1644
@@ -93,5 +98,5 @@ sql "DROP USER 'c06_root_mfa_test'@'%'"
 assert "SELECT COUNT(*) FROM c06_delegation_grant" "0" "root proof creates no private grant"
 if error="$(apply "$down" 2>&1)"; then echo "FAIL root MFA populated history dropped" >&2; exit 1; fi
 [[ "$error" == *"ERROR 1644 "* ]]
-assert "SELECT (SELECT COUNT(*) FROM c06_root_mfa_challenge)+(SELECT COUNT(*) FROM c06_root_mfa_proof)" "4" "populated rollback preserves root MFA history"
+assert "SELECT (SELECT COUNT(*) FROM c06_root_mfa_challenge)+(SELECT COUNT(*) FROM c06_root_mfa_proof)" "5" "populated rollback preserves root MFA history"
 echo "PASS C06-11 ROOT MFA FIXTURE; real TOTP and counter rollback, no terminal root writer"
