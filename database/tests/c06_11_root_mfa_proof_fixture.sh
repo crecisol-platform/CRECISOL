@@ -106,7 +106,64 @@ run_mfa(){
  C06_ROOT_MFA_PROOF_DSN="Server=127.0.0.1;Port=$port;Database=crecisol_c05;User ID=c06_root_mfa_test;Password=$password;SslMode=None;Pooling=False" \
  dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
 }
+# Structural SQL oracle: the real proposal and exact ratifier challenge were
+# prepared by .NET. Only this disposable root fixture simulates the second
+# counter/proof, then applies an optional invalidation BEFORE the terminal
+# event. All statements are explicitly rolled back, including the positive
+# control; these are not additional cryptographic MFA proofs.
+root_terminal_sql(){
+ cat <<SQL
+SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+START TRANSACTION;
+SET @proof_now=UTC_TIMESTAMP(6);
+SET @proof_step=TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',@proof_now) DIV 30;
+UPDATE c05_platform_operator SET last_totp_step=@proof_step WHERE operator_id=$O2;
+INSERT INTO c06_root_mfa_proof(tenant_id,request_id,stage_code,proof_id,operator_id,
+ accepted_step,consumed_at_utc,session_authenticated_at_utc,session_expires_at_utc)
+ SELECT c.tenant_id,c.request_id,c.stage_code,c.challenge_id,c.operator_id,
+ @proof_step,@proof_now,s.created_at_utc,s.expires_at_utc
+ FROM c06_root_mfa_challenge c JOIN c05_platform_session s ON s.session_id=c.session_id
+ WHERE c.tenant_id=$T AND c.request_id=UNHEX(REPEAT('66',16)) AND c.stage_code=2;
+${1:-}
+INSERT INTO c06_root_governance_event(tenant_id,request_id,root_approval_ref,command_code,root_revision,
+ policy_revision,proposal_proof_id,ratification_proof_id,owner_account_id,owner_membership_id,
+ branch_id,resource_id,action_id,account_revision,membership_revision,entitlement_revision,ceiling_revision,
+ catalog_revision,source_grant_id,source_revision,resource_owner_account_id,may_assign,may_revoke,
+ root_valid_from_utc,root_valid_until_utc,root_recorded_at_utc,recorded_at_utc)
+ SELECT c.tenant_id,c.request_id,c.root_reference,c.command_code,1,c.policy_revision,
+ pp.proof_id,rp.proof_id,$A,$MA,$BR,$RES,$ACTION,1,1,1,1,1,$G1,1,$B,1,0,
+ @proof_now,c.deadline_utc+INTERVAL 1 MINUTE,@proof_now,@proof_now
+ FROM c06_root_mfa_challenge c
+ JOIN c06_root_mfa_proof pp ON pp.tenant_id=c.tenant_id AND pp.request_id=c.request_id AND pp.stage_code=1
+ JOIN c06_root_mfa_proof rp ON rp.tenant_id=c.tenant_id AND rp.request_id=c.request_id AND rp.stage_code=2
+ WHERE c.tenant_id=$T AND c.request_id=UNHEX(REPEAT('66',16)) AND c.stage_code=2;
+SELECT CONCAT((SELECT COUNT(*) FROM c06_root_governance_event),':',(SELECT COUNT(*) FROM c06_owner_root_ceiling),':',
+ (SELECT COUNT(*) FROM c06_root_mfa_proof WHERE stage_code=2));
+ROLLBACK;
+SQL
+}
+assert_root_terminal_rollback(){
+ assert "SELECT CONCAT((SELECT COUNT(*) FROM c06_root_governance_event),':',(SELECT COUNT(*) FROM c06_owner_root_ceiling),':',(SELECT COUNT(*) FROM c06_root_mfa_proof WHERE stage_code=2))" "0:0:0" "SQL terminal oracle rolls back event root and ratifier proof"
+ assert "SELECT COUNT(*) FROM c05_platform_operator WHERE operator_id=$O2 AND last_totp_step IS NULL" "1" "SQL terminal oracle rolls back ratifier counter"
+}
+reject_root_terminal(){
+ local error
+ if error="$(sql "$(root_terminal_sql "$1")" 2>&1)"; then
+   echo "FAIL SQL terminal oracle unexpectedly permitted: $2" >&2; exit 1
+ fi
+ [[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 root terminal evidence denied"* ]] ||
+   { echo "FAIL SQL terminal oracle wrong rejection: $2" >&2; exit 1; }
+ echo "PASS C06-11 SQL terminal stale source denied: $2"
+ assert_root_terminal_rollback
+}
 if [[ "$terminal" == 1 ]]; then
+ run_mfa terminal-prepare
+ assert "$(root_terminal_sql)" "1:1:1" "SQL terminal oracle positive control before rollback"
+ assert_root_terminal_rollback
+ reject_root_terminal "UPDATE c06_root_factor_identity SET retired_at_utc=UTC_TIMESTAMP(6) WHERE factor_id=$F1;" "retired proposer factor after proof"
+ reject_root_terminal "UPDATE c06_root_actor_binding SET withdrawn_at_utc=UTC_TIMESTAMP(6) WHERE factor_id=$F2 AND factor_revision=1;" "withdrawn ratifier binding after proof"
+ reject_root_terminal "UPDATE c05_platform_session SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE session_id=$S2;" "revoked ratifier session after proof"
+ reject_root_terminal "UPDATE c05_platform_operator SET conflict_login_hmac=UNHEX(REPEAT('32',32)) WHERE operator_id=$O2;" "ratifier conflicts with resource owner after proof"
  run_mfa terminal-issue
  assert "SELECT COUNT(*) FROM c06_owner_root_ceiling WHERE tenant_id=$T AND revision=1 AND revoked_at_utc IS NULL" "1" "terminal issue applied exact root"
  assert "SELECT COUNT(*) FROM c06_root_governance_event WHERE tenant_id=$T AND command_code=1 AND root_revision=1" "1" "terminal issue event preserved"

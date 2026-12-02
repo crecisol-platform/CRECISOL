@@ -2678,6 +2678,24 @@ def main():
     for invariant in ("root terminal direct mutation privilege denied",
                       "populated terminal rollback preserves history","terminal operations cannot affect colliding tenant"):
         need(invariant in root_mfa_fixture,"terminal SQL fixture oracle missing "+invariant)
+    for invariant in ("proposer.security_revision=pc.account_revision",
+                      "ratifier.security_revision=rc.account_revision",
+                      "ratifier.last_totp_step=rp.accepted_step",
+                      "pb.withdrawn_at_utc IS NULL AND rb.withdrawn_at_utc IS NULL",
+                      "pf.retired_at_utc IS NULL AND rf.retired_at_utc IS NULL",
+                      "pm.action_code='platform/mailbox/confirm'",
+                      "ratifier.conflict_login_hmac NOT IN(owner.login_lookup_hmac,subject.login_lookup_hmac,historical.login_lookup_hmac)",
+                      "rs.revoked_at_utc IS NULL AND rs.auth_method='TOTP'",
+                      "pa.approval_ref=pc.approval_ref AND ra.approval_ref=rc.approval_ref"):
+        need(invariant in terminal_sql,"terminal current source boundary missing "+invariant)
+    for invariant in ("run_mfa terminal-prepare","SQL terminal oracle positive control before rollback",
+                      "retired proposer factor after proof","withdrawn ratifier binding after proof",
+                      "revoked ratifier session after proof","ratifier conflicts with resource owner after proof",
+                      "SQL terminal oracle rolls back event root and ratifier proof","SQL terminal oracle rolls back ratifier counter"):
+        need(invariant in root_mfa_fixture,"terminal stale source oracle missing "+invariant)
+    need("terminal writer resumes exact previously consumed proposal" in root_mfa_test and
+         "terminal SQL oracle starts with real proposal and prepared ratifier only" in root_mfa_test,
+         "terminal SQL oracle must preserve exact pre-existing real proposal")
     print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
 
 if __name__=="__main__":

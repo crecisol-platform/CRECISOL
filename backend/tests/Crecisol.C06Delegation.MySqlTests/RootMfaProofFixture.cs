@@ -17,7 +17,7 @@ internal static class RootMfaProofFixture
         if(cfg.Server!="127.0.0.1"||cfg.Database!="crecisol_c05"||cfg.Port==3306||cfg.UserID!="c06_root_mfa_test")
             throw new InvalidOperationException("Only disposable root MFA database allowed.");
         string phase=Environment.GetEnvironmentVariable("C06_ROOT_MFA_PROOF_PHASE")??"";
-        if(phase is not ("consume" or "revoked" or "proposer-withdrawn" or "identity-conflict" or "terminal-issue" or "terminal-withdraw"))throw new InvalidOperationException("Unknown root MFA fixture phase.");
+        if(phase is not ("consume" or "revoked" or "proposer-withdrawn" or "identity-conflict" or "terminal-prepare" or "terminal-issue" or "terminal-withdraw"))throw new InvalidOperationException("Unknown root MFA fixture phase.");
         var ct=CancellationToken.None;int checks=0;
         void Check(bool ok,string label)
         {
@@ -111,7 +111,7 @@ internal static class RootMfaProofFixture
             "SELECT COUNT(*) FROM c06_root_mfa_proof WHERE stage_code=@stage",("stage",stage)));
         var scope=new C06DelegationScope(TenantId.From(Id(0x11)),TenantBranchId.From(Id(0x71)),
             TenantResourceId.From(Id(0x73)),TenantRequiredAction.FromServerPolicy("identity.private.read"));
-        DateTimeOffset deadline=(phase is "consume" or "terminal-issue" or "terminal-withdraw")?(await Now()).AddMinutes(4):
+        DateTimeOffset deadline=(phase is "consume" or "terminal-prepare" or "terminal-withdraw")?(await Now()).AddMinutes(4):
             new DateTimeOffset(DateTime.SpecifyKind((DateTime)(await Scalar(
                 "SELECT deadline_utc FROM c06_root_mfa_challenge WHERE tenant_id=@tenant AND request_id=@request AND stage_code=1",
                 ("tenant",Key(Id(0x11))),("request",Key(Id(0x66)))))!,DateTimeKind.Utc));
@@ -178,13 +178,33 @@ internal static class RootMfaProofFixture
             }
             else Check(await RootRevision()==0&&await TerminalEvents()==0&&await Count(2)==0,"terminal issuance starts empty");
             long previousRevision=withdrawing?1:0,previousEvents=withdrawing?1:0;
-            var proposal=await InTransaction(l=>l.PrepareAsync(intent,propose,proposerRef,hashA,ct))
-                ??throw new InvalidOperationException("Terminal proposal preparation failed.");
-            string proposerCode=await CurrentCode(seedA);
-            Check(await InTransaction(l=>l.ConsumeAsync(intent,propose,proposerRef,proposal,hashA,proposerCode,ct)) is not null,
-                "terminal proposal consumes real TOTP");
-            var ratifier=await InTransaction(l=>l.PrepareAsync(intent,ratify,ratifierRef,hashB,ct))
-                ??throw new InvalidOperationException("Terminal ratifier preparation failed.");
+            Guid ratifier;
+            if(phase=="terminal-issue")
+            {
+                Check(await Count(1)==1,"terminal writer resumes exact previously consumed proposal");
+                var prepared=await Scalar(
+                    "SELECT challenge_id FROM c06_root_mfa_challenge WHERE tenant_id=@tenant AND request_id=@request AND stage_code=2",
+                    ("tenant",Key(scope.Tenant.Value)),("request",Key(intent.RequestId)));
+                Check(prepared is byte[],"terminal writer resumes exact prepared ratifier");
+                ratifier=new Guid((byte[])prepared!,bigEndian:true);
+            }
+            else
+            {
+                var proposal=await InTransaction(l=>l.PrepareAsync(intent,propose,proposerRef,hashA,ct))
+                    ??throw new InvalidOperationException("Terminal proposal preparation failed.");
+                string proposerCode=await CurrentCode(seedA);
+                Check(await InTransaction(l=>l.ConsumeAsync(intent,propose,proposerRef,proposal,hashA,proposerCode,ct)) is not null,
+                    "terminal proposal consumes real TOTP");
+                ratifier=await InTransaction(l=>l.PrepareAsync(intent,ratify,ratifierRef,hashB,ct))
+                    ??throw new InvalidOperationException("Terminal ratifier preparation failed.");
+                if(phase=="terminal-prepare")
+                {
+                    Check(await Count(1)==1&&await Count(2)==0&&await TerminalEvents()==0&&await RootRevision()==0,
+                        "terminal SQL oracle starts with real proposal and prepared ratifier only");
+                    Console.WriteLine($"PASS C06-11 ROOT TERMINAL MYSQL phase={phase} checks={checks}; real proposal, no terminal mutation");
+                    return;
+                }
+            }
             string code=await CurrentCode(seedB);
             Check(await ApplyTerminal(intent with {RootReference=Id(0x79)},ratifierRef,ratifier,code,true) is null,
                 "terminal writer denies changed committed root intent");
@@ -207,7 +227,7 @@ internal static class RootMfaProofFixture
         }
         try
         {
-            if(phase is "terminal-issue" or "terminal-withdraw")
+            if(phase is "terminal-prepare" or "terminal-issue" or "terminal-withdraw")
             {
                 await RunTerminal();
                 return;
