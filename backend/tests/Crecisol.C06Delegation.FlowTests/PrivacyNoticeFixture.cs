@@ -959,7 +959,11 @@ internal static class PrivacyNoticeFixture
             async Task<long> ProfileConsumed()=>Convert.ToInt64(await Scalar(
                 "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE tenant_id=@t AND request_id=@q AND consumed_at_utc IS NOT NULL",
                 ("t",t),("q",paQ)));
-            Check(await ProfileEvents()==0&&await ProfileConsumed()==0&&Equals(paCounter,await Counter()),
+            async Task<long> ProfileSuccessAudit()=>Convert.ToInt64(await Scalar("""
+                SELECT COUNT(*) FROM c05_identity_audit WHERE tenant_id=@t AND actor_account_id=@a
+                 AND action_code='privacy/profile-access/confirm' AND outcome_code=1
+                """,("t",t),("a",accounts[2])));
+            Check(await ProfileEvents()==0&&await ProfileConsumed()==0&&Equals(paCounter,await Counter())&&await ProfileSuccessAudit()==0,
                 "profile changed source preserves proof counter and publication");
             await StageProfileVersion(2);
             var paCurrent=Change(paFields,"planRevision","2");
@@ -972,7 +976,7 @@ internal static class PrivacyNoticeFixture
                 Check(!failed.Allowed,"profile late publication failure denied");
             }
             catch(MySqlException ex) when(ex.Number==1142){Check(true,"profile late publication failure denied");}
-            Check(await ProfileEvents()==0&&await ProfileConsumed()==0&&Equals(paCounter,await Counter()),
+            Check(await ProfileEvents()==0&&await ProfileConsumed()==0&&Equals(paCounter,await Counter())&&await ProfileSuccessAudit()==0,
                 "profile rollback preserves proof counter and publication");
             var paPublished=await Call(paConfirm,Confirm(paCurrent,paProof2,Code(2)),4);
             Check(paPublished.Allowed&&paPublished.Value is C06ProfileAccessPublication {Revision:1},
@@ -994,7 +998,7 @@ internal static class PrivacyNoticeFixture
             await Deny(paConfirm,Confirm(paCurrent,paProof2,Code(2)),"profile committed MFA replay denied",4);
             await AppendProfileBasis(2);
             await Deny(paRead,paSelector,"profile superseded basis denies disclosure without profile change",5);
-            Check(await ProfileEvents()==1&&await ProfileConsumed()==1&&!Equals(paCounter,await Counter()),
+            Check(await ProfileEvents()==1&&await ProfileConsumed()==1&&!Equals(paCounter,await Counter())&&await ProfileSuccessAudit()==1,
                 "profile one immutable publication and one real MFA proof");
             Console.WriteLine($"PASS C06-11 PROFILE ACCESS MFA MYSQL cumulative checks={checks}; isolated profile only");
 

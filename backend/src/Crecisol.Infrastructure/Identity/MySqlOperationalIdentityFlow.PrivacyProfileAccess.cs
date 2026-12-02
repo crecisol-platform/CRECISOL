@@ -131,7 +131,9 @@ public sealed partial class MySqlOperationalIdentityFlow
         byte[]? plain=null;byte[]? canonical=null;
         try
         {
-            plain=Unprotect(Bytes(target,"protected_profile"),"scoped-profile:"+Hex(tenant)+Hex(subject));
+            var encrypted=Bytes(target,"protected_profile");
+            if(encrypted.Length<=28||encrypted.Length>2048)return null;
+            plain=Unprotect(encrypted,"scoped-profile:"+Hex(tenant)+Hex(subject));
             var profile=JsonSerializer.Deserialize<ScopedProfile>(plain);
             if(profile is null||profile.DisplayName is null||profile.Language is null||profile.TimeZone is null)return null;
             var state=Number(target,"photo_state");

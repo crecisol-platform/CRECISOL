@@ -1439,6 +1439,58 @@ def main():
                                 r"\s+TO\s+'c06_delegation_fixture_test'",notice_fixture):
             need(not re.search(r"(?i)\b(INSERT|UPDATE|DELETE|ALL)\b",grant),
                  "catalog fixture must never write protected evidence "+protected)
+    # 042 deliberately extends the historical notice chain, never replaces its
+    # authorities or its original 033 source. Check exact reversibility and
+    # all three persistence gates independently of the new flow fixture.
+    profile_sql=(ROOT/"database/migrations/042_c06_privacy_profile_access.sql").read_text(encoding="utf-8")
+    profile_down=(ROOT/"database/migrations/042_c06_privacy_profile_access.down.sql").read_text(encoding="utf-8")
+    profile_flow=(ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs").read_text(encoding="utf-8")
+    for ddl in (profile_sql,profile_down):
+        need(not re.search(r"\b(?:GRANT|REVOKE|TRUNCATE|DELETE\s+FROM|DROP\s+DATABASE|CREATE\s+USER|ALTER\s+USER)\b",cycle_executable(ddl),re.I),
+             "profile access DDL expands privilege or erases records")
+    def profile_trigger(ddl,name):
+        found=re.findall(r"CREATE TRIGGER "+name+r"\b[\s\S]*?END\$\$",ddl)
+        need(len(found)==1,"profile access trigger inventory "+name)
+        return found[0]
+    for name in ("trg_c06_pnc_insert","trg_c06_pnc_consume","trg_c06_pne_insert"):
+        old=profile_trigger(notice_sql,name)
+        restored=profile_trigger(profile_down,name)
+        need(restored==old,"profile down must restore exact 033 trigger "+name)
+        expanded=profile_trigger(profile_sql,name)
+        for invariant in ("p.effect_code=1 AND au.effect_code=1","p.effect_code=2 AND au.effect_code=2",
+                          "q.right_code='access' AND q.category_code='profile'",
+                          "rt.subject_account_id=q.account_id AND pa.subject_account_id=q.account_id",
+                          "pf.updated_at_utc=pa.profile_updated_at_utc AND pf.photo_state IN(0,2)",
+                          "newer_target.revision>rt.revision"):
+            need(invariant in expanded,"profile persistence gate missing "+name+" "+invariant)
+    need("C06 profile access history must be preserved" in profile_down and
+         profile_down.index("CALL c06_profile_access_assert_empty()")<profile_down.index("DROP TRIGGER") and
+         "EXISTS(SELECT 1 FROM c06_privacy_profile_access_target)" in profile_down and
+         "WHERE outcome_code=4" in profile_down and "WHERE status_code=4" in profile_down,
+         "profile reversal must refuse before altering populated history")
+    for invariant in ("CRECISOL/C06/profile-access-target/v1","CryptographicOperations.FixedTimeEquals",
+                      "pf.tenant_id=pa.tenant_id AND pf.account_id=pa.subject_account_id",
+                      "n.publication_id=@p AND n.subject_account_id=@a","c.consumed_at_utc=n.recorded_at_utc",
+                      "b.policy_id=pol.policy_id AND b.policy_revision=pol.revision",
+                      "newer.request_id=b.request_id AND newer.revision>b.revision",
+                      "DecodeProfileAccess","encrypted.Length<=28"):
+        need(invariant in profile_flow,"profile read security boundary missing "+invariant)
+    need("CommitAsync(" not in profile_flow and "INSERT INTO" not in profile_flow and
+         "DELETE FROM" not in profile_flow and "UPDATE c05_" not in profile_flow and
+         'Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED")!="true"' in notice_flow and
+         "DecodeProfileAccess(tenant,subject,exactProfile" in notice_flow,
+         "profile access must share atomic MFA without private record mutation")
+    for invariant in ("profile genuine MFA intake receipt","profile genuine assessment MFA","profile independent attestation MFA",
+                      "profile changed target denies old MFA intent","profile rollback preserves proof counter and publication",
+                      "profile actual MFA publication contains receipt only","profile resolver cannot read private data",
+                      "profile same-tenant reviewer denied","profile foreign host denied",
+                      "profile subject receives exact actual profile and canonical raster","profile committed MFA replay denied",
+                      "profile superseded basis denies disclosure without profile change"):
+        need(invariant in notice_test,"missing executable profile oracle "+invariant)
+    for invariant in ("empty profile access reversal","original notice schema restored",
+                      "profile target update denied","profile target deletion denied",
+                      "refused profile reversal preserves both versions","profile publication is not legal fulfilment or disposition"):
+        need(invariant in notice_fixture,"missing profile migration oracle "+invariant)
     notice_model=(ROOT/"frontend/src/app/identity/privacy-notice-client.model.ts").read_text(encoding="utf-8")
     resolver_api=(ROOT/"frontend/src/app/identity/identity-api.service.ts").read_text(encoding="utf-8")
     resolver_workspace=(ROOT/"frontend/src/app/pages/identity-workspace.component.html").read_text(encoding="utf-8")
