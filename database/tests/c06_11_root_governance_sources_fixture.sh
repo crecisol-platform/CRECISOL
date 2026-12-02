@@ -143,7 +143,8 @@ REG4="UNHEX(REPEAT('d4',16))"
 sql "$(binding_sql "$F1" 2 "$O1" 2 "X'a1'" "X'b1'" "$M1" "$REG4");"
 assert "SELECT COUNT(*) FROM c06_root_actor_binding WHERE factor_id=$F1" "2" "same real factor may rebind on a new account revision without recycling history"
 assert "SELECT COUNT(*) FROM c06_root_governance_authority WHERE tenant_id=$U AND authority_id=$AUTH1 AND revision=1" "1" "other tenant historical authority row unchanged"
-sql "$(authority_sql "$T" "$AUTH6" "$REF6" "$O1" 2 "$F1" 2 "$A" "$MA" "$BR" "$RES" 1 1 1 0");"
+rebound_authority="$(authority_sql "$T" "$AUTH6" "$REF6" "$O1" 2 "$F1" 2 "$A" "$MA" "$BR" "$RES" 1 1 1 0)"
+sql "$rebound_authority;"
 run_root_reader rebound
 sql "UPDATE c06_root_actor_binding SET withdrawn_at_utc=UTC_TIMESTAMP(6) WHERE factor_id=$F1 AND factor_revision=2;"
 run_root_reader binding-withdrawn
