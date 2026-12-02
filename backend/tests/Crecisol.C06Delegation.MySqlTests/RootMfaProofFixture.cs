@@ -17,7 +17,7 @@ internal static class RootMfaProofFixture
         if(cfg.Server!="127.0.0.1"||cfg.Database!="crecisol_c05"||cfg.Port==3306||cfg.UserID!="c06_root_mfa_test")
             throw new InvalidOperationException("Only disposable root MFA database allowed.");
         string phase=Environment.GetEnvironmentVariable("C06_ROOT_MFA_PROOF_PHASE")??"";
-        if(phase is not ("consume" or "revoked" or "proposer-withdrawn"))throw new InvalidOperationException("Unknown root MFA fixture phase.");
+        if(phase is not ("consume" or "revoked" or "proposer-withdrawn" or "identity-conflict"))throw new InvalidOperationException("Unknown root MFA fixture phase.");
         var ct=CancellationToken.None;int checks=0;
         void Check(bool ok,string label)
         {
@@ -124,7 +124,8 @@ internal static class RootMfaProofFixture
                 bool finalized=false;
                 Check(await InTransaction(l=>l.ConsumeAsync(issue,ratify,second,challenge,hashB,code,ct,
                     (_,_)=>{finalized=true;return Task.FromResult(false);})) is null&&!finalized,
-                    phase=="revoked"?"revoked current ratifier session denied":"withdrawn proposer authority denies prepared ratification");
+                    phase=="revoked"?"revoked current ratifier session denied":phase=="identity-conflict"?
+                    "shared canonical login identity denies prepared ratification":"withdrawn proposer authority denies prepared ratification");
                 Check(await Counter(0xa2)==-1&&await Count(2)==0,"invalidated authority or session leaves counter and ratification unchanged");
             }
             else

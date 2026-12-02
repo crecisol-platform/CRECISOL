@@ -78,6 +78,11 @@ run_mfa consume
 assert "SELECT COUNT(*) FROM c06_root_mfa_challenge" "4" "exact prepared proposal, same and cross-tenant replay requests and ratifier"
 assert "SELECT COUNT(*) FROM c06_root_mfa_proof" "1" "only committed proposal proof persists"
 assert "SELECT COUNT(DISTINCT bucket_hmac) FROM c05_platform_attempt_quota WHERE attempts>0" "2" "independent operator quotas persist despite rollback"
+# Synthetic canonical-login conflict introduced AFTER both distinct operator
+# records and the ratifier challenge exist; restore before the withdrawal test.
+sql "UPDATE c05_platform_operator SET conflict_login_hmac=UNHEX(REPEAT('a4',32)) WHERE operator_id=$O2;"
+run_mfa identity-conflict
+sql "UPDATE c05_platform_operator SET conflict_login_hmac=UNHEX(REPEAT('a5',32)) WHERE operator_id=$O2;"
 # Invalidation after challenge preparation, independently of the other actor.
 sql "UPDATE c06_root_governance_authority SET revision=2,withdrawn_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=$T AND authority_id=UNHEX(REPEAT('e1',16));"
 run_mfa proposer-withdrawn

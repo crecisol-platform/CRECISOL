@@ -216,9 +216,22 @@ internal sealed class MySqlC06RootMfaProofLedger(MySqlConnection connection,MySq
         finally { CryptographicOperations.ZeroMemory(seed); }
     }
 
-    private static bool Independent(ConsumedProposal p,BoundSession r)=>
-        p.Authority.Actor!=r.Session.Actor&&p.Authority.AuthorityId!=r.Bound.Source.Authority.AuthorityId&&
-        p.Proof.SessionId!=r.Session.SessionId&&p.Proof.FactorId!=r.Bound.Source.Authority.FactorId;
+    private async Task<bool> Independent(ConsumedProposal p,BoundSession r,CancellationToken ct)
+    {
+        if(p.Authority.Actor==r.Session.Actor||p.Authority.AuthorityId==r.Bound.Source.Authority.AuthorityId||
+           p.Proof.SessionId==r.Session.SessionId||p.Proof.FactorId==r.Bound.Source.Authority.FactorId)return false;
+        // Separate operator records are not separate login identities. Compare
+        // the protected canonical conflict HMAC in the same transaction;
+        // never return the HMAC or accept it from a client.
+        await using var cmd=Command("""
+            SELECT 1 FROM c05_platform_operator proposer
+            JOIN c05_platform_operator ratifier ON ratifier.operator_id=@ratifier
+            WHERE proposer.operator_id=@proposer
+              AND proposer.conflict_login_hmac<>ratifier.conflict_login_hmac
+            LIMIT 1 FOR SHARE
+            """,("proposer",Key(p.Authority.Actor.Value)),("ratifier",Key(r.Session.Actor.Value)));
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct))==1;
+    }
 
     internal async Task<Guid?> PrepareAsync(C06RootGovernanceIntent intent,C06RootGovernanceStage stage,
         C06RootAuthorityReference reference,ReadOnlyMemory<byte> sessionHash,CancellationToken ct)
@@ -236,7 +249,7 @@ internal sealed class MySqlC06RootMfaProofLedger(MySqlConnection connection,MySq
             if(stage==C06RootGovernanceStage.Ratify)
             {
                 var proposal=await ReadConsumedProposal(intent,digest,now,ct);
-                if(proposal is null||!Independent(proposal,bound))return null;
+                if(proposal is null||!await Independent(proposal,bound,ct))return null;
             }
             var id=Guid.NewGuid();var s=bound.Session;
             await using var cmd=Command("""
@@ -305,7 +318,7 @@ internal sealed class MySqlC06RootMfaProofLedger(MySqlConnection connection,MySq
             if(stage==C06RootGovernanceStage.Ratify)
             {
                 proposal=await ReadConsumedProposal(intent,digest,await Clock(ct),ct);
-                if(proposal is null||!Independent(proposal,bound)||proposal.Proof.ProofId==challengeId||
+                if(proposal is null||!await Independent(proposal,bound,ct)||proposal.Proof.ProofId==challengeId||
                    proposal.Proof.ConsumedAtUtc>issued)return null;
             }
             // Mandatory independently committed quota; rollback cannot erase
