@@ -5,13 +5,15 @@ import { privacyRightOptions,privacyCategoryOptions,privacyRightLabel,privacyCat
   type PrivacyIntent,type PrivacyReceipt,type PrivacyRight } from '../identity/privacy-request-client.model';
 import type { DelegationChallenge } from '../identity/delegation-client.model';
 import { privacyNoticeLabel,type PrivacyNoticeReceipt } from '../identity/privacy-notice-client.model';
+import type { PrivacyProfileAccess } from '../identity/privacy-profile-access-client.model';
 import { InstitutionalModalComponent } from '../ui/institutional-modal/institutional-modal.component';
 import { InstitutionalStateComponent } from '../ui/institutional-system';
 
 @Component({
   selector:'cs-privacy-requests',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,
   imports:[InstitutionalModalComponent,InstitutionalStateComponent],
-  templateUrl:'./privacy-requests.component.html',styleUrl:'./privacy-requests.component.css'
+  templateUrl:'./privacy-requests.component.html',styleUrl:'./privacy-requests.component.css',
+  host:{'(document:visibilitychange)':'onVisibilityChange()','(window:pagehide)':'clearProfile()'}
 })
 export class PrivacyRequestsComponent implements OnDestroy {
   private readonly identity=inject(IdentityApiService);
@@ -33,6 +35,10 @@ export class PrivacyRequestsComponent implements OnDestroy {
   readonly noticeStatus=signal<'idle'|'loading'|'ready'|'unavailable'>('idle');
   readonly noticeLabel=privacyNoticeLabel;
   private noticeEpoch=0;
+  readonly profileRequestId=signal<string|null>(null);
+  readonly profileAccess=signal<PrivacyProfileAccess|null>(null);
+  readonly profileStatus=signal<'idle'|'loading'|'ready'|'unavailable'>('idle');
+  private profileEpoch=0;
   readonly rights=privacyRightOptions;readonly categories=privacyCategoryOptions;
   readonly rightLabel=privacyRightLabel;readonly categoryLabel=privacyCategoryLabel;readonly reference=identityReferenceLabel;
   readonly steps=['Detalle de solicitud','Verificar identidad'];
@@ -79,6 +85,30 @@ export class PrivacyRequestsComponent implements OnDestroy {
   }
   private clearNotice():void{
     ++this.noticeEpoch;this.noticeRequestId.set(null);this.notice.set(null);this.noticeStatus.set('idle');
+    this.clearProfile();
+  }
+  clearProfile():void{
+    ++this.profileEpoch;this.profileRequestId.set(null);this.profileAccess.set(null);this.profileStatus.set('idle');
+  }
+  onVisibilityChange():void{
+    if(document.visibilityState!=='visible')this.clearProfile();
+  }
+  async toggleProfile(requestId:string):Promise<void>{
+    if(!this.opened()||this.status()!=='ready'||this.busy()||
+       !this.items().some(item=>item.requestId===requestId&&item.right==='access'&&item.category==='profile'))return;
+    if(this.profileRequestId()===requestId){this.clearProfile();return;}
+    this.clearNotice();
+    const epoch=this.profileEpoch,g=this.generation;
+    const current=()=>this.current(g)&&this.opened()&&epoch===this.profileEpoch&&this.profileRequestId()===requestId;
+    this.profileRequestId.set(requestId);this.profileStatus.set('loading');
+    try{
+      const result=await this.identity.privacyProfileAccess(requestId);
+      if(!current())return;
+      this.profileAccess.set(result);this.profileStatus.set('ready');
+    }catch{if(current()){this.profileAccess.set(null);this.profileStatus.set('unavailable');}}
+  }
+  profileLanguage(value:PrivacyProfileAccess['language']):string{
+    return value==='es-HN'?'Español (Honduras)':value==='es'?'Español':'Inglés';
   }
   async toggleNotice(requestId:string):Promise<void>{
     if(!this.opened()||this.status()!=='ready'||this.busy()||

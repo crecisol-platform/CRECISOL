@@ -74,3 +74,16 @@ dd{margin:.2rem 0 0;font-weight:600;overflow-wrap:anywhere;}
   .privacy-form textarea{height:4.5rem;min-height:4.5rem;resize:vertical;}
   .privacy-form .privacy-help{margin-top:0;}
 }
+
+/* Own profile disclosure: reuse institutional tokens and native layout. */
+.privacy-profile-toggle{margin:var(--cs-space-3) 0 0 var(--cs-space-2);}
+.privacy-profile-detail{margin-top:var(--cs-space-3);padding:var(--cs-space-4);border:1px solid var(--cs-color-border-strong);border-radius:var(--cs-radius-md);background:var(--cs-color-surface);min-width:0;overflow-wrap:anywhere;}
+.privacy-profile-detail h6{margin:0 0 var(--cs-space-3);font-size:var(--cs-text-base);color:var(--cs-color-text-strong);}
+.privacy-profile-detail p{margin:.6rem 0 0;}
+.privacy-profile-detail .privacy-kicker{color:var(--cs-color-accent-text);}
+.privacy-profile-content{display:grid;grid-template-columns:64px minmax(0,1fr);align-items:start;gap:var(--cs-space-4);margin-top:var(--cs-space-3);}
+.privacy-profile-photo,.privacy-profile-placeholder{display:block;width:64px;height:64px;border:1px solid var(--cs-color-border);border-radius:var(--cs-radius-md);box-sizing:border-box;background:var(--cs-color-surface-soft);}
+.privacy-profile-placeholder{display:grid;place-items:center;color:var(--cs-color-muted);}
+.privacy-profile-fields{margin:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:var(--cs-space-3);}
+@media(max-width:680px){.privacy-profile-toggle{margin-left:0;}}
+@media(max-width:420px){.privacy-profile-content{grid-template-columns:minmax(0,1fr);gap:var(--cs-space-3);}}

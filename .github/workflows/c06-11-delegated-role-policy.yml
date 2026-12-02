@@ -105,6 +105,7 @@ on:
       - 'docs/c06/C06_11_CATALOGO_PUBLICACION_AVISOS_V1.json'
       - 'docs/c06/C06_11_CATALOGO_AVISOS_PRIVACIDAD_V1.json'
       - 'frontend/src/app/identity/privacy-notice-client.model.ts'
+      - 'frontend/src/app/identity/privacy-profile-access-client.model.ts'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyResolutionSources.cs'
       - 'backend/tests/Crecisol.C06Delegation.MySqlTests/PrivacyResolutionSourcesFixture.cs'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReviewCatalog.cs'

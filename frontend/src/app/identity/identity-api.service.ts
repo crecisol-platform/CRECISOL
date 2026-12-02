@@ -8,6 +8,7 @@ import { decodePrivacyNotice, decodeNoticePage, decodeNoticeCandidate, decodeNot
   type PrivacyNoticeReceipt, type NoticePage, type NoticeCandidate, type NoticePublicationIntent, type NoticeOutcome } from './privacy-notice-client.model';
 import { decodeReviewPage, decodeReviewCandidate, decodeReviewReceipt, type ReviewIntent, type ReviewCandidate,
   type ReviewPage, type ReviewReceipt } from './privacy-review-client.model';
+import { decodePrivacyProfileAccess, type PrivacyProfileAccess } from './privacy-profile-access-client.model';
 import { createTotpQr } from './totp-setup-qr';
 import { BrowserSessionWindow } from './browser-session-window';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
@@ -556,6 +557,15 @@ export class IdentityApiService {
     if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return decodePrivacyNotice(response,requestId);
+  }
+
+  async privacyProfileAccess(requestId:string):Promise<PrivacyProfileAccess>{
+    const revision=this.sessionRevision,context=this.delegationContext();
+    if(this.state()!=='authenticated')throw new Error('identity_unavailable');
+    const response=await this.post<unknown>('privacy/profile-access/read',{requestId});
+    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+      throw new Error('identity_unavailable');
+    return decodePrivacyProfileAccess(response,requestId);
   }
 
   // The review and notice resolver share transport/session lifecycle only.

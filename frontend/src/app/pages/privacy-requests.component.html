@@ -58,6 +58,48 @@
                       [attr.aria-controls]="noticeRequestId()===item.requestId?'privacy-notice-'+item.requestId:null">
                       {{ noticeRequestId()===item.requestId?'Cerrar aviso':'Consultar aviso' }}
                     </button>
+                    @if(item.right==='access' && item.category==='profile') {
+                      <button class="privacy-secondary privacy-profile-toggle" type="button"
+                        [disabled]="busy()" (click)="toggleProfile(item.requestId)"
+                        [attr.aria-expanded]="profileRequestId()===item.requestId"
+                        [attr.aria-controls]="profileRequestId()===item.requestId?'privacy-profile-'+item.requestId:null">
+                        {{ profileRequestId()===item.requestId?'Cerrar datos del perfil':'Consultar datos del perfil' }}
+                      </button>
+                      @if(profileRequestId()===item.requestId) {
+                        <section class="privacy-profile-detail" [id]="'privacy-profile-'+item.requestId"
+                          [attr.aria-labelledby]="'privacy-profile-heading-'+item.requestId">
+                          <h6 [id]="'privacy-profile-heading-'+item.requestId">Respuesta de acceso al perfil</h6>
+                          @switch(profileStatus()) {
+                            @case('loading') {<p role="status">Verificando la publicación protegida…</p>}
+                            @case('unavailable') {<p role="status">No hay datos del perfil disponibles en este momento. La solicitud sigue pendiente.</p>}
+                            @case('ready') {
+                              @if(profileAccess(); as ownProfile) {
+                                <p class="privacy-kicker" role="status">VERSIÓN AUTORIZADA PARA TU CONSULTA</p>
+                                <div class="privacy-profile-content">
+                                  @if(ownProfile.photoPngBase64; as photo) {
+                                    <img class="privacy-profile-photo" [src]="'data:image/png;base64,'+photo"
+                                      width="64" height="64" alt="Fotografía del perfil autorizado">
+                                  } @else {
+                                    <div class="privacy-profile-placeholder" aria-hidden="true">—</div>
+                                  }
+                                  <dl class="privacy-profile-fields">
+                                    <div><dt>Nombre de perfil</dt><dd>{{ ownProfile.displayName || 'Sin nombre registrado' }}</dd></div>
+                                    <div><dt>Idioma</dt><dd>{{ profileLanguage(ownProfile.language) }}</dd></div>
+                                    <div><dt>Zona horaria</dt><dd>{{ ownProfile.timeZone }}</dd></div>
+                                  </dl>
+                                </div>
+                                <p>Publicado el <time [attr.datetime]="ownProfile.recordedAtUtc">{{ date(ownProfile.recordedAtUtc) }}</time></p>
+                                <p>Esta consulta muestra solo la versión autorizada del perfil. No representa una entrega completa de todos tus datos ni el cierre de tu solicitud.</p>
+                                <details><summary>Ver referencia de publicación</summary><dl>
+                                  <div><dt>Publicación</dt><dd class="privacy-id">{{ ownProfile.publicationId }}</dd></div>
+                                  <div><dt>Revisión</dt><dd>{{ ownProfile.revision }}</dd></div>
+                                </dl></details>
+                              }
+                            }
+                          }
+                        </section>
+                      }
+                    }
                     @if(noticeRequestId()===item.requestId) {
                       <div class="privacy-notice-detail" [id]="'privacy-notice-'+item.requestId" role="status" aria-live="polite">
                         @switch(noticeStatus()) {

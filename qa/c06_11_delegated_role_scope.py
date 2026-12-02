@@ -24,6 +24,8 @@ PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","databas
 
 PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyProfileAccessHttpContract.cs","docs/c06/C06_11_CATALOGO_ACCESO_PERFIL_V1.json"}
 
+PATHS=PATHS | {"frontend/src/app/identity/privacy-profile-access-client.model.ts"}
+
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -466,6 +468,8 @@ HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalI
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["            or \"owner/roles/prepare\" or \"owner/roles/confirm\"","            or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\"\n            or \"owner/roles/prepare\" or \"owner/roles/confirm\""])
 
 HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].extend([["        // Notice discovery is a separate read-only laboratory surface.","        // Profile access is its own default-off subject-only projection.\n        if (C06PrivacyProfileAccessHttpContract.Operations.Any(Operations.ContainsKey) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06PrivacyNoticeWriteHttpContract.Operations.Contains) ||\n            C06PrivacyProfileAccessHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains))\n            throw new InvalidOperationException(\"Privacy profile access route inventory collision.\");\n        if (C06PrivacyProfileAccessHttpContract.Enabled)\n            foreach (var operation in C06PrivacyProfileAccessHttpContract.Operations)\n            {\n                var selected = operation;\n                endpoints.MapPost(\"/api/v1/identity/\" + selected,\n                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));\n            }\n        // Notice discovery is a separate read-only laboratory surface."],["        var expectedFields = noticeWrite ? noticeWriteFields! : ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];","        var profileAccess = C06PrivacyProfileAccessHttpContract.TryFields(operation, out var profileAccessFields);\n        var expectedFields = profileAccess ? profileAccessFields! : noticeWrite ? noticeWriteFields! : ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];"],["        if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.Enabled) return Results.NotFound();","        if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.Enabled) return Results.NotFound();\n        if (profileAccess && !C06PrivacyProfileAccessHttpContract.Enabled) return Results.NotFound();"],["                if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();","                if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();\n                if (profileAccess && !C06PrivacyProfileAccessHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();"],["            if (noticeWrite)\n            {","            if (profileAccess)\n            {\n                if (!C06PrivacyProfileAccessHttpContract.TryApply(operation, fields, result, out var profileAccessSafe))\n                    return Results.Unauthorized();\n                if (browser) return browserTransport.Receipt(context, operation, profileAccessSafe, browserSession);\n                return profileAccessSafe.Allowed ? Results.Ok(profileAccessSafe.Value) : Results.Unauthorized();\n            }\n            if (noticeWrite)\n            {"]])
+
+HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].extend([["import { createTotpQr } from './totp-setup-qr';","import { decodePrivacyProfileAccess, type PrivacyProfileAccess } from './privacy-profile-access-client.model';\nimport { createTotpQr } from './totp-setup-qr';"],["  // The review and notice resolver share transport/session lifecycle only.","  async privacyProfileAccess(requestId:string):Promise<PrivacyProfileAccess>{\n    const revision=this.sessionRevision,context=this.delegationContext();\n    if(this.state()!=='authenticated')throw new Error('identity_unavailable');\n    const response=await this.post<unknown>('privacy/profile-access/read',{requestId});\n    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')\n      throw new Error('identity_unavailable');\n    return decodePrivacyProfileAccess(response,requestId);\n  }\n\n  // The review and notice resolver share transport/session lifecycle only."]])
 
 def main():
     historical_product_end()
@@ -1588,6 +1592,30 @@ def main():
                       "action.y+action.height<=frame.y+frame.height+1&&action.height>=43",
                       "2026-02-30T00:00:00Z","2026-01-01T24:00:00Z"):
         need(invariant in notice_browser,"missing notice Chromium oracle "+invariant)
+    profile_model=(ROOT/"frontend/src/app/identity/privacy-profile-access-client.model.ts").read_text(encoding="utf-8")
+    for invariant in ("Object.keys(row).length!==keys.length","q.toLowerCase()!==requestId.toLowerCase()",
+                      "p.toLowerCase()===q.toLowerCase()","btoa(raw)!==value","read('IHDR')","read('IDAT')","read('IEND')",
+                      "offset===bytes.length","row['disposition']!=='pending'","Object.freeze("):
+        need(invariant in profile_model,"profile client closed decoder missing "+invariant)
+    for invariant in ("this.post<unknown>('privacy/profile-access/read',{requestId})",
+                      "return decodePrivacyProfileAccess(response,requestId)"):
+        need(invariant in resolver_api,"profile HTTP client boundary missing "+invariant)
+    for invariant in ("++this.profileEpoch","this.profileAccess.set(null)","epoch===this.profileEpoch",
+                      "item.right==='access'&&item.category==='profile'","this.identity.privacyProfileAccess(requestId)",
+                      "(window:pagehide)","(document:visibilitychange)","this.clearProfile();"):
+        need(invariant in notice_portal,"profile client state cleanup missing "+invariant)
+    for invariant in ("toggleProfile(item.requestId)","item.right==='access' && item.category==='profile'",
+                      "data:image/png;base64,","ownProfile.displayName","No representa una entrega completa"):
+        need(invariant in notice_template,"profile UI restricted projection missing "+invariant)
+    for forbidden in ("localStorage","sessionStorage","indexedDB","innerHTML","bypassSecurityTrust"):
+        need(all(forbidden not in source for source in (profile_model,notice_portal,notice_template)),
+             "profile UI persists or injects private data")
+    for invariant in ("C06 profile access decoder rejects malformed data and noncanonical media",
+                      "C06 subject profile disclosure responsive","C06 denied or malformed profile disclosure never retains data",
+                      "C06 late profile response cannot reopen a refreshed private panel",
+                      "C06 profile disclosure closes on pagehide and does not apply to other rights",
+                      "await capture(page,info,'privacy-profile-access-'+viewport.width)"):
+        need(invariant in notice_browser,"missing profile Chromium oracle "+invariant)
     owner_policy=(ROOT/"backend/src/Crecisol.Domain/Authorization/C06OwnerAdministrationPolicy.cs").read_text(encoding="utf-8")
     owner_contracts=(ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/OwnerAdministrationContracts.cs").read_text(encoding="utf-8")
     owner_runner=(ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs").read_text(encoding="utf-8")

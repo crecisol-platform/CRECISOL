@@ -2,6 +2,7 @@
 import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {decodePrivacyNotice} from '../src/app/identity/privacy-notice-client.model';
+import {decodePrivacyProfileAccess} from '../src/app/identity/privacy-profile-access-client.model';
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const requestId='11111111-2222-4333-8444-555555555555';
 const receipt={requestId,right:'erase',category:'profile',submittedAtUtc:new Date().toISOString(),status:'received',
@@ -195,4 +196,101 @@ test('C06 late notice response cannot restore a closed or refreshed panel',async
   release();await served;
   await expect(section.getByText('Se requiere evidencia adicional')).toHaveCount(0);
   await expect(section.getByText(publicationId,{exact:true})).toHaveCount(0);
+});
+
+
+// Synthetic canonical 64x64 RGBA illustration; never a real person's photo.
+const profilePhoto='iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAx0lEQVR42u3ZyxHCMAxAQZVDQ7RByymAAyXAUEF+dmLJe1ABb8eTOEos78935gkAAAAAAAAAAAAAAO6Zx/M1F8A/eG1KAmwJvwMiRo2/CiFGjr8CIUaP740AIEN8TwQAAADkiO+F4AQAAADATRCAr0H7ABshO0FbYf8FAADwDPAadBW2ERo0vBdEZIxviRBZ41shROb4FgiRPf4sQlSIP4MQVeKPIgCoFH8EAUC1+L0IACrG70EAAAAAAAAV47ciOAEAAMwN8AOB294Qo8c4twAAAABJRU5ErkJggg==';
+const profileReceipt={requestId,publicationId,revision:'1',recordedAtUtc:new Date().toISOString(),
+  displayName:'Perfil sintético de prueba',language:'es-HN',timeZone:'America/Tegucigalpa',
+  photoPngBase64:profilePhoto,disposition:'pending'};
+test('C06 profile access decoder rejects malformed data and noncanonical media',()=>{
+  expect(decodePrivacyProfileAccess(profileReceipt,requestId)).toEqual(profileReceipt);
+  expect(decodePrivacyProfileAccess({...profileReceipt,photoPngBase64:null,displayName:''},requestId).photoPngBase64).toBeNull();
+  for(const mutation of [
+    {requestId:publicationId},{publicationId:requestId},{revision:'01'},{revision:'9223372036854775808'},
+    {recordedAtUtc:'2026-02-30T00:00:00Z'},{recordedAtUtc:new Date(Date.now()+60000).toISOString()},
+    {displayName:'x'.repeat(81)},{displayName:' Malformed '},{language:'unknown'},{timeZone:'invalid/zone'},
+    {photoPngBase64:'https://example.test/photo.png'},{photoPngBase64:profilePhoto.slice(0,-4)},
+    {photoPngBase64:profilePhoto.slice(0,40)+'A'+profilePhoto.slice(41)},{photoPngBase64:'A'.repeat(32772)},
+    {disposition:'closed'},{subjectId:requestId},{approvalRef:requestId}
+  ])expect(()=>decodePrivacyProfileAccess({...profileReceipt,...mutation},requestId)).toThrow('profile_access_invalid');
+});
+async function setupProfileAccess(page:Page){
+  await setup(page);
+  await page.route('**/api/v1/identity/privacy/requests/list',route=>route.fulfill({json:{
+    items:[{...receipt,right:'access',category:'profile'}],nextCursor:null}}));
+  const section=page.getByRole('region',{name:'Derechos de privacidad'});
+  await section.getByRole('button',{name:'Gestionar mi privacidad'}).click();
+  await expect(section.getByRole('button',{name:'Consultar datos del perfil',exact:true})).toBeVisible();
+  return section;
+}
+for(const viewport of sizes)test('C06 subject profile disclosure responsive '+viewport.width,async({page},info)=>{
+  await page.setViewportSize(viewport);
+  const section=await setupProfileAccess(page);let reads=0;
+  await page.route('**/api/v1/identity/privacy/profile-access/read',route=>{
+    reads++;expect(route.request().postDataJSON()).toEqual({requestId});
+    expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
+    return route.fulfill({json:profileReceipt});
+  });
+  expect(reads).toBe(0);
+  const trigger=section.getByRole('button',{name:'Consultar datos del perfil',exact:true});
+  await trigger.focus();await trigger.press('Enter');
+  const panel=section.getByRole('region',{name:'Respuesta de acceso al perfil'});
+  await expect(panel.getByText(profileReceipt.displayName,{exact:true})).toBeVisible();
+  await expect(panel.getByText('Español (Honduras)',{exact:true})).toBeVisible();
+  await expect(panel.getByText('America/Tegucigalpa',{exact:true})).toBeVisible();
+  const photo=panel.getByRole('img',{name:'Fotografía del perfil autorizado'});
+  await expect.poll(()=>photo.evaluate((el:HTMLImageElement)=>el.naturalWidth===64&&el.naturalHeight===64)).toBe(true);
+  await expect(panel.getByText('No representa una entrega completa de todos tus datos ni el cierre de tu solicitud.',{exact:false})).toBeVisible();
+  await panel.getByText('Ver referencia de publicación').click();
+  await expect(panel.getByText(publicationId,{exact:true})).toBeVisible();
+  expect(reads).toBe(1);
+  const persisted=await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}));
+  expect(persisted).not.toContain(profileReceipt.displayName);expect(persisted).not.toContain(profilePhoto);
+  await capture(page,info,'privacy-profile-access-'+viewport.width);
+  await section.getByRole('button',{name:'Cerrar datos del perfil',exact:true}).click();
+  await expect(panel).toHaveCount(0);await expect(section.getByText(profileReceipt.displayName,{exact:true})).toHaveCount(0);
+});
+test('C06 denied or malformed profile disclosure never retains data',async({page},info)=>{
+  await page.setViewportSize({width:390,height:844});
+  const section=await setupProfileAccess(page);
+  for(const mode of ['denied','absent','malformed']){
+    await page.route('**/api/v1/identity/privacy/profile-access/read',route=>mode==='malformed'?
+      route.fulfill({json:{...profileReceipt,subjectId:requestId}}):route.fulfill({status:mode==='denied'?401:404,body:''}));
+    await section.getByRole('button',{name:'Consultar datos del perfil',exact:true}).click();
+    await expect(section.getByText('No hay datos del perfil disponibles en este momento.',{exact:false})).toBeVisible();
+    await expect(section.getByText(profileReceipt.displayName,{exact:true})).toHaveCount(0);
+    await expect(section.getByRole('img',{name:'Fotografía del perfil autorizado'})).toHaveCount(0);
+    await capture(page,info,'privacy-profile-access-'+mode+'-390');
+    await section.getByRole('button',{name:'Cerrar datos del perfil',exact:true}).click();
+    await page.unroute('**/api/v1/identity/privacy/profile-access/read');
+  }
+});
+test('C06 late profile response cannot reopen a refreshed private panel',async({page})=>{
+  const section=await setupProfileAccess(page);
+  let release!:()=>void,finished!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  const served=new Promise<void>(resolve=>{finished=resolve;});
+  await page.route('**/api/v1/identity/privacy/profile-access/read',async route=>{
+    await wait;await route.fulfill({json:profileReceipt});finished();
+  });
+  await section.getByRole('button',{name:'Consultar datos del perfil',exact:true}).click();
+  await expect(section.getByText('Verificando la publicación protegida…')).toBeVisible();
+  await section.getByRole('button',{name:'Actualizar solicitudes'}).click();
+  await expect(section.getByRole('button',{name:'Consultar datos del perfil',exact:true})).toBeVisible();
+  release();await served;
+  await expect(section.getByText(profileReceipt.displayName,{exact:true})).toHaveCount(0);
+});
+test('C06 profile disclosure closes on pagehide and does not apply to other rights',async({page})=>{
+  const section=await setupProfileAccess(page);
+  await page.route('**/api/v1/identity/privacy/profile-access/read',route=>route.fulfill({json:{...profileReceipt,photoPngBase64:null}}));
+  await section.getByRole('button',{name:'Consultar datos del perfil',exact:true}).click();
+  await expect(section.getByText(profileReceipt.displayName,{exact:true})).toBeVisible();
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));
+  await expect(section.getByText(profileReceipt.displayName,{exact:true})).toHaveCount(0);
+  await page.route('**/api/v1/identity/privacy/requests/list',route=>route.fulfill({json:{items:[receipt],nextCursor:null}}));
+  await section.getByRole('button',{name:'Actualizar solicitudes'}).click();
+  await expect(section.getByRole('listitem').filter({hasText:'Eliminación'})).toBeVisible();
+  await expect(section.getByRole('button',{name:'Consultar datos del perfil',exact:true})).toHaveCount(0);
 });
