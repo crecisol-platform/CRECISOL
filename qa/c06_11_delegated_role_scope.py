@@ -2626,6 +2626,11 @@ def main():
                       "p.Proof.FactorId!=r.Bound.Source.Authority.FactorId",
                       "finalizeRatification!(evidence,ct)","stage==C06RootGovernanceStage.Ratify)!=(finalizeRatification is not null)"):
         need(invariant in root_mfa,"root ratification finalizer or current proposal boundary missing "+invariant)
+    need(root_mfa.count("!await Independent(proposal,bound,ct)")==2 and
+         "proposer.conflict_login_hmac<>ratifier.conflict_login_hmac" in root_mfa and
+         "shared canonical login identity denies prepared ratification" in root_mfa_test and
+         "run_mfa identity-conflict" in root_mfa_fixture,
+         "root ratification must reject shared canonical login identity")
     for invariant in ("independent operator quotas persist despite rollback","root proof writer privilege denied",
                       "populated rollback preserves root MFA history","root proof creates no private grant"):
         need(invariant in root_mfa_fixture,"root MFA SQL oracle missing "+invariant)

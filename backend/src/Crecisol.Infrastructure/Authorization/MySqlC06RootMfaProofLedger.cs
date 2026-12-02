@@ -218,8 +218,8 @@ internal sealed class MySqlC06RootMfaProofLedger(MySqlConnection connection,MySq
 
     private async Task<bool> Independent(ConsumedProposal p,BoundSession r,CancellationToken ct)
     {
-        if(p.Authority.Actor==r.Session.Actor||p.Authority.AuthorityId==r.Bound.Source.Authority.AuthorityId||
-           p.Proof.SessionId==r.Session.SessionId||p.Proof.FactorId==r.Bound.Source.Authority.FactorId)return false;
+        if(!(p.Authority.Actor!=r.Session.Actor&&p.Authority.AuthorityId!=r.Bound.Source.Authority.AuthorityId&&
+             p.Proof.SessionId!=r.Session.SessionId&&p.Proof.FactorId!=r.Bound.Source.Authority.FactorId))return false;
         // Separate operator records are not separate login identities. Compare
         // the protected canonical conflict HMAC in the same transaction;
         // never return the HMAC or accept it from a client.
