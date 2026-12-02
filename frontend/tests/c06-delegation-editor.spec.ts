@@ -477,6 +477,29 @@ for(const viewport of sizes)test('C06 owner ceiling bounded issue and responsive
   if(viewport.width>=768){
     await dialog.getByRole('region',{name:'Contenido de la operación'}).evaluate(element=>{element.scrollTop=0;});
     await expect.poll(actionFullyVisible).toBe(true);
+    // Before Tab or scrolling, the scope, faculties, duration and warning must fit.
+    const content=dialog.getByRole('region',{name:'Contenido de la operación'});
+    const reviewed=[
+      ...[offer.branchId,offer.resourceId,offer.membershipId].map(id=>dialog.getByText(id,{exact:true})),
+      dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'}),
+      dialog.getByRole('checkbox',{name:'Revocar permisos de consulta'}),
+      dialog.getByLabel('Vigencia solicitada'),
+      dialog.getByText('Conceder estas facultades no otorga acceso directo',{exact:false})
+    ];
+    await expect.poll(async()=>{
+      const frame=await content.boundingBox();
+      if(!frame)return false;
+      for(const field of reviewed){
+        const box=await field.boundingBox();
+        if(!box||box.x<frame.x-1||box.y<frame.y-1||
+          box.x+box.width>frame.x+frame.width+1||box.y+box.height>frame.y+frame.height+1)return false;
+      }
+      return (await content.evaluate(element=>element.scrollTop))===0;
+    }).toBe(true);
+    await expect.poll(async()=>{
+      const close=await dialog.getByRole('button',{name:'Cerrar ventana'}).boundingBox();
+      return !!close&&close.width>=43&&close.height>=43;
+    }).toBe(true);
   }
   await capture(page,info,'owner-ceiling-selection-'+viewport.width);
   await dialog.getByLabel('Vigencia solicitada').focus();
