@@ -733,3 +733,7 @@ El lector 039 del SHA ffad045b ya aprobó 75 controles .NET/MySQL en cinco fases
 ### Independencia de identidad canónica (candidata)
 
 Se comprueba el HMAC protegido de conflicto de login de ambos operadores bajo la misma transacción Serializable, además de sus identificadores de actor, autoridad, sesión y factor. La comprobación se aplica en preparación y consumo de la ratificación. Se agrega fase sintética con conflicto introducido después de preparar, que exige denegación y ausencia de consumo. No se expone HMAC ni se agrega ruta o permiso. Pendiente de CI real.
+
+### Corte 63 — corrección de compilación del fixture MFA 040
+
+El trabajo E de la ejecución 46920005715 (job 143598510293) falló con cinco CS4007: una conversión a ReadOnlySpan<byte> precedía a await Now(). Se captura primero el reloj de MySQL y después se invoca el mismo verificador TOTP; se conservan claves, contador global, desafío, intención, pruebas negativas y umbrales. No se modifica el código de producción ni se considera aprobada la compilación hasta una nueva ejecución real.

@@ -95,6 +95,13 @@ internal static class RootMfaProofFixture
         }
         async Task<DateTimeOffset> Now()=>new(DateTime.SpecifyKind(
             (DateTime)(await Scalar("SELECT UTC_TIMESTAMP(6)"))!,DateTimeKind.Utc));
+        // Read the database clock before constructing a span for the verifier.
+        async Task<string> CurrentCode(byte[] seed)
+        {
+            var now = await Now();
+            return TotpSha1Verifier.ComputeCode(seed, TotpSha1Verifier.StepAt(now));
+        }
+
         async Task<long> Counter(byte actor)
         {
             var value=await Scalar("SELECT last_totp_step FROM c05_platform_operator WHERE operator_id=@actor",("actor",Key(Id(actor))));
@@ -120,7 +127,7 @@ internal static class RootMfaProofFixture
                 var challenge=new Guid((byte[])(await Scalar(
                     "SELECT challenge_id FROM c06_root_mfa_challenge WHERE tenant_id=@tenant AND request_id=@request AND stage_code=2",
                     ("tenant",Key(Id(0x11))),("request",Key(Id(0x66)))))!,bigEndian:true);
-                string code=TotpSha1Verifier.ComputeCode(seedB,TotpSha1Verifier.StepAt(await Now()));
+                string code=await CurrentCode(seedB);
                 bool finalized=false;
                 Check(await InTransaction(l=>l.ConsumeAsync(issue,ratify,second,challenge,hashB,code,ct,
                     (_,_)=>{finalized=true;return Task.FromResult(false);})) is null&&!finalized,
@@ -141,7 +148,7 @@ internal static class RootMfaProofFixture
                 var challenge=prepared!.Value;
                 Check(await InTransaction(l=>l.PrepareAsync(issue,propose,first,hashA,ct)) is null,
                     "one challenge per request stage");
-                string real=TotpSha1Verifier.ComputeCode(seedA,TotpSha1Verifier.StepAt(await Now()));
+                string real=await CurrentCode(seedA);
                 Check(await InTransaction(l=>l.ConsumeAsync(issue,propose,first,Guid.NewGuid(),hashA,real,ct)) is null,
                     "invented challenge denied");
                 Check(await InTransaction(l=>l.ConsumeAsync(issue,propose,first,challenge,hashB,real,ct)) is null,
@@ -156,11 +163,11 @@ internal static class RootMfaProofFixture
                 Check(await InTransaction(l=>l.ConsumeAsync(issue,propose,first,challenge,hashA,wrong,ct)) is null,
                     "incorrect six digit TOTP denied");
                 Check(await Counter(0xa1)==-1&&await Count(1)==0,"negative proofs do not advance C05 counter");
-                real=TotpSha1Verifier.ComputeCode(seedA,TotpSha1Verifier.StepAt(await Now()));
+                real=await CurrentCode(seedA);
                 var rolled=await InTransaction(l=>l.ConsumeAsync(issue,propose,first,challenge,hashA,real,ct),false);
                 Check(rolled is not null,"real TOTP proof accepted inside transaction");
                 Check(await Counter(0xa1)==-1&&await Count(1)==0,"rollback reverts proof and global counter together");
-                real=TotpSha1Verifier.ComputeCode(seedA,TotpSha1Verifier.StepAt(await Now()));
+                real=await CurrentCode(seedA);
                 var committed=await InTransaction(l=>l.ConsumeAsync(issue,propose,first,challenge,hashA,real,ct));
                 Check(committed is not null&&committed.ProofId==challenge&&committed.Intent==issue&&
                     committed.Session.ActorId==Actor(0xa1)&&committed.FactorId==Id(0xb1)&&
@@ -184,7 +191,7 @@ internal static class RootMfaProofFixture
                     ratify,second,hashB,ct)) is null,"ratification cannot change proposed intent");
                 var ratifier=await InTransaction(l=>l.PrepareAsync(issue,ratify,second,hashB,ct));
                 Check(ratifier.HasValue,"independent ratifier prepares same exact intent");
-                string secondCode=TotpSha1Verifier.ComputeCode(seedB,TotpSha1Verifier.StepAt(await Now()));
+                string secondCode=await CurrentCode(seedB);
                 Check(await InTransaction(l=>l.ConsumeAsync(issue,ratify,second,ratifier!.Value,hashB,secondCode,ct)) is null,
                     "ratifier cannot consume without transactional finalizer");
                 C06RootMfaRatificationEvidence? evidence=null;
