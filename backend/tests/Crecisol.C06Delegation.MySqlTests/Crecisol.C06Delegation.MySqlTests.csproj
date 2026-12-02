@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Crecisol.Infrastructure/Crecisol.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Crecisol.CredentialSecurity/Crecisol.CredentialSecurity.csproj" />
     <!-- Exercise the exact internal production source without making it a public API. -->
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06DelegationLedger.cs" Link="MySqlC06DelegationLedger.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyReviewLedger.cs" Link="MySqlC06PrivacyReviewLedger.cs" />
@@ -16,5 +17,7 @@
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06SubordinateCeilingSources.cs" Link="MySqlC06SubordinateCeilingSources.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceSources.cs" Link="MySqlC06RootGovernanceSources.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootPolicySource.cs" Link="MySqlC06RootPolicySource.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06RootIntentCommitment.cs" Link="C06RootIntentCommitment.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootMfaProofLedger.cs" Link="MySqlC06RootMfaProofLedger.cs" />
   </ItemGroup>
 </Project>

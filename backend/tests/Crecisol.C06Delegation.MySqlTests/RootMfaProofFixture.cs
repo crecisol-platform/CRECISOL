@@ -1,0 +1,187 @@
+using System.Data;
+using System.Security.Cryptography;
+using System.Text;
+using Crecisol.Application.Identity;
+using Crecisol.CredentialSecurity;
+using Crecisol.Domain.Authorization;
+using Crecisol.Domain.Tenancy;
+using Crecisol.Infrastructure.Authorization;
+using MySqlConnector;
+
+internal static class RootMfaProofFixture
+{
+    internal static async Task Run()
+    {
+        var cfg=new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("C06_ROOT_MFA_PROOF_DSN")
+            ??throw new InvalidOperationException("Disposable root MFA fixture DSN required."));
+        if(cfg.Server!="127.0.0.1"||cfg.Database!="crecisol_c05"||cfg.Port==3306||cfg.UserID!="c06_root_mfa_test")
+            throw new InvalidOperationException("Only disposable root MFA database allowed.");
+        string phase=Environment.GetEnvironmentVariable("C06_ROOT_MFA_PROOF_PHASE")??"";
+        if(phase is not ("consume" or "revoked"))throw new InvalidOperationException("Unknown root MFA fixture phase.");
+        var ct=CancellationToken.None;int checks=0;
+        void Check(bool ok,string label)
+        {
+            if(!ok)throw new InvalidOperationException("C06-11 ROOT MFA FAIL "+label);
+            checks++;Console.WriteLine("PASS C06-11 ROOT MFA "+label);
+        }
+        byte[] Bytes(byte n,int length)=>Enumerable.Repeat(n,length).ToArray();
+        Guid Id(byte n)=>new(Bytes(n,16),bigEndian:true);
+        byte[] Key(Guid value)=>value.ToByteArray(bigEndian:true);
+        TenantActorId Actor(byte n)=>TenantActorId.From(Id(n));
+        var factorKey=Bytes(0x11,32);var intentKey=Bytes(0x12,32);var encryptionKey=Bytes(0x22,32);
+        var tokenKey=Bytes(0x33,32);var seedA=Bytes(1,20);var seedB=Bytes(2,20);
+        byte[] Hash(string purpose,string value)=>HMACSHA256.HashData(tokenKey,Encoding.UTF8.GetBytes("C05/"+purpose+":"+value));
+        var hashA=Hash("platform-session",new string('A',64));
+        var hashB=Hash("platform-session",new string('B',64));
+        byte[] Unprotect(byte[] envelope,string purpose)
+        {
+            var result=new byte[envelope.Length-28];
+            try
+            {
+                using var aes=new AesGcm(encryptionKey,16);
+                aes.Decrypt(envelope.AsSpan(0,12),envelope.AsSpan(28),envelope.AsSpan(12,16),result,
+                    Encoding.UTF8.GetBytes("C05/operational/v1/"+purpose));
+                return result;
+            }
+            catch { CryptographicOperations.ZeroMemory(result);throw; }
+        }
+        async Task<bool> Reserve(TenantActorId actor,CancellationToken token)
+        {
+            // Same durable C05 quota table, purpose-scoped, independent
+            // transaction. This fixture never uses the real deployment keys.
+            await using var quota=new MySqlConnection(cfg.ConnectionString);await quota.OpenAsync(token);
+            await using var tx=await quota.BeginTransactionAsync(token);
+            var h=Hash("platform-quota","root-mfa:"+Convert.ToHexString(Key(actor.Value)));
+            try
+            {
+                await using var cmd=new MySqlCommand("""
+                    INSERT INTO c05_platform_attempt_quota(bucket_hmac,window_utc,attempts)
+                    VALUES(@h,TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',UTC_TIMESTAMP(6)) DIV 60,1)
+                    ON DUPLICATE KEY UPDATE attempts=LEAST(attempts+1,1000)
+                    """,quota,tx);
+                cmd.Parameters.AddWithValue("@h",h);await cmd.ExecuteNonQueryAsync(token);
+                await using var read=new MySqlCommand("""
+                    SELECT attempts FROM c05_platform_attempt_quota WHERE bucket_hmac=@h
+                      AND window_utc=TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',UTC_TIMESTAMP(6)) DIV 60
+                    """,quota,tx);
+                read.Parameters.AddWithValue("@h",h);
+                int count=Convert.ToInt32(await read.ExecuteScalarAsync(token));
+                await tx.CommitAsync(token);return count>0&&count<=5;
+            }
+            finally{CryptographicOperations.ZeroMemory(h);}
+        }
+        var crypto=new OperationalIdentityCrypto(new Argon2idPasswordHasher(
+            PasswordHashingPolicy.Default,new KnownCompromisedPasswordScreen()));
+        await using var db=new MySqlConnection(cfg.ConnectionString);await db.OpenAsync(ct);
+        async Task<T> InTransaction<T>(Func<MySqlC06RootMfaProofLedger,Task<T>> action,bool commit=true)
+        {
+            await using var tx=await db.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+            var ledger=new MySqlC06RootMfaProofLedger(db,tx,crypto,Unprotect,Reserve,factorKey,intentKey);
+            var result=await action(ledger);
+            if(commit)await tx.CommitAsync(ct);else await tx.RollbackAsync(ct);
+            return result;
+        }
+        async Task<object?> Scalar(string sql,params (string Name,object Value)[] values)
+        {
+            await using var cmd=new MySqlCommand(sql,db);
+            foreach(var (name,value) in values)cmd.Parameters.AddWithValue("@"+name,value);
+            return await cmd.ExecuteScalarAsync(ct);
+        }
+        async Task<DateTimeOffset> Now()=>new(DateTime.SpecifyKind(
+            (DateTime)(await Scalar("SELECT UTC_TIMESTAMP(6)"))!,DateTimeKind.Utc));
+        async Task<long> Counter(byte actor)
+        {
+            var value=await Scalar("SELECT last_totp_step FROM c05_platform_operator WHERE operator_id=@actor",("actor",Key(Id(actor))));
+            return value is DBNull or null?-1:Convert.ToInt64(value);
+        }
+        async Task<long> Count(int stage)=>Convert.ToInt64(await Scalar(
+            "SELECT COUNT(*) FROM c06_root_mfa_proof WHERE stage_code=@stage",("stage",stage)));
+        var scope=new C06DelegationScope(TenantId.From(Id(0x11)),TenantBranchId.From(Id(0x71)),
+            TenantResourceId.From(Id(0x73)),TenantRequiredAction.FromServerPolicy("identity.private.read"));
+        DateTimeOffset deadline=phase=="consume"?(await Now()).AddMinutes(4):
+            new DateTimeOffset(DateTime.SpecifyKind((DateTime)(await Scalar(
+                "SELECT deadline_utc FROM c06_root_mfa_challenge WHERE tenant_id=@tenant AND request_id=@request AND stage_code=1",
+                ("tenant",Key(Id(0x11))),("request",Key(Id(0x66)))))!,DateTimeKind.Utc));
+        var issue=new C06RootGovernanceIntent(C06RootGovernanceCommand.Issue,Id(0x66),scope,Actor(0x31),Id(0x41),
+            Id(0x77),0,1,deadline,new(1,1,1,1,1,Id(0x81),1,Actor(0x32),true,false,deadline.AddMinutes(1)),null);
+        var propose=C06RootGovernanceStage.Propose;var ratify=C06RootGovernanceStage.Ratify;
+        var first=new C06RootAuthorityReference(Id(0xe1),Id(0xf1),1,Id(0xb1),1,1);
+        var second=new C06RootAuthorityReference(Id(0xe2),Id(0xf2),1,Id(0xb2),1,1);
+        try
+        {
+            if(phase=="revoked")
+            {
+                var challenge=new Guid((byte[])(await Scalar(
+                    "SELECT challenge_id FROM c06_root_mfa_challenge WHERE tenant_id=@tenant AND request_id=@request AND stage_code=2",
+                    ("tenant",Key(Id(0x11))),("request",Key(Id(0x66)))))!,bigEndian:true);
+                string code=TotpSha1Verifier.ComputeCode(seedB,TotpSha1Verifier.StepAt(await Now()));
+                Check(await InTransaction(l=>l.ConsumeAsync(issue,ratify,second,challenge,hashB,code,ct)) is null,
+                    "revoked current ratifier session denied");
+                Check(await Counter(0xa2)==-1&&await Count(2)==0,"revoked session leaves counter and ratification unchanged");
+            }
+            else
+            {
+                Check(await InTransaction(l=>l.PrepareAsync(issue,ratify,second,hashB,ct)) is null,
+                    "ratification preparation requires consumed independent proposal");
+                Check(await InTransaction(l=>l.PrepareAsync(issue,propose,first,hashB,ct)) is null,
+                    "session cannot borrow another operator authority");
+                Check(await InTransaction(l=>l.PrepareAsync(issue with {PolicyRevision=99},propose,first,hashA,ct)) is null,
+                    "invented policy denied before preparation");
+                var prepared=await InTransaction(l=>l.PrepareAsync(issue,propose,first,hashA,ct));
+                Check(prepared.HasValue,"prepare exact proposer under policy and real encrypted factor");
+                var challenge=prepared!.Value;
+                Check(await InTransaction(l=>l.PrepareAsync(issue,propose,first,hashA,ct)) is null,
+                    "one challenge per request stage");
+                string real=TotpSha1Verifier.ComputeCode(seedA,TotpSha1Verifier.StepAt(await Now()));
+                Check(await InTransaction(l=>l.ConsumeAsync(issue,propose,first,Guid.NewGuid(),hashA,real,ct)) is null,
+                    "invented challenge denied");
+                Check(await InTransaction(l=>l.ConsumeAsync(issue,propose,first,challenge,hashB,real,ct)) is null,
+                    "foreign live session cannot consume challenge");
+                Check(await InTransaction(l=>l.ConsumeAsync(issue with {Issue=issue.Issue! with {UntilUtc=issue.Issue!.UntilUtc.AddSeconds(1)}},
+                    propose,first,challenge,hashA,real,ct)) is null,"changed exact intent commitment denied");
+                Check(await InTransaction(l=>l.ConsumeAsync(issue,propose,first,challenge,hashA,new string('A',32),ct)) is null,
+                    "backup code cannot substitute real TOTP");
+                var step=TotpSha1Verifier.StepAt(await Now());
+                string wrong=Enumerable.Range(0,100).Select(n=>n.ToString("D6")).First(c=>
+                    Enumerable.Range(-2,5).All(d=>c!=TotpSha1Verifier.ComputeCode(seedA,step+d)));
+                Check(await InTransaction(l=>l.ConsumeAsync(issue,propose,first,challenge,hashA,wrong,ct)) is null,
+                    "incorrect six digit TOTP denied");
+                Check(await Counter(0xa1)==-1&&await Count(1)==0,"negative proofs do not advance C05 counter");
+                real=TotpSha1Verifier.ComputeCode(seedA,TotpSha1Verifier.StepAt(await Now()));
+                var rolled=await InTransaction(l=>l.ConsumeAsync(issue,propose,first,challenge,hashA,real,ct),false);
+                Check(rolled is not null,"real TOTP proof accepted inside transaction");
+                Check(await Counter(0xa1)==-1&&await Count(1)==0,"rollback reverts proof and global counter together");
+                real=TotpSha1Verifier.ComputeCode(seedA,TotpSha1Verifier.StepAt(await Now()));
+                var committed=await InTransaction(l=>l.ConsumeAsync(issue,propose,first,challenge,hashA,real,ct));
+                Check(committed is not null&&committed.ProofId==challenge&&committed.Intent==issue&&
+                    committed.Session.ActorId==Actor(0xa1)&&committed.FactorId==Id(0xb1)&&
+                    committed.Session.LastValidatedAtUtc==committed.ConsumedAtUtc,"exact persisted proposal proof returned");
+                Check(await Counter(0xa1)>=0&&await Count(1)==1,"proof and C05 global counter committed atomically");
+                Check(await InTransaction(l=>l.ConsumeAsync(issue,propose,first,challenge,hashA,real,ct)) is null,
+                    "consumed challenge cannot replay");
+                var other=issue with {RequestId=Id(0x67)};
+                var newChallenge=await InTransaction(l=>l.PrepareAsync(other,propose,first,hashA,ct));
+                Check(newChallenge.HasValue,"new request can prepare separately");
+                Check(await InTransaction(l=>l.ConsumeAsync(other,propose,first,newChallenge!.Value,hashA,real,ct)) is null,
+                    "C05 accepted step cannot replay on new root request");
+                Check(await Count(1)==1,"replay leaves proof history unchanged");
+                Check(await InTransaction(l=>l.PrepareAsync(issue with {Issue=issue.Issue! with {UntilUtc=issue.Issue!.UntilUtc.AddSeconds(1)}},
+                    ratify,second,hashB,ct)) is null,"ratification cannot change proposed intent");
+                var ratifier=await InTransaction(l=>l.PrepareAsync(issue,ratify,second,hashB,ct));
+                Check(ratifier.HasValue,"independent ratifier prepares same exact intent");
+                string secondCode=TotpSha1Verifier.ComputeCode(seedB,TotpSha1Verifier.StepAt(await Now()));
+                var confirmation=await InTransaction(l=>l.ConsumeAsync(issue,ratify,second,ratifier!.Value,hashB,secondCode,ct),false);
+                Check(confirmation is not null&&confirmation.Stage==ratify&&confirmation.Session.ActorId==Actor(0xa2)&&
+                    confirmation.ProofId!=challenge&&confirmation.FactorId!=committed!.FactorId&&
+                    confirmation.SessionId!=committed.SessionId,"independent real ratifier proof staged");
+                Check(await Counter(0xa2)==-1&&await Count(2)==0,"ratifier rolled back until exact root finalizer exists");
+            }
+            Console.WriteLine($"PASS C06-11 ROOT MFA MYSQL phase={phase} checks={checks}; real TOTP, no root activation");
+        }
+        finally
+        {
+            foreach(var data in new[]{factorKey,intentKey,encryptionKey,tokenKey,seedA,seedB,hashA,hashB})
+                CryptographicOperations.ZeroMemory(data);
+        }
+    }
+}

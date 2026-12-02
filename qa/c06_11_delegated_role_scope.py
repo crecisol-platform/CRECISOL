@@ -18,6 +18,7 @@ PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGo
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06RootIntentCommitment.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/RootIntentCommitmentContracts.cs"}
 PATHS=PATHS | {"database/migrations/039_c06_root_policy_revision.sql","database/migrations/039_c06_root_policy_revision.down.sql","database/tests/c06_11_root_policy_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootPolicySource.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/RootPolicySourceFixture.cs"}
 PATHS=PATHS | {"database/migrations/040_c06_root_mfa_evidence.sql","database/migrations/040_c06_root_mfa_evidence.down.sql"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootMfaProofLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/RootMfaProofFixture.cs","database/tests/c06_11_root_mfa_proof_fixture.sh"}
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -2597,6 +2598,30 @@ def main():
          "INSERT INTO c06_root_mfa_" not in proof_sql and
          "C06 root MFA history not empty; preserve evidence" in proof_down,
          "root MFA storage must be empty and preserve history; no runtime activation")
+    root_mfa=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootMfaProofLedger.cs").read_text(encoding="utf-8")
+    root_mfa_test=(ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/RootMfaProofFixture.cs").read_text(encoding="utf-8")
+    root_mfa_fixture=(ROOT/"database/tests/c06_11_root_mfa_proof_fixture.sh").read_text(encoding="utf-8")
+    for invariant in ("transaction.IsolationLevel!=IsolationLevel.Serializable",
+                      "s.token_hmac=@token","s.auth_method='TOTP'","s.security_revision=o.security_revision",
+                      "ReadPolicyBoundAuthorityAsync","C06RootFactorCommitment.Compute",
+                      "C06RootIntentCommitment.Compute","CryptographicOperations.FixedTimeEquals(expected,digest)",
+                      "reserveAttempt(s.Actor,ct)","crypto.VerifyTotp(bound.Seed,code,now,s.PreviousStep,out var step)",
+                      "last_totp_step IS NULL OR last_totp_step<@step","INSERT INTO c06_root_mfa_proof",
+                      "await transaction.RollbackAsync(CancellationToken.None)"):
+        need(invariant in root_mfa,"root MFA adapter boundary missing "+invariant)
+    need(root_mfa.index("reserveAttempt(s.Actor,ct)")<root_mfa.index("crypto.VerifyTotp(bound.Seed") and
+         root_mfa.index("UPDATE c05_platform_operator SET last_totp_step")<root_mfa.index("INSERT INTO c06_root_mfa_proof") and
+         "CommitAsync(" not in root_mfa and "c06_owner_root_ceiling" not in root_mfa and
+         "HttpContext" not in root_mfa and "C06_ROOT_MFA_PROOF_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh" in workflow,
+         "proof adapter may not commit or activate root authority")
+    for invariant in ("new OperationalIdentityCrypto(","TotpSha1Verifier.ComputeCode",
+                      "rollback reverts proof and global counter together","consumed challenge cannot replay",
+                      "C05 accepted step cannot replay on new root request","changed exact intent commitment denied",
+                      "ratifier rolled back until exact root finalizer exists","revoked current ratifier session denied"):
+        need(invariant in root_mfa_test,"root MFA real integration test missing "+invariant)
+    for invariant in ("independent operator quotas persist despite rollback","root proof writer privilege denied",
+                      "populated rollback preserves root MFA history","root proof creates no private grant"):
+        need(invariant in root_mfa_fixture,"root MFA SQL oracle missing "+invariant)
     print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
 
 if __name__=="__main__":

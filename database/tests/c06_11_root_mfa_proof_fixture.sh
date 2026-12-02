@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Isolated real TOTP over synthetic seeds encrypted using the C05 envelope.
+# No live keys, customer data, root writes, routes or operational privileges.
+[[ "${C06_ROOT_MFA_PROOF_TESTS:-0}" == 1 ]]
+apply "$ROOT/database/migrations/038_c06_root_governance_sources.sql"
+apply "$ROOT/database/migrations/039_c06_root_policy_revision.sql"
+up="$ROOT/database/migrations/040_c06_root_mfa_evidence.sql"
+down="$ROOT/database/migrations/040_c06_root_mfa_evidence.down.sql"
+apply "$up"
+assert "SELECT (SELECT COUNT(*) FROM c06_root_mfa_challenge)+(SELECT COUNT(*) FROM c06_root_mfa_proof)" "0" "root MFA starts empty"
+apply "$down"
+assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='crecisol_c05' AND table_name IN('c06_root_mfa_challenge','c06_root_mfa_proof')" "0" "empty root MFA migration reversible"
+apply "$up"
+O1="UNHEX(REPEAT('a1',16))"; O2="UNHEX(REPEAT('a2',16))"
+F1="UNHEX(REPEAT('b1',16))"; F2="UNHEX(REPEAT('b2',16))"
+M1="UNHEX(REPEAT('c1',16))"; M2="UNHEX(REPEAT('c2',16))"
+S1="UNHEX(REPEAT('c7',16))"; S2="UNHEX(REPEAT('c8',16))"
+# Independently generated AES-GCM nonce||tag||ciphertext with synthetic key 0x22.
+E1="UNHEX('0101010101010101010101011bdb905bd387221e3c775dc86012c6add93dda824eb6e099d6a8ac801cc84f3d9e62c082')"
+E2="UNHEX('020202020202020202020202a5cbe7981dff8638b9afd40e0021a10e74dcff13689fedb4ab4f494b73a292104bdf18f8')"
+readarray -t hashes < <(python3 - <<'PY'
+import hashlib,hmac
+for n in (1,2):
+ print(hmac.new(bytes([0x11])*32,b"CRECISOL/C06/root-factor/v1\0"+bytes([n])*20,hashlib.sha256).hexdigest())
+for ch in ("A","B"):
+ print(hmac.new(bytes([0x33])*32,("C05/platform-session:"+ch*64).encode(),hashlib.sha256).hexdigest())
+PY
+)
+[[ "${#hashes[@]}" == 4 ]]
+sql "INSERT INTO c06_root_policy_revision VALUES
+ ($T,1,UNHEX(REPEAT('90',16)),1,1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 HOUR);
+ INSERT INTO c05_platform_operator(operator_id,login_hmac,conflict_login_hmac,password_phc,protected_seed,active,security_revision,protected_contact,contact_changed_at_utc,recovery_pending) VALUES
+ ($O1,UNHEX(REPEAT('a1',32)),UNHEX(REPEAT('a4',32)),'synthetic',$E1,1,1,X'b1',$PAST,0),
+ ($O2,UNHEX(REPEAT('a2',32)),UNHEX(REPEAT('a5',32)),'synthetic',$E2,1,1,X'b2',$PAST,0);
+ INSERT INTO c05_platform_identity_audit(audit_id,operator_id,action_code,allowed,created_at_utc) VALUES
+ ($M1,$O1,'platform/mailbox/confirm',1,UTC_TIMESTAMP(6)),($M2,$O2,'platform/mailbox/confirm',1,UTC_TIMESTAMP(6));
+ INSERT INTO c06_root_factor_identity VALUES
+ ($F1,$O1,UNHEX('${hashes[0]}'),UTC_TIMESTAMP(6),NULL),($F2,$O2,UNHEX('${hashes[1]}'),UTC_TIMESTAMP(6),NULL);
+ INSERT INTO c06_root_actor_binding VALUES
+ ($F1,1,$O1,1,UNHEX(SHA2($E1,256)),UNHEX(SHA2(X'b1',256)),$M1,UNHEX(REPEAT('d1',16)),UTC_TIMESTAMP(6),NULL),
+ ($F2,1,$O2,1,UNHEX(SHA2($E2,256)),UNHEX(SHA2(X'b2',256)),$M2,UNHEX(REPEAT('d2',16)),UTC_TIMESTAMP(6),NULL);
+ INSERT INTO c06_root_governance_authority VALUES
+ ($T,UNHEX(REPEAT('e1',16)),UNHEX(REPEAT('f1',16)),$O1,1,$F1,1,$A,$MA,$BR,$RES,$ACTION,1,1,1,1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE,UTC_TIMESTAMP(6),1,NULL),
+ ($T,UNHEX(REPEAT('e2',16)),UNHEX(REPEAT('f2',16)),$O2,1,$F2,1,$A,$MA,$BR,$RES,$ACTION,1,2,1,1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE,UTC_TIMESTAMP(6),1,NULL);
+ INSERT INTO c05_platform_session(token_hmac,operator_id,security_revision,mfa_at_utc,expires_at_utc,last_seen_at_utc,session_id,created_at_utc,auth_method)
+ VALUES(UNHEX('${hashes[2]}'),$O1,1,$PAST,$END,UTC_TIMESTAMP(6),$S1,$PAST,'TOTP'),
+ (UNHEX('${hashes[3]}'),$O2,1,$PAST,$END,UTC_TIMESTAMP(6),$S2,$PAST,'TOTP');"
+password="$(openssl rand -hex 24)"
+sql "CREATE USER 'c06_root_mfa_test'@'%' IDENTIFIED BY '$password';
+ GRANT SELECT(tenant_id) ON crecisol_c05.c04_tenant_catalog TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT ON crecisol_c05.c06_root_policy_revision TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT ON crecisol_c05.c06_root_factor_identity TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT ON crecisol_c05.c06_root_actor_binding TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT ON crecisol_c05.c06_root_governance_authority TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT(operator_id,active,recovery_pending,security_revision,protected_seed,protected_contact,contact_changed_at_utc,conflict_login_hmac,last_totp_step),
+       UPDATE(last_totp_step) ON crecisol_c05.c05_platform_operator TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT(token_hmac,operator_id,security_revision,mfa_at_utc,expires_at_utc,last_seen_at_utc,revoked_at_utc,session_id,created_at_utc,auth_method)
+       ON crecisol_c05.c05_platform_session TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT ON crecisol_c05.c05_session_idle_policy TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT ON crecisol_c05.c05_totp_sha1_policy TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT(audit_id,operator_id,action_code,allowed,created_at_utc) ON crecisol_c05.c05_platform_identity_audit TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT(tenant_id,membership_id,account_id) ON crecisol_c05.c05_identity_membership TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT(account_id,login_lookup_hmac) ON crecisol_c05.c05_identity_account TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT(tenant_id,branch_id,resource_id,owner_account_id) ON crecisol_c05.c05_identity_private_resource TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT,INSERT,UPDATE ON crecisol_c05.c05_platform_attempt_quota TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT,INSERT ON crecisol_c05.c06_root_mfa_challenge TO 'c06_root_mfa_test'@'%';
+ GRANT SELECT,INSERT ON crecisol_c05.c06_root_mfa_proof TO 'c06_root_mfa_test'@'%';"
+port="$(docker port "$NAME" 3306/tcp | sed -n 's/^127\.0\.0\.1://p')"
+[[ "$port" =~ ^[0-9]+$ && "$port" != 3306 ]]
+run_mfa(){
+ C06_ROOT_MFA_PROOF_PHASE="$1" \
+ C06_ROOT_MFA_PROOF_DSN="Server=127.0.0.1;Port=$port;Database=crecisol_c05;User ID=c06_root_mfa_test;Password=$password;SslMode=None;Pooling=False" \
+ dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
+}
+run_mfa consume
+assert "SELECT COUNT(*) FROM c06_root_mfa_challenge" "3" "exact prepared proposal, replay test request and ratifier"
+assert "SELECT COUNT(*) FROM c06_root_mfa_proof" "1" "only committed proposal proof persists"
+assert "SELECT COUNT(*) FROM c05_platform_attempt_quota WHERE attempts>0" "2" "independent operator quotas persist despite rollback"
+sql "UPDATE c05_platform_session SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE session_id=$S2;"
+run_mfa revoked
+reject "UPDATE c06_root_mfa_challenge SET intent_digest=UNHEX(REPEAT('ab',32))" "challenge history immutable" 1644
+reject "DELETE FROM c06_root_mfa_challenge" "challenge history cannot be erased" 1644
+reject "UPDATE c06_root_mfa_proof SET accepted_step=accepted_step+1" "proof history immutable" 1644
+reject "DELETE FROM c06_root_mfa_proof" "proof history cannot be erased" 1644
+mfa_runtime(){ docker exec -e "MYSQL_PWD=$password" "$NAME" mysql --protocol=TCP -h127.0.0.1 -uc06_root_mfa_test -N -B -D crecisol_c05 -e "$1"; }
+for stmt in "SELECT password_phc FROM c05_platform_operator LIMIT 1" "SELECT display_reference FROM c05_identity_private_resource LIMIT 1" "UPDATE c05_platform_session SET revoked_at_utc=UTC_TIMESTAMP(6)" "UPDATE c06_root_governance_authority SET revision=2" "DELETE FROM c06_root_mfa_proof"; do
+ if error="$(mfa_runtime "$stmt" 2>&1)"; then echo "FAIL root proof fixture exceeded privilege" >&2; exit 1; fi
+ [[ "$error" == *"ERROR 1142 "* || "$error" == *"ERROR 1143 "* ]]
+ echo "PASS C06-11 root proof writer privilege denied"
+done
+sql "DROP USER 'c06_root_mfa_test'@'%'"
+[[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
+assert "SELECT COUNT(*) FROM c06_delegation_grant" "0" "root proof creates no private grant"
+if error="$(apply "$down" 2>&1)"; then echo "FAIL root MFA populated history dropped" >&2; exit 1; fi
+[[ "$error" == *"ERROR 1644 "* ]]
+assert "SELECT (SELECT COUNT(*) FROM c06_root_mfa_challenge)+(SELECT COUNT(*) FROM c06_root_mfa_proof)" "4" "populated rollback preserves root MFA history"
+echo "PASS C06-11 ROOT MFA FIXTURE; real TOTP and counter rollback, no terminal root writer"
