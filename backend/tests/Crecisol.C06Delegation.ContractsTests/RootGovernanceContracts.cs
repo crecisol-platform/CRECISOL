@@ -18,7 +18,7 @@ internal static class RootGovernanceContracts
         var terms=new C06RootIssueTerms(identity.AccountRevision,identity.MembershipRevision,3,4,1,sourceId,2,
             resourceOwner,true,false,now.AddHours(1));
         var issue=new C06RootGovernanceIntent(C06RootGovernanceCommand.Issue,Guid.NewGuid(),scope,owner,member,
-            Guid.NewGuid(),0,7,now.AddMinutes(5),terms,null);
+            Guid.NewGuid(),0,7,earlier.AddMinutes(5),terms,null);
         var live=new C06LockedRootIssueEvidence(ownerRow,raw,source,entitlement,resourceOwner,true,4,true,true);
         C06RootGovernanceAuthority Authority(C06RootGovernanceIntent i,TenantActorId actor,C06RootGovernanceStage stage)=>
             new(Guid.NewGuid(),1,actor,2,Guid.NewGuid(),3,true,true,i.Scope,i.Owner,i.OwnerMembershipId,
@@ -79,6 +79,18 @@ internal static class RootGovernanceContracts
         Deny(valid with {RatificationProof=Proof(issue,valid.Ratifier,earlier)},"ratification not consumed at server clock");
         Deny(valid with {ProposalProof=Proof(issue,valid.Proposer,now)},"proposal must precede ratification");
         Deny(valid with {RatificationProof=valid.RatificationProof with {Intent=issue with {RequestId=Guid.NewGuid()}}},"different operation intent");
+        // Both issuance and withdrawal have the same independent proposal lifetime.
+        var boundaryIssue=issue with {DeadlineUtc=now.AddTicks(1)};
+        var boundary=Rebind(valid,boundaryIssue) with
+        {ProposalProof=Proof(boundaryIssue,valid.Proposer,now.AddMinutes(-5).AddTicks(1))};
+        check(C06RootGovernancePolicy.Decide(boundary) is {Revision:1},
+            "root governance issue accepts exact maximum proposal window before deadline");
+        Deny(Rebind(valid,issue with {DeadlineUtc=earlier.AddMinutes(5).AddTicks(1)}),
+            "issue rejects overlong deadline even with prompt ratification");
+        Deny(boundary with {ProposalProof=Proof(boundaryIssue,valid.Proposer,now.AddMinutes(-5))},
+            "stale proposal cannot be ratified with freshly consumed second proof");
+        Deny(Rebind(boundary,boundaryIssue with {DeadlineUtc=now}),
+            "proposal window is exclusive at the deadline");
         Deny(Rebind(valid,issue with {DeadlineUtc=now}),"proposal deadline expired");
         Deny(Rebind(valid,issue with {DeadlineUtc=until.AddSeconds(1)}),"deadline exceeds originating authority");
         Deny(Rebind(valid,issue with {ExpectedRevision=1}),"issue is absent-to-one only");
@@ -113,6 +125,13 @@ internal static class RootGovernanceContracts
         var revoked=C06RootGovernancePolicy.Decide(terminal);
         check(revoked==(old with {Revision=2,WithdrawnAtUtc=now}),
             "root governance independent terminal withdrawal of expired root without live source");
+        var boundaryWithdraw=withdraw with {DeadlineUtc=now.AddTicks(1)};
+        var terminalBoundary=Rebind(terminal,boundaryWithdraw) with
+        {ProposalProof=Proof(boundaryWithdraw,terminal.Proposer,now.AddMinutes(-5).AddTicks(1))};
+        check(C06RootGovernancePolicy.Decide(terminalBoundary)==revoked,
+            "root governance withdrawal accepts exact maximum proposal window before deadline");
+        Deny(Rebind(terminal,withdraw with {DeadlineUtc=earlier.AddMinutes(5).AddTicks(1)}),
+            "withdrawal rejects overlong deadline even with prompt ratification");
         Deny(terminal with {ExistingByScope=null},"missing exact historic scope");
         Deny(terminal with {ExistingByReference=old with {SourceGrantRevision=old.SourceGrantRevision+1}},"substituted withdrawal target");
         Deny(terminal with {ExistingByScope=old with {Revision=2,WithdrawnAtUtc=now}},"terminal cannot replay");

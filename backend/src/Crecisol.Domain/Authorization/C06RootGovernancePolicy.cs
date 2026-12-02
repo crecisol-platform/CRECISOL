@@ -72,6 +72,8 @@ public sealed record C06LockedRootGovernanceEvidence(
 
 public static class C06RootGovernancePolicy
 {
+    // Independent lifetime of an approved proposal, not the age of either MFA proof.
+    private static readonly TimeSpan MaximumProposalLifetime=TimeSpan.FromMinutes(5);
     private static bool Utc(DateTimeOffset t)=>t!=default&&t.Offset==TimeSpan.Zero;
     private static bool Window(DateTimeOffset from,DateTimeOffset until,DateTimeOffset at)=>
         Utc(from)&&Utc(until)&&Utc(at)&&from<=at&&at<until;
@@ -118,7 +120,7 @@ public static class C06RootGovernancePolicy
         if(a.Actor==b.Actor||a.AuthorityId==b.AuthorityId||p.ProofId==r.ProofId||
            p.SessionId==r.SessionId||p.FactorId==r.FactorId||
            p.ConsumedAtUtc>=now||r.ConsumedAtUtc!=now||r.IssuedAtUtc<p.ConsumedAtUtc||
-           i.DeadlineUtc>a.UntilUtc)return null;
+           i.DeadlineUtc>a.UntilUtc||i.DeadlineUtc-p.ConsumedAtUtc>MaximumProposalLifetime)return null;
 
         if(i.Command==C06RootGovernanceCommand.Withdraw)
         {
