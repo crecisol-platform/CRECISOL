@@ -2390,6 +2390,15 @@ def main():
          "La vigencia se ajusta al máximo autorizado: {{ date(choice.expiresAtUtc) }}" in ceiling_template and
          "Usa un código nuevo de tu autenticador antes de {{ date(proof.expiresAtUtc) }}" in ceiling_template,
          "ceiling editor must keep focused validation and next action visible, and a single compact MFA summary")
+    need('[class.owner-ceiling-review--selection]="step() === 1"' in ceiling_template and
+         'delegation-review__summary owner-ceiling-scope' in ceiling_template and
+         'grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)' in ceiling_editor and
+         'grid-template-columns:repeat(2,minmax(0,1fr))' in ceiling_editor and
+         "owner-ceiling-selection-'+viewport.width" in owner_spec and
+         "for(const id of [offer.branchId,offer.resourceId,offer.membershipId])" in owner_spec and
+         "await expect(prepareAction).toBeFocused()" in owner_spec and
+         "button.x+button.width<=frame.x+frame.width+1&&button.y+button.height<=frame.y+frame.height+1" in owner_spec,
+         "owner ceiling selection must preserve exact scope and fully keyboard-reachable action")
     print("PASS C06-11 DELEGATION 140 isolated paths; bounded owner administration and independent structured notice publication; no normative activation")
 
 if __name__=="__main__":

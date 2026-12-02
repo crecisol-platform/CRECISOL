@@ -10,6 +10,14 @@ import { InstitutionalStateComponent } from '../ui/institutional-system';
   imports:[InstitutionalModalComponent,InstitutionalStateComponent],
   templateUrl:'./owner-ceiling-editor.component.html',styleUrl:'./delegation-editor.component.css',
   styles:[`
+    /* Keep the exact scope readable; the initial step may scroll on small
+       screens, but no sticky overlay covers the form or its primary action. */
+    .owner-ceiling-review--selection { gap:var(--cs-space-3); }
+    .owner-ceiling-scope { padding:var(--cs-space-3); align-self:start; }
+    .owner-ceiling-scope p { margin:.25rem 0 .55rem; }
+    .owner-ceiling-scope .delegation-exact { gap:var(--cs-space-2); }
+    .owner-ceiling-review--selection .delegation-form { gap:var(--cs-space-2); }
+    .owner-ceiling-review--selection .delegation-help { margin-top:0; }
     .owner-ceiling-faculties { display:grid; gap:.5rem; min-width:0; margin:0; padding:.75rem; border:1px solid var(--cs-color-border); border-radius:var(--cs-radius-sm); }
     .owner-ceiling-faculties legend { padding-inline:.35rem; font-weight:650; font-size:var(--cs-text-sm); }
     .owner-ceiling-faculties label { display:flex; gap:.7rem; align-items:center; min-height:var(--cs-hit-target); font-size:var(--cs-text-sm); line-height:var(--cs-line-body); }
@@ -22,6 +30,15 @@ import { InstitutionalStateComponent } from '../ui/institutional-system';
     .owner-ceiling-mfa-summary { display:grid; gap:.25rem; }
     .owner-ceiling-mfa-summary p { margin:0; }
     .owner-ceiling-mfa-summary .owner-ceiling-terms { font-size:var(--cs-text-sm); line-height:1.35; color:var(--cs-color-text); }
+    @media(min-width:720px) {
+      .owner-ceiling-faculties { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.25rem .65rem; }
+      .owner-ceiling-faculties .delegation-help { grid-column:1 / -1; }
+    }
+    @media(min-width:900px) and (max-height:900px) {
+      .owner-ceiling-review--selection { grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr); align-items:start; }
+      .owner-ceiling-scope .delegation-exact > div { grid-template-columns:minmax(0,1fr); gap:.15rem; }
+      .owner-ceiling-faculties { grid-template-columns:minmax(0,1fr); }
+    }
     @media(max-width:480px), (max-height:800px) {
       .owner-ceiling-mfa-summary { padding:.6rem .75rem; }
       .owner-ceiling-mfa { gap:.5rem; }

@@ -61,9 +61,9 @@
     <cs-institutional-modal #review kind="wizard" title="Revisión del límite" description="Verifica el alcance y confirma la acción."
       [steps]="steps" [step]="step()" [busy]="busy()" [error]="modalError()" (dismissed)="dismiss()">
       @if (selected(); as choice) {
-        <div class="delegation-review">
+        <div class="delegation-review" [class.owner-ceiling-review--selection]="step() === 1">
           @if (step() === 1) {
-            <div class="delegation-review__summary">
+            <div class="delegation-review__summary owner-ceiling-scope">
               <strong>{{ choice.command === 'issue' ? 'Registrar límite de delegación' : 'Retirar límite de delegación' }}</strong>
               <p>Administrador · Empresa actual</p>
               <dl class="delegation-exact">

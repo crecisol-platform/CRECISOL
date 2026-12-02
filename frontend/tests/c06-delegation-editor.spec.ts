@@ -461,8 +461,25 @@ for(const viewport of sizes)test('C06 owner ceiling bounded issue and responsive
   await expect(dialog.getByRole('checkbox',{name:'Revocar permisos de consulta'})).not.toBeChecked();
   await dialog.getByRole('checkbox',{name:'Conceder permisos de consulta'}).check();
   await dialog.getByLabel('Vigencia solicitada').selectOption('60');
+  // Keep both the actual selection layout and the keyboard-reachable action.
+  // All three exact identifiers remain in the document; no clipped fake
+  // footer or hidden authorization precondition is used to improve the image.
+  for(const id of [offer.branchId,offer.resourceId,offer.membershipId])
+    await expect(dialog.getByText(id,{exact:true})).toBeVisible();
+  await capture(page,info,'owner-ceiling-selection-'+viewport.width);
+  const prepareAction=dialog.getByRole('button',{name:'Preparar confirmación',exact:true});
+  await dialog.getByLabel('Vigencia solicitada').focus();
+  await page.keyboard.press('Tab');
+  await expect(prepareAction).toBeFocused();
+  await expect.poll(async()=>{
+    const frame=await dialog.getByRole('region',{name:'Contenido de la operación'}).boundingBox();
+    const button=await prepareAction.boundingBox();
+    return !!frame&&!!button&&button.height>=43&&button.x>=frame.x-1&&button.y>=frame.y-1&&
+      button.x+button.width<=frame.x+frame.width+1&&button.y+button.height<=frame.y+frame.height+1;
+  }).toBe(true);
+  expect(writes).toHaveLength(0);
   await capture(page,info,'owner-ceiling-review-'+viewport.width);
-  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await page.keyboard.press('Enter');
   await expect(dialog.getByText('Solo conceder',{exact:true})).toBeVisible();
   await expect(dialog.locator('.delegation-review__summary')).toHaveCount(1);
   await expectMfaInsideContent(page,'Revisión del límite','Confirmar límite');
