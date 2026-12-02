@@ -78,14 +78,51 @@ run_mfa consume
 assert "SELECT COUNT(*) FROM c06_root_mfa_challenge" "4" "exact prepared proposal, same and cross-tenant replay requests and ratifier"
 assert "SELECT COUNT(*) FROM c06_root_mfa_proof" "1" "only committed proposal proof persists"
 assert "SELECT COUNT(DISTINCT bucket_hmac) FROM c05_platform_attempt_quota WHERE attempts>0" "2" "independent operator quotas persist despite rollback"
+# Test the SQL boundary independently from the .NET guard. This is a
+# structural fixture, not cryptographic evidence: simulate the counter update
+# inside an explicitly rolled-back transaction, never persist a proof.
+root_ratification_sql(){
+ cat <<SQL
+START TRANSACTION;
+SET @proof_now=UTC_TIMESTAMP(6);
+SET @proof_step=TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',@proof_now) DIV 30;
+UPDATE c05_platform_operator SET last_totp_step=@proof_step WHERE operator_id=$O2;
+INSERT INTO c06_root_mfa_proof(tenant_id,request_id,stage_code,proof_id,operator_id,
+ accepted_step,consumed_at_utc,session_authenticated_at_utc,session_expires_at_utc)
+ SELECT c.tenant_id,c.request_id,c.stage_code,c.challenge_id,c.operator_id,
+ @proof_step,@proof_now,s.created_at_utc,s.expires_at_utc
+ FROM c06_root_mfa_challenge c JOIN c05_platform_session s ON s.session_id=c.session_id
+ WHERE c.tenant_id=$T AND c.request_id=UNHEX(REPEAT('66',16)) AND c.stage_code=2;
+SELECT COUNT(*) FROM c06_root_mfa_proof WHERE tenant_id=$T AND stage_code=2;
+ROLLBACK;
+SQL
+}
+assert_root_ratification_rollback(){
+ assert "SELECT COUNT(*) FROM c06_root_mfa_proof WHERE stage_code=2" "0" "SQL oracle leaves ratifier proof absent"
+ assert "SELECT COUNT(*) FROM c05_platform_operator WHERE operator_id=$O2 AND last_totp_step IS NULL" "1" "SQL oracle leaves ratifier counter unchanged"
+}
+reject_root_ratification(){
+ local error
+ if error="$(sql "$(root_ratification_sql)" 2>&1)"; then
+   echo "FAIL SQL root ratification unexpectedly permitted: $1" >&2; exit 1
+ fi
+ [[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 root ratification independence denied"* ]] ||
+   { echo "FAIL SQL root ratification wrong rejection: $1" >&2; exit 1; }
+ echo "PASS C06-11 SQL root ratification independence denied: $1"
+ assert_root_ratification_rollback
+}
+assert "$(root_ratification_sql)" "1" "SQL ratification oracle positive control before rollback"
+assert_root_ratification_rollback
 # Synthetic canonical-login conflict introduced AFTER both distinct operator
 # records and the ratifier challenge exist; restore before the withdrawal test.
 sql "UPDATE c05_platform_operator SET conflict_login_hmac=UNHEX(REPEAT('a4',32)) WHERE operator_id=$O2;"
 run_mfa identity-conflict
+reject_root_ratification "shared canonical login after preparation"
 sql "UPDATE c05_platform_operator SET conflict_login_hmac=UNHEX(REPEAT('a5',32)) WHERE operator_id=$O2;"
 # Invalidation after challenge preparation, independently of the other actor.
 sql "UPDATE c06_root_governance_authority SET revision=2,withdrawn_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=$T AND authority_id=UNHEX(REPEAT('e1',16));"
 run_mfa proposer-withdrawn
+reject_root_ratification "withdrawn proposer after preparation"
 sql "UPDATE c05_platform_session SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE session_id=$S2;"
 run_mfa revoked
 reject "UPDATE c06_root_mfa_challenge SET intent_digest=UNHEX(REPEAT('ab',32))" "challenge history immutable" 1644

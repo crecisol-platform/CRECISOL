@@ -109,6 +109,7 @@ BEGIN
      AND b.factor_revision=c.factor_revision AND b.account_revision=c.account_revision
    JOIN c06_root_factor_identity f ON f.factor_id=c.factor_id
    JOIN c05_platform_operator o ON o.operator_id=c.operator_id
+   JOIN c05_platform_operator ratifier ON ratifier.operator_id=z.operator_id
    WHERE c.tenant_id=NEW.tenant_id AND c.request_id=NEW.request_id AND c.stage_code=1
      AND c.root_reference=NEW.root_reference AND c.command_code=NEW.command_code
      AND c.policy_revision=NEW.policy_revision AND c.intent_digest=NEW.intent_digest
@@ -116,6 +117,11 @@ BEGIN
      AND NEW.deadline_utc<=pr.consumed_at_utc+INTERVAL 5 MINUTE
      AND c.operator_id<>NEW.operator_id AND c.factor_id<>NEW.factor_id
      AND c.session_id<>NEW.session_id AND c.authority_id<>NEW.authority_id
+     AND o.conflict_login_hmac<>ratifier.conflict_login_hmac
+     AND a.approval_ref=c.approval_ref AND a.operator_id=c.operator_id
+     AND a.account_revision=c.account_revision AND a.factor_id=c.factor_id
+     AND a.factor_revision=c.factor_revision AND a.command_code=c.command_code
+     AND a.stage_code=1 AND a.policy_revision=c.policy_revision
      AND a.owner_account_id=z.owner_account_id AND a.owner_membership_id=z.owner_membership_id
      AND a.branch_id=z.branch_id AND a.resource_id=z.resource_id AND a.action_id=z.action_id
      AND a.revision=1 AND a.withdrawn_at_utc IS NULL AND a.valid_until_utc>=NEW.deadline_utc
@@ -168,10 +174,38 @@ BEGIN
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 root proof source denied'; END IF;
  IF NEW.stage_code=2 AND NOT EXISTS(
    SELECT 1 FROM c06_root_mfa_proof prior
+   JOIN c06_root_mfa_challenge pc ON pc.tenant_id=prior.tenant_id AND pc.request_id=prior.request_id
+     AND pc.stage_code=1 AND pc.challenge_id=prior.proof_id AND pc.operator_id=prior.operator_id
+   JOIN c06_root_mfa_challenge rc ON rc.tenant_id=pc.tenant_id AND rc.request_id=pc.request_id
+     AND rc.stage_code=2 AND rc.challenge_id=NEW.proof_id AND rc.operator_id=NEW.operator_id
+   JOIN c06_root_governance_authority pa ON pa.tenant_id=pc.tenant_id AND pa.authority_id=pc.authority_id
+   JOIN c06_root_governance_authority ra ON ra.tenant_id=rc.tenant_id AND ra.authority_id=rc.authority_id
+   JOIN c06_root_actor_binding pb ON pb.operator_id=pc.operator_id AND pb.factor_id=pc.factor_id
+     AND pb.factor_revision=pc.factor_revision AND pb.account_revision=pc.account_revision
+   JOIN c06_root_factor_identity pf ON pf.factor_id=pb.factor_id AND pf.operator_id=pb.operator_id
+   JOIN c05_platform_operator proposer ON proposer.operator_id=pc.operator_id
+   JOIN c05_platform_operator ratifier ON ratifier.operator_id=rc.operator_id
    WHERE prior.tenant_id=NEW.tenant_id AND prior.request_id=NEW.request_id AND prior.stage_code=1
      AND prior.operator_id<>NEW.operator_id AND prior.consumed_at_utc<NEW.consumed_at_utc
-     AND NEW.consumed_at_utc<prior.consumed_at_utc+INTERVAL 5 MINUTE)
- THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 root ratification sequence denied'; END IF;
+     AND NEW.consumed_at_utc<prior.consumed_at_utc+INTERVAL 5 MINUTE
+     AND prior.consumed_at_utc<=rc.issued_at_utc AND pc.deadline_utc=rc.deadline_utc
+     AND pc.root_reference=rc.root_reference AND pc.command_code=rc.command_code
+     AND pc.policy_revision=rc.policy_revision AND pc.intent_digest=rc.intent_digest
+     AND pc.factor_id<>rc.factor_id AND pc.authority_id<>rc.authority_id AND pc.session_id<>rc.session_id
+     AND proposer.conflict_login_hmac<>ratifier.conflict_login_hmac
+     AND pa.approval_ref=pc.approval_ref AND pa.operator_id=pc.operator_id
+     AND pa.account_revision=pc.account_revision AND pa.factor_id=pc.factor_id
+     AND pa.factor_revision=pc.factor_revision AND pa.command_code=pc.command_code
+     AND pa.stage_code=1 AND pa.policy_revision=pc.policy_revision
+     AND pa.owner_account_id=ra.owner_account_id AND pa.owner_membership_id=ra.owner_membership_id
+     AND pa.branch_id=ra.branch_id AND pa.resource_id=ra.resource_id AND pa.action_id=ra.action_id
+     AND pa.revision=pc.authority_revision AND pa.revision=1 AND pa.withdrawn_at_utc IS NULL
+     AND pa.valid_from_utc<=prior.consumed_at_utc AND pa.valid_until_utc>=rc.deadline_utc
+     AND pb.withdrawn_at_utc IS NULL AND pf.retired_at_utc IS NULL
+     AND proposer.active=1 AND proposer.recovery_pending=0 AND proposer.security_revision=pc.account_revision
+     AND pb.seed_cipher_sha256=UNHEX(SHA2(proposer.protected_seed,256))
+     AND pb.contact_cipher_sha256=UNHEX(SHA2(proposer.protected_contact,256)))
+ THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 root ratification independence denied'; END IF;
 END$$
 CREATE TRIGGER trg_c06_rmc_no_update BEFORE UPDATE ON c06_root_mfa_challenge FOR EACH ROW
 BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 root challenge history immutable'; END$$

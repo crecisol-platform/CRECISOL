@@ -2631,6 +2631,17 @@ def main():
          "shared canonical login identity denies prepared ratification" in root_mfa_test and
          "run_mfa identity-conflict" in root_mfa_fixture,
          "root ratification must reject shared canonical login identity")
+    for invariant in ("o.conflict_login_hmac<>ratifier.conflict_login_hmac",
+                      "proposer.conflict_login_hmac<>ratifier.conflict_login_hmac",
+                      "pa.withdrawn_at_utc IS NULL","pb.withdrawn_at_utc IS NULL",
+                      "proposer.security_revision=pc.account_revision",
+                      "C06 root ratification independence denied"):
+        need(invariant in proof_sql,"root MFA SQL independence boundary missing "+invariant)
+    for invariant in ('SQL ratification oracle positive control before rollback',
+                      'reject_root_ratification "shared canonical login after preparation"',
+                      'reject_root_ratification "withdrawn proposer after preparation"',
+                      'SQL oracle leaves ratifier proof absent','SQL oracle leaves ratifier counter unchanged'):
+        need(invariant in root_mfa_fixture,"root MFA SQL independent oracle missing "+invariant)
     for invariant in ("independent operator quotas persist despite rollback","root proof writer privilege denied",
                       "populated rollback preserves root MFA history","root proof creates no private grant"):
         need(invariant in root_mfa_fixture,"root MFA SQL oracle missing "+invariant)
