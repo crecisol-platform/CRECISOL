@@ -10,7 +10,7 @@ internal static class RootGovernanceSourcesFixture
     internal static async Task Run()
     {
         var phase=Environment.GetEnvironmentVariable("C06_ROOT_GOVERNANCE_READER_PHASE");
-        if(phase is not ("current" or "stale" or "retired"))
+        if(phase is not ("current" or "authority-withdrawn" or "stale" or "rebound" or "binding-withdrawn" or "retired"))
             throw new InvalidOperationException("Unknown root governance fixture phase.");
         var dsn=Environment.GetEnvironmentVariable("C06_ROOT_GOVERNANCE_READER_DSN")??
             throw new InvalidOperationException("Disposable root source DSN required.");
@@ -64,6 +64,17 @@ internal static class RootGovernanceSourcesFixture
             Issue=issue.Issue! with {ResourceOwner=Actor("33")}};
         var first=new C06RootAuthorityReference(Id("e1"),Id("f1"),1,Id("b1"),1,1);
         var second=new C06RootAuthorityReference(Id("e2"),Id("f2"),1,Id("b2"),1,1);
+        var withdrawFirst=new C06RootAuthorityReference(Id("e4"),Id("f4"),1,Id("b1"),1,1);
+        var withdrawSecond=new C06RootAuthorityReference(Id("e5"),Id("f5"),1,Id("b2"),1,1);
+        var rebound=new C06RootAuthorityReference(Id("e6"),Id("f6"),1,Id("b1"),2,2);
+        // Synthetic historic root shape, not a persisted 034 approval. The
+        // reader projects authority only, never validates or applies the root.
+        var historic=new C06OwnerRootApproval(Guid.NewGuid(),1,
+            new C06DelegationCeiling(scope,Actor("31"),Id("41"),1,true,false,
+                now.AddHours(-2),now.AddHours(-1),null),1,1,1,Guid.NewGuid(),1,
+            Actor("32"),now.AddHours(-2),null);
+        var withdraw=issue with {Command=C06RootGovernanceCommand.Withdraw,
+            RootReference=historic.Reference,ExpectedRevision=1,Issue=null,WithdrawalTarget=historic};
         var key=Enumerable.Repeat((byte)0x11,32).ToArray();
         var seedA=Enumerable.Repeat((byte)1,20).ToArray();
         var seedB=Enumerable.Repeat((byte)2,20).ToArray();
@@ -87,8 +98,20 @@ internal static class RootGovernanceSourcesFixture
             var a=await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first,macA);
             var b=await Read(issue,C06RootGovernanceStage.Ratify,Actor("a2"),second,macB);
             var c=await Read(foreign,C06RootGovernanceStage.Propose,Actor("a1"),first,macA);
-            Check(b is not null&&b.Authority.Actor==Actor("a2")&&b.Authority.Stage==C06RootGovernanceStage.Ratify,
-                "unrelated ratifier remains available");
+            var w1=await Read(withdraw,C06RootGovernanceStage.Propose,Actor("a1"),withdrawFirst,macA);
+            var w2=await Read(withdraw,C06RootGovernanceStage.Ratify,Actor("a2"),withdrawSecond,macB);
+            var fresh=await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),rebound,macA);
+            if(phase!="retired")
+            {
+                Check(b is not null&&b.Authority.Actor==Actor("a2")&&b.Authority.Stage==C06RootGovernanceStage.Ratify,
+                    "unrelated ratifier remains available");
+                Check(w2 is not null&&w2.Authority.Command==C06RootGovernanceCommand.Withdraw&&
+                    !w2.Authority.MayAssign&&!w2.Authority.MayRevoke,"separate terminal-only ratifier source");
+            }
+            else
+            {
+                Check(b is null&&w2 is null,"retirement alone denies otherwise-current ratifier and binding");
+            }
             if(phase=="current")
             {
                 Check(a is not null&&a.Authority.Actor==Actor("a1")&&a.Authority.Scope==scope&&
@@ -110,14 +133,40 @@ internal static class RootGovernanceSourcesFixture
                 Check(await Read(issue with {Scope=scope with {Branch=TenantBranchId.From(Id("72"))}},C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,"foreign branch denied");
                 Check(await Read(issue with {Scope=scope with {Resource=TenantResourceId.From(Id("74"))}},C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,"foreign resource denied");
                 Check(await Read(issue with {Scope=scope with {Action=TenantRequiredAction.FromServerPolicy("cases.read")}},C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,"other action denied");
-                Check(await Read(issue with {Command=C06RootGovernanceCommand.Withdraw},C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,"issuance source cannot withdraw");
+                Check(w1 is not null&&w1.Authority.Command==C06RootGovernanceCommand.Withdraw&&
+                    !w1.Authority.MayAssign&&!w1.Authority.MayRevoke,"independent withdrawal source for expired historical root shape");
+                Check(await Read(withdraw,C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,"issuance source cannot withdraw");
+                Check(await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),withdrawFirst,macA) is null,"withdrawal source cannot issue");
+                Check(await Read(withdraw,C06RootGovernanceStage.Ratify,Actor("a1"),withdrawFirst,macA) is null,"withdrawal stage cannot be substituted");
+                // D has the ratifier's conflict login HMAC but is not the
+                // current resource owner. Verify historical conflict separately.
+                var previous=withdraw with {WithdrawalTarget=historic with {ResourceOwner=Actor("34")}};
+                Check(await Read(previous,C06RootGovernanceStage.Propose,Actor("a1"),withdrawFirst,macA) is not null,
+                    "withdrawal source need not match the current resource owner");
+                Check(await Read(previous,C06RootGovernanceStage.Ratify,Actor("a2"),withdrawSecond,macB) is null,
+                    "historical owner login conflict denied independently of current owner");
+                Check(fresh is null,"unregistered replacement authority denied");
                 Check(await Read(issue with {Issue=issue.Issue! with {ResourceOwner=Actor("33")}},C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,"resource owner substitution denied");
                 Check(await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first,macA,now.AddHours(1)) is null,"future client clock denied");
                 Check(a is not null&&!a.ToString().Contains(Id("d1").ToString(),StringComparison.OrdinalIgnoreCase),"source representation redacts provenance");
             }
+            else if(phase=="authority-withdrawn")
+            {
+                Check(a is null&&c is not null&&w1 is not null,
+                    "authority withdrawal alone denies only the exact tenant and command");
+                Check(fresh is null,"no replacement source created by withdrawal");
+            }
             else
             {
-                Check(a is null&&c is null,"withdrawn or stale binding denies both historical tenant sources");
+                Check(a is null&&c is null&&w1 is null,
+                    "historical authority denied after account or factor changes");
+                if(phase=="rebound")
+                    Check(fresh is not null&&fresh.Authority.AccountRevision==2&&fresh.Authority.FactorRevision==2,
+                        "new explicit authority can bind the current revision without reviving history");
+                else
+                    Check(fresh is null,phase=="binding-withdrawn"
+                        ?"binding withdrawal alone denies current authority"
+                        :"no current replacement source available");
             }
             await tx.RollbackAsync(ct);
             try

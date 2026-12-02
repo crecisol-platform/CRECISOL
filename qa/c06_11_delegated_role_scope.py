@@ -2489,8 +2489,26 @@ def main():
          "run_root_reader current" in root_sources_fixture and "run_root_reader stale" in root_sources_fixture and
          "run_root_reader retired" in root_sources_fixture,
          "root reader must be read-only and exercised under actual MySQL")
+    need("UPDATE c05_platform_identity_audit" not in root_sources_fixture and
+         "reject_root_binding" in root_sources_fixture and
+         "C06 root actor provenance denied" in root_sources_fixture and
+         "denied mailbox event is not proof" in root_sources_fixture and
+         "mailbox request is not confirmation" in root_sources_fixture and
+         "historical mailbox event predates contact" in root_sources_fixture and
+         "missing mailbox event denied" in root_sources_fixture and
+         "all rejected bindings leave sources empty" in root_sources_fixture,
+         "mailbox negatives must fail at the candidate binding trigger, not historical immutable audit")
+    for phase in ("authority-withdrawn","stale","rebound","binding-withdrawn","retired"):
+        need("run_root_reader "+phase in root_sources_fixture and
+             '"'+phase+'"' in root_reader_tests,"isolated authority lifecycle test missing "+phase)
     for invariant in ("weak isolation rejected","wrong actual factor commitment denied","foreign tenant cannot borrow owner authority",
-                      "resource owner substitution denied","completed transaction rejected","root reader cannot inspect private content"):
+                      "resource owner substitution denied","completed transaction rejected","root reader cannot inspect private content",
+                      "issuance source cannot withdraw","withdrawal source cannot issue","withdrawal stage cannot be substituted",
+                      "historical owner login conflict denied independently of current owner",
+                      "authority withdrawal alone denies only the exact tenant and command",
+                      "new explicit authority can bind the current revision without reviving history",
+                      "binding withdrawal alone denies current authority",
+                      "retirement alone denies otherwise-current ratifier and binding"):
         need(invariant in root_reader_tests,"root reader test missing "+invariant)
     print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
 
