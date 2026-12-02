@@ -3,47 +3,47 @@
     <header class="review-heading">
       <div class="review-heading__copy">
         <p class="review-kicker">PRIVACIDAD · EMPRESA ACTUAL</p>
-        <h3 [id]="prefix()+'-heading'">{{ noticeMode()?'Publicación de avisos de privacidad':'Revisión de privacidad' }}</h3>
-        <p>{{ noticeMode()?'Revisa los avisos que el servidor te autoriza a registrar, sin consultar los datos personales.':'Consulta y evalúa exclusivamente las solicitudes que el servidor te ha asignado.' }}</p>
+        <h3 [id]="prefix()+'-heading'">{{ profileMode()?'Publicación de acceso al perfil':noticeMode()?'Publicación de avisos de privacidad':'Revisión de privacidad' }}</h3>
+        <p>{{ profileMode()?'Registra la consulta autorizada del titular sin acceder a su perfil privado.':noticeMode()?'Revisa los avisos que el servidor te autoriza a registrar, sin consultar los datos personales.':'Consulta y evalúa exclusivamente las solicitudes que el servidor te ha asignado.' }}</p>
       </div>
       <button type="button" class="review-primary" [attr.aria-expanded]="opened()" [attr.aria-controls]="prefix()+'-content'"
-        [disabled]="busy()" (click)="toggle()">{{ opened()?'Cerrar bandeja':noticeMode()?'Abrir bandeja de avisos':'Abrir bandeja de revisión' }}</button>
+        [disabled]="busy()" (click)="toggle()">{{ opened()?'Cerrar bandeja':profileMode()?'Abrir bandeja de accesos':noticeMode()?'Abrir bandeja de avisos':'Abrir bandeja de revisión' }}</button>
     </header>
     <div [id]="prefix()+'-content'" [hidden]="!opened()">
       <aside class="review-notice" role="note">
-        <strong>{{ noticeMode()?'Registrar un aviso no equivale a resolver la solicitud.':'Evaluar no significa resolver una solicitud.' }}</strong>
-        <p>{{ noticeMode()?'El aviso se registra para la persona destinataria verificada. No acredita lectura, entrega externa ni cumplimiento del derecho.':'La evaluación y su ratificación quedan registradas. La respuesta definitiva y la disposición de datos siguen pendientes.' }}</p>
+        <strong>{{ profileMode()?'Publicar acceso al perfil no cierra la solicitud.':noticeMode()?'Registrar un aviso no equivale a resolver la solicitud.':'Evaluar no significa resolver una solicitud.' }}</strong>
+        <p>{{ profileMode()?'El titular podrá consultar exclusivamente la versión vigente autorizada. No acredita cumplimiento integral del derecho.':noticeMode()?'El aviso se registra para la persona destinataria verificada. No acredita lectura, entrega externa ni cumplimiento del derecho.':'La evaluación y su ratificación quedan registradas. La respuesta definitiva y la disposición de datos siguen pendientes.' }}</p>
       </aside>
       @if (receipt(); as result) {
         <div class="review-success" role="status">
-          <strong>{{ noticeMode()?'Aviso registrado':'Evaluación registrada' }}</strong>
+          <strong>{{ profileMode()?'Acceso registrado':noticeMode()?'Aviso registrado':'Evaluación registrada' }}</strong>
           <p>{{ receiptLabel(result) }} · Revisión {{ result.revision }}</p>
           <p>La disposición de datos sigue pendiente.</p>
           <details><summary>Consultar recibo</summary>
             <dl class="review-facts">
               <div><dt>Solicitud</dt><dd class="review-id">{{ result.requestId }}</dd></div>
-              <div><dt>{{ noticeMode()?'Publicación':'Evento' }}</dt><dd class="review-id">{{ receiptReference(result) }}</dd></div>
+              <div><dt>{{ publicationMode()?'Publicación':'Evento' }}</dt><dd class="review-id">{{ receiptReference(result) }}</dd></div>
             </dl>
           </details>
         </div>
       }
       <div class="review-toolbar">
         <div>
-          <h4 #queueHeading tabindex="-1">{{ noticeMode()?'Avisos disponibles':'Solicitudes asignadas' }}</h4>
+          <h4 #queueHeading tabindex="-1">{{ profileMode()?'Accesos disponibles':noticeMode()?'Avisos disponibles':'Solicitudes asignadas' }}</h4>
           <p class="review-page-summary" aria-live="polite" aria-atomic="true">{{ pageSummary() }}</p>
         </div>
         <button type="button" class="review-secondary" [disabled]="busy() || status()==='loading'"
           (click)="load('start',true)">{{ pageNumber()>1?'Volver al inicio':'Actualizar bandeja' }}</button>
       </div>
       @switch (status()) {
-        @case ('loading') {<cs-ui-state kind="loading" [heading]="noticeMode()?'Consultando avisos':'Consultando asignaciones'" message="Validamos tu autorización actual."/>}
+        @case ('loading') {<cs-ui-state kind="loading" [heading]="profileMode()?'Consultando accesos':noticeMode()?'Consultando avisos':'Consultando asignaciones'" message="Validamos tu autorización actual."/>}
         @case ('error') {<cs-ui-state kind="error" heading="Consulta no disponible" message="No se conservaron los datos anteriores. Actualiza la bandeja antes de continuar."/>}
         @case ('ready') {
           @if (items().length === 0) {
-            <cs-ui-state kind="empty" [heading]="noticeMode()?'No hay avisos elegibles en esta página':'No hay evaluaciones elegibles en esta página'"
+            <cs-ui-state kind="empty" [heading]="profileMode()?'No hay accesos elegibles en esta página':noticeMode()?'No hay avisos elegibles en esta página':'No hay evaluaciones elegibles en esta página'"
               [message]="cursor() ? 'Puedes consultar la página siguiente.' : 'No hay acciones disponibles en esta consulta.'"/>
           } @else {
-            <ol class="review-list" [attr.aria-label]="noticeMode()?'Avisos autorizados':'Solicitudes de revisión asignadas'">
+            <ol class="review-list" [attr.aria-label]="profileMode()?'Accesos autorizados':noticeMode()?'Avisos autorizados':'Solicitudes de revisión asignadas'">
               @for (row of items(); track row.requestId) {
                 <li class="review-row">
                   <div class="review-row__copy">
@@ -53,8 +53,8 @@
                     <p class="review-outcome"><strong>{{ outcomeLabel(row.outcome) }}</strong></p>
                   </div>
                   <button type="button" class="review-secondary" [disabled]="busy()"
-                    [attr.aria-label]="(noticeMode()?'Revisar aviso de ':'Revisar ')+rightLabel(row.right)+' · '+categoryLabel(row.category)+' · '+reference(row.requestId)"
-                    (click)="choose(row)">{{ noticeMode()?'Revisar aviso':'Revisar evaluación' }}</button>
+                    [attr.aria-label]="(profileMode()?'Revisar acceso de ':noticeMode()?'Revisar aviso de ':'Revisar ')+rightLabel(row.right)+' · '+categoryLabel(row.category)+' · '+reference(row.requestId)"
+                    (click)="choose(row)">{{ profileMode()?'Revisar acceso':noticeMode()?'Revisar aviso':'Revisar evaluación' }}</button>
                 </li>
               }
             </ol>
@@ -65,13 +65,13 @@
         }
       }
     </div>
-    <cs-institutional-modal #review kind="wizard" [title]="noticeMode()?'Publicación de aviso':'Evaluación de privacidad'"
-      [description]="noticeMode()?'Registro interno protegido.':'Revisión protegida de una solicitud asignada.'"
+    <cs-institutional-modal #review kind="wizard" [title]="profileMode()?'Publicación de acceso':noticeMode()?'Publicación de aviso':'Evaluación de privacidad'"
+      [description]="publicationMode()?'Registro interno protegido.':'Revisión protegida de una solicitud asignada.'"
       [steps]="steps()" [step]="step()" [busy]="busy()" (dismissed)="dismiss()">
       <!-- Local asynchronous expiry is not a server submission result.
            Present all local errors here exactly once, even after proof cleanup. -->
       @if (error(); as message) {
-        <cs-operation-feedback kind="error" [text]="message" [context]="noticeMode()?'Publicación protegida':'Evaluación protegida'" />
+        <cs-operation-feedback kind="error" [text]="message" [context]="publicationMode()?'Publicación protegida':'Evaluación protegida'" />
       }
       @if (selected(); as row) {
         <div class="review-wizard">
@@ -79,7 +79,7 @@
             <strong>{{ commandLabel(row) }}</strong>
             <p>{{ rightLabel(row.right) }} · {{ categoryLabel(row.category) }}</p>
             <p class="review-result">{{ outcomeLabel(row.outcome) }}</p>
-            @if (step()===1) {<p>{{ noticeMode()?'No acredita entrega ni autoriza modificar datos.':'No autoriza entregar, rectificar ni eliminar datos.' }}</p>}
+            @if (step()===1) {<p>{{ profileMode()?'El resolutor no consulta ni modifica el perfil.':noticeMode()?'No acredita entrega ni autoriza modificar datos.':'No autoriza entregar, rectificar ni eliminar datos.' }}</p>}
           </div>
           @if (step()===1) {
             <dl class="review-facts">
@@ -101,11 +101,11 @@
             </details>
           } @else if (challenge(); as proof) {
             <form class="review-form" (submit)="confirm($event)">
-              <p class="review-help">@if (noticeMode()) {Usa un código nuevo antes de {{ date(proof.expiresAtUtc) }}} @else {Verificación válida hasta {{ date(proof.expiresAtUtc) }}}</p>
+              <p class="review-help">@if (publicationMode()) {Usa un código nuevo antes de {{ date(proof.expiresAtUtc) }}} @else {Verificación válida hasta {{ date(proof.expiresAtUtc) }}}</p>
               <label [for]="'privacy-'+prefix()+'-code'">Código de seis dígitos</label>
               <input class="cs-ui-control" [id]="'privacy-'+prefix()+'-code'" name="code" type="password"
                 inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required>
-              <button type="submit" class="review-primary" [disabled]="busy()">{{ noticeMode()?'Confirmar publicación':'Confirmar evaluación' }}</button>
+              <button type="submit" class="review-primary" [disabled]="busy()">{{ publicationMode()?'Confirmar publicación':'Confirmar evaluación' }}</button>
             </form>
             <details class="review-versions">
               <summary>Consultar alcance revisado</summary>
@@ -118,7 +118,7 @@
               </dl>
             </details>
           } @else {
-            <p class="review-help" role="status">{{ noticeMode()?'Registrando el aviso protegido…':'Registrando la evaluación protegida…' }}</p>
+            <p class="review-help" role="status">{{ profileMode()?'Registrando el acceso protegido…':noticeMode()?'Registrando el aviso protegido…':'Registrando la evaluación protegida…' }}</p>
           }
         </div>
       }

@@ -5,7 +5,9 @@ import { decodeDelegationPage, decodeInspection, decodeDelegationChallenge, deco
 import { decodeOwnerRoleCatalog, decodeOwnerRoleReceipt, exactOwnerRoleChoice, type OwnerRoleChoice, decodeOwnerCeilingPage, decodeOwnerCeilingReceipt, exactOwnerCeilingChoice, type OwnerCeilingChoice, type OwnerCeilingPage } from './delegation-client.model';
 import { decodePrivacyPage, decodePrivacyReceipt, type PrivacyIntent, type PrivacyPage, type PrivacyReceipt } from './privacy-request-client.model';
 import { decodePrivacyNotice, decodeNoticePage, decodeNoticeCandidate, decodeNoticePublicationReceipt,
-  type PrivacyNoticeReceipt, type NoticePage, type NoticeCandidate, type NoticePublicationIntent, type NoticeOutcome } from './privacy-notice-client.model';
+  type PrivacyNoticeReceipt, type NoticePage, type NoticeCandidate, type NoticePublicationIntent, type NoticeOutcome,
+  decodeProfileResolverCandidate, decodeProfileResolverPage, decodeProfileResolverReceipt,
+  type ProfileResolverCandidate, type ProfileResolverPage, type ProfileResolverReceipt } from './privacy-notice-client.model';
 import { decodeReviewPage, decodeReviewCandidate, decodeReviewReceipt, type ReviewIntent, type ReviewCandidate,
   type ReviewPage, type ReviewReceipt } from './privacy-review-client.model';
 import { decodePrivacyProfileAccess, type PrivacyProfileAccess } from './privacy-profile-access-client.model';
@@ -570,7 +572,7 @@ export class IdentityApiService {
 
   // The review and notice resolver share transport/session lifecycle only.
   // Their API contracts and independent backend authority remain separate.
-  private async privacyDecisionPost(scope:'review'|'notice',operation:'catalog'|'inspect'|'prepare'|'confirm',body:object):Promise<unknown>{
+  private async privacyDecisionPost(scope:'review'|'notice'|'profile-access',operation:'catalog'|'inspect'|'prepare'|'confirm',body:object):Promise<unknown>{
     const revision=this.sessionRevision,context=this.delegationContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('privacy/'+scope+'/'+operation,body);
@@ -604,6 +606,21 @@ export class IdentityApiService {
   }
   async privacyNoticeConfirm(intent:NoticePublicationIntent,outcome:NoticeOutcome,challenge:string,code:string):Promise<PrivacyNoticeReceipt>{
     return decodeNoticePublicationReceipt(await this.privacyDecisionPost('notice','confirm',{...intent,challenge,code}),intent,outcome);
+  }
+
+  async privacyProfileResolverCatalog(cursor:string):Promise<ProfileResolverPage>{
+    return decodeProfileResolverPage(await this.privacyDecisionPost('profile-access','catalog',{cursor}),cursor);
+  }
+  async privacyProfileResolverInspect(requestId:string):Promise<ProfileResolverCandidate>{
+    const result=decodeProfileResolverCandidate(await this.privacyDecisionPost('profile-access','inspect',{requestId}));
+    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('profile_publication_invalid');
+    return result;
+  }
+  async privacyProfileResolverPrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyDecisionPost('profile-access','prepare',intent));
+  }
+  async privacyProfileResolverConfirm(intent:NoticePublicationIntent,challenge:string,code:string):Promise<ProfileResolverReceipt>{
+    return decodeProfileResolverReceipt(await this.privacyDecisionPost('profile-access','confirm',{...intent,challenge,code}),intent);
   }
 
   async readPrivate(branchId: string, resourceId: string): Promise<void> {

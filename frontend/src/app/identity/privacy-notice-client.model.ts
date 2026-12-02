@@ -65,16 +65,32 @@ function utc(v:unknown):v is string{
     new Date(Date.parse(v)).toISOString().slice(0,19)===v.slice(0,19);
 }
 function cursor(v:unknown):v is string{return typeof v==='string'&&/^[A-Za-z0-9+/]{69}[AQgw]==$/.test(v);}
-export function decodeNoticeCandidate(value:unknown):NoticeCandidate{
+export interface ProfileResolverCandidate extends NoticePublicationIntent {
+  readonly right:'access';readonly category:'profile';readonly submittedAtUtc:string;
+  readonly outcome:'further-review';readonly disposition:'pending';
+}
+export interface ProfileResolverPage{readonly items:readonly ProfileResolverCandidate[];readonly nextCursor:string|null}
+export interface ProfileResolverReceipt{
+  readonly requestId:string;readonly publicationId:string;readonly revision:string;
+  readonly recordedAtUtc:string;readonly status:'category-action-recorded';readonly disposition:'pending';
+}
+function decodeResolutionCandidate(value:unknown,profile:boolean):NoticeCandidate|ProfileResolverCandidate{
   const r=exact(value,['requestId','right','category','submittedAtUtc','expectedRevision','planRevision',
     'recipientRevision','authorityRevision','attestationRevision','outcome','disposition']);
   const outcome=r['outcome'];
   if(!validId(r['requestId'])||!isPrivacyRight(r['right'])||!isPrivacyCategory(r['category'])||
      !utc(r['submittedAtUtc'])||!revision(r['expectedRevision'],0n,maximum-1n)||!revision(r['planRevision'])||
      !revision(r['recipientRevision'])||!revision(r['authorityRevision'])||!revision(r['attestationRevision'],2n)||
-     (outcome!=='needs-evidence'&&outcome!=='deferred'&&outcome!=='not-applicable')||r['disposition']!=='pending')
+     (profile?(r['right']!=='access'||r['category']!=='profile'||outcome!=='further-review'):
+       (outcome!=='needs-evidence'&&outcome!=='deferred'&&outcome!=='not-applicable'))||r['disposition']!=='pending')
     return invalid();
-  return Object.freeze({...r}) as unknown as NoticeCandidate;
+  return Object.freeze({...r}) as unknown as NoticeCandidate|ProfileResolverCandidate;
+}
+export function decodeNoticeCandidate(value:unknown):NoticeCandidate{
+  return decodeResolutionCandidate(value,false) as NoticeCandidate;
+}
+export function decodeProfileResolverCandidate(value:unknown):ProfileResolverCandidate{
+  return decodeResolutionCandidate(value,true) as ProfileResolverCandidate;
 }
 export function decodeNoticePage(value:unknown,requestedCursor:string):NoticePage{
   const r=exact(value,['items','nextCursor']);
@@ -95,4 +111,28 @@ export function decodeNoticePublicationReceipt(value:unknown,intent:NoticePublic
      r.publicationId.toLowerCase()===r.requestId.toLowerCase()||
      BigInt(r.revision)!==BigInt(intent.expectedRevision)+1n||r.status!==noticeStatusByOutcome[outcome])return invalid();
   return r;
+}
+
+/** Strict profile resolver contract; never converts a category effect into a notice. */
+export function decodeProfileResolverPage(value:unknown,requestedCursor:string):ProfileResolverPage{
+  const r=exact(value,['items','nextCursor']);
+  if(!Array.isArray(r['items'])||r['items'].length>3||
+     (r['nextCursor']!==null&&(!cursor(r['nextCursor'])||r['items'].length!==3||r['nextCursor']===requestedCursor)))return invalid();
+  const items=r['items'].map(decodeProfileResolverCandidate);
+  if(new Set(items.map(row=>row.requestId.toLowerCase())).size!==items.length)return invalid();
+  return Object.freeze({items:Object.freeze(items),nextCursor:r['nextCursor'] as string|null});
+}
+export function profileResolverIntent(row:ProfileResolverCandidate):NoticePublicationIntent{
+  const c=decodeProfileResolverCandidate(row);
+  return Object.freeze({requestId:c.requestId,expectedRevision:c.expectedRevision,planRevision:c.planRevision,
+    recipientRevision:c.recipientRevision,authorityRevision:c.authorityRevision,attestationRevision:c.attestationRevision});
+}
+export function decodeProfileResolverReceipt(value:unknown,intent:NoticePublicationIntent):ProfileResolverReceipt{
+  const r=exact(value,['requestId','publicationId','revision','recordedAtUtc','status','disposition']);
+  if(!validId(intent.requestId)||!revision(intent.expectedRevision,0n,maximum-1n)||
+     !validId(r['requestId'])||r['requestId'].toLowerCase()!==intent.requestId.toLowerCase()||
+     !validId(r['publicationId'])||r['publicationId'].toLowerCase()===r['requestId'].toLowerCase()||
+     !revision(r['revision'])||BigInt(r['revision'])!==BigInt(intent.expectedRevision)+1n||
+     !utc(r['recordedAtUtc'])||r['status']!=='category-action-recorded'||r['disposition']!=='pending')return invalid();
+  return Object.freeze({...r}) as unknown as ProfileResolverReceipt;
 }

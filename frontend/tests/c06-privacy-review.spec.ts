@@ -3,7 +3,8 @@
 import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {decodeReviewCandidate,decodeReviewPage,decodeReviewReceipt,reviewIntent} from '../src/app/identity/privacy-review-client.model';
-import {decodeNoticeCandidate,decodeNoticePage,decodeNoticePublicationReceipt,noticePublicationIntent} from '../src/app/identity/privacy-notice-client.model';
+import {decodeNoticeCandidate,decodeNoticePage,decodeNoticePublicationReceipt,noticePublicationIntent,
+  decodeProfileResolverCandidate,decodeProfileResolverPage,decodeProfileResolverReceipt,profileResolverIntent} from '../src/app/identity/privacy-notice-client.model';
 
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const requestId='11111111-2222-4333-8444-555555555555';
@@ -480,4 +481,93 @@ for(const mode of ['confirm-denied','wrong-receipt'] as const)test('C06 notice r
   await capture(page,info,'resolver-'+mode+'-390');
   await d.getByRole('button',{name:'Cerrar ventana'}).click();
   await expect(noticeSection(page).getByText('Aviso registrado',{exact:true})).toHaveCount(0);
+});
+
+
+// Profile resolution is separate from structured notices and contains no subject data.
+function profileCandidate(){return {...noticeCandidate(),category:'profile',outcome:'further-review'};}
+function profileReceipt(){return {...noticeReceipt(),status:'category-action-recorded'};}
+test('C06 profile resolver decoder rejects cross-effect, foreign and extra data',()=>{
+  const row=decodeProfileResolverCandidate(profileCandidate()),intent=profileResolverIntent(row);
+  expect(decodeProfileResolverReceipt(profileReceipt(),intent).revision).toBe('9007199254740994');
+  expect(decodeProfileResolverPage({items:[row],nextCursor:null},'start').items).toHaveLength(1);
+  for(const extra of [{outcome:'needs-evidence'},{right:'erase'},{category:'identity'},{displayName:'private'},
+    {expectedRevision:'01'},{attestationRevision:'1'},{disposition:'complete'}])
+    expect(()=>decodeProfileResolverCandidate({...profileCandidate(),...extra})).toThrow();
+  expect(()=>decodeNoticeCandidate(profileCandidate())).toThrow();
+  expect(()=>decodeProfileResolverPage({items:[row,row],nextCursor:null},'start')).toThrow();
+  expect(()=>decodeProfileResolverPage({items:[row],nextCursor},'start')).toThrow();
+  for(const extra of [{status:'evidence-requested'},{requestId:eventId},{publicationId:requestId},
+    {revision:'9007199254740995'},{disposition:'complete'},{photoPngBase64:'private'}])
+    expect(()=>decodeProfileResolverReceipt({...profileReceipt(),...extra},intent)).toThrow();
+});
+async function setupProfileResolver(page:Page,denied=false){
+  const writes:Record<string,string>[]=[];let committed=false;
+  await page.route('**/api/v1/**',route=>route.fulfill({status:404,body:''}));
+  await page.route('**/api/v1/identity/browser/restore',route=>route.fulfill({json:{
+    csrfToken:'a'.repeat(64),expiresAtUtc:new Date(Date.now()+30*60_000).toISOString(),idleMinutes:30}}));
+  await page.route('**/api/v1/identity/sessions/keepalive',route=>route.fulfill({json:{accepted:true}}));
+  await page.route('**/api/v1/identity/privacy/profile-access/catalog',route=>{
+    expect(route.request().postDataJSON()).toEqual({cursor:'start'});
+    return route.fulfill({json:{items:committed?[]:[profileCandidate()],nextCursor:null}});
+  });
+  await page.route('**/api/v1/identity/privacy/profile-access/inspect',route=>{
+    expect(route.request().postDataJSON()).toEqual({requestId});
+    return route.fulfill({json:profileCandidate()});
+  });
+  await page.route('**/api/v1/identity/privacy/profile-access/prepare',route=>{
+    const body=route.request().postDataJSON();writes.push(body);
+    expect(body).toEqual(profileResolverIntent(decodeProfileResolverCandidate(profileCandidate())));
+    expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
+    return route.fulfill({json:{challenge:'d'.repeat(64),expiresAtUtc:new Date(Date.now()+240_000).toISOString()}});
+  });
+  await page.route('**/api/v1/identity/privacy/profile-access/confirm',route=>{
+    const body=route.request().postDataJSON();writes.push(body);
+    expect(body).toEqual({...writes[0],challenge:'d'.repeat(64),code:'123456'});
+    expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
+    if(denied)return route.fulfill({status:401,body:''});
+    committed=true;return route.fulfill({json:profileReceipt()});
+  });
+  await page.goto('/cuenta?vista=administracion');await expect(page.getByRole('navigation',{name:'Mi cuenta'})).toBeVisible();
+  return writes;
+}
+for(const viewport of sizes)test('C06 profile resolver independent publication '+viewport.width,async({page},info)=>{
+  await page.setViewportSize(viewport);const writes=await setupProfileResolver(page);
+  const s=page.getByRole('region',{name:'Publicación de acceso al perfil'});
+  await s.getByRole('button',{name:'Abrir bandeja de accesos'}).click();
+  await expect(s.getByRole('list',{name:'Accesos autorizados'}).getByRole('listitem')).toHaveCount(1);
+  await capture(page,info,'profile-resolver-catalog-'+viewport.width);
+  await s.getByRole('button',{name:/Revisar acceso de/}).click();
+  const d=page.getByRole('dialog',{name:'Publicación de acceso'});
+  await expect(d.getByText('El resolutor no consulta ni modifica el perfil.')).toBeVisible();
+  await capture(page,info,'profile-resolver-inspect-'+viewport.width);
+  await d.getByRole('button',{name:'Preparar verificación'}).click();
+  const field=d.getByLabel('Código de seis dígitos'),action=d.getByRole('button',{name:'Confirmar publicación'});
+  await expect(field).toBeVisible();
+  const region=d.getByRole('region',{name:'Contenido de la operación'});
+  await expect.poll(async()=>{
+    const frame=await region.boundingBox(),button=await action.boundingBox(),code=await field.boundingBox();
+    if(!frame||!button||!code||button.height<43)return false;
+    return [button,code].every(b=>b.x>=frame.x-1&&b.y>=frame.y-1&&b.x+b.width<=frame.x+frame.width+1&&b.y+b.height<=frame.y+frame.height+1);
+  }).toBe(true);
+  await capture(page,info,'profile-resolver-mfa-'+viewport.width);
+  await field.fill('123456');await action.click();
+  await expect(s.getByText('Acceso registrado',{exact:true})).toBeVisible();
+  await expect(s.getByText('La disposición de datos sigue pendiente.')).toBeVisible();
+  await expect(s.getByRole('listitem')).toHaveCount(0);expect(writes).toHaveLength(2);
+  await capture(page,info,'profile-resolver-receipt-'+viewport.width);
+});
+test('C06 profile resolver denied confirmation clears proof without retry',async({page},info)=>{
+  const writes=await setupProfileResolver(page,true);
+  const s=page.getByRole('region',{name:'Publicación de acceso al perfil'});
+  await s.getByRole('button',{name:'Abrir bandeja de accesos'}).click();
+  await s.getByRole('button',{name:/Revisar acceso de/}).click();
+  const d=page.getByRole('dialog',{name:'Publicación de acceso'});
+  await d.getByRole('button',{name:'Preparar verificación'}).click();
+  await d.getByLabel('Código de seis dígitos').fill('123456');
+  await d.getByRole('button',{name:'Confirmar publicación'}).click();
+  await expect(d.getByText(/No se pudo confirmar el resultado/)).toBeVisible();
+  await expect(d.getByLabel('Código de seis dígitos')).toHaveCount(0);
+  await expect(s.getByText('Acceso registrado',{exact:true})).toHaveCount(0);
+  expect(writes).toHaveLength(2);await capture(page,info,'profile-resolver-denied-390');
 });
