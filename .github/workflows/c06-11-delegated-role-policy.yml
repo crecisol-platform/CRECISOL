@@ -57,6 +57,8 @@ on:
       - 'database/migrations/042_c06_privacy_profile_access.sql'
       - 'database/migrations/042_c06_privacy_profile_access.down.sql'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs'
+      - 'backend/src/Crecisol.Api/Contracts/C06PrivacyProfileAccessHttpContract.cs'
+      - 'docs/c06/C06_11_CATALOGO_ACCESO_PERFIL_V1.json'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceWriter.cs'
       - 'database/tests/c06_11_root_mfa_proof_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootMfaProofLedger.cs'

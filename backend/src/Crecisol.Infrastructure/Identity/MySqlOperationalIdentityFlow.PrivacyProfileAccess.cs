@@ -59,13 +59,17 @@ public sealed partial class MySqlOperationalIdentityFlow
 
     private async Task<OperationalIdentityResult> C06ReadOwnProfileAccess(Unit u,byte[] tenant,byte[] actor,OperationalIdentityRequest r)
     {
-        // Only the authenticated subject can open the exact approved publication.
-        if(r.Fields.Count!=2||!r.Fields.TryGetValue("requestId",out var q)||
-           !Guid.TryParseExact(q,"D",out var request)||request==Guid.Empty||
-           !r.Fields.TryGetValue("publicationId",out var p)||
-           !Guid.TryParseExact(p,"D",out var publication)||publication==Guid.Empty)return new(false);
+        // Only the authenticated subject can discover the latest approved
+        // publication or open an explicitly selected exact publication.
+        // Invalid explicit selectors must never become discovery.
+        if(r.Fields.Count is not (1 or 2)||!r.Fields.TryGetValue("requestId",out var q)||
+           !Guid.TryParseExact(q,"D",out var request)||request==Guid.Empty)return new(false);
+        bool latest=r.Fields.Count==1;
+        Guid publication=Guid.Empty;
+        if(!latest&&(!r.Fields.TryGetValue("publicationId",out var p)||
+           !Guid.TryParseExact(p,"D",out publication)||publication==Guid.Empty))return new(false);
         var row=await u.One("""
-            SELECT n.revision,n.recorded_at_utc,p.target_id,p.target_revision,UTC_TIMESTAMP(6) AS trusted_now_utc
+            SELECT n.publication_id,n.revision,n.recorded_at_utc,p.target_id,p.target_revision,UTC_TIMESTAMP(6) AS trusted_now_utc
             FROM c06_privacy_notice_event n
             JOIN c06_privacy_request q ON q.tenant_id=n.tenant_id AND q.request_id=n.request_id
               AND q.account_id=n.subject_account_id
@@ -81,7 +85,8 @@ public sealed partial class MySqlOperationalIdentityFlow
               AND b.policy_id=pol.policy_id AND b.policy_revision=pol.revision
             JOIN c06_privacy_review_event att ON att.tenant_id=p.tenant_id AND att.request_id=p.request_id
               AND att.event_id=p.attestation_id AND att.revision=p.attestation_revision
-            WHERE n.tenant_id=@t AND n.request_id=@q AND n.publication_id=@p AND n.subject_account_id=@a
+            WHERE n.tenant_id=@t AND n.request_id=@q AND n.subject_account_id=@a
+              AND (@latest=1 OR n.publication_id=@p)
               AND n.status_code=4 AND n.category_execution_id IS NOT NULL
               AND q.right_code='access' AND q.category_code='profile' AND q.identity_state='mfa-verified'
               AND c.outcome_code=4 AND c.consumed_at_utc=n.recorded_at_utc AND c.accepted_step IS NOT NULL
@@ -111,13 +116,13 @@ public sealed partial class MySqlOperationalIdentityFlow
                 AND newer.right_code=pol.right_code AND newer.category_code=pol.category_code AND newer.revision>pol.revision)
             LIMIT 1 FOR SHARE
             """,("t",tenant),("q",request.ToByteArray(true)),("p",publication.ToByteArray(true)),("a",actor),
-            ("handler",ProfileAccessHandler.ToByteArray(true)));
+            ("handler",ProfileAccessHandler.ToByteArray(true)),("latest",latest?1:0));
         if(row is null)return new(false);
         var scope=new C06PrivacyReviewScope(DbTenant(tenant),DbActor(actor),request,"access","profile");
         var target=await ReadExactProfileTarget(u,scope,NoticeVersion(row,"target_id","target_revision"),Utc(row,"trusted_now_utc"));
         if(target is null)return new(false);
         var projection=DecodeProfileAccess(tenant,actor,target,
-            new(request,publication,Number(row,"revision"),Utc(row,"recorded_at_utc")));
+            new(request,DbId(Bytes(row,"publication_id")),Number(row,"revision"),Utc(row,"recorded_at_utc")));
         if(projection is null)return new(false);
         u.Subject=actor;
         return new(true,projection);

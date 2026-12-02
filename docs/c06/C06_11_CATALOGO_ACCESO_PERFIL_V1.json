@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "authority": "LAB_ONLY_NOT_GRANTABLE",
+  "scope": "own_current_profile_access_projection_only",
+  "default_enabled": false,
+  "activated_normative": [],
+  "required_flags": [
+    "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+    "CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED",
+    "CRECISOL_C06_PRIVACY_PROFILE_ACCESS_HTTP_LAB_ENABLED"
+  ],
+  "actions": [
+    {
+      "operation_code": "privacy/profile-access/read",
+      "http_route": "/api/v1/identity/privacy/profile-access/read",
+      "method": "POST",
+      "required_fields": [
+        "requestId"
+      ],
+      "response_fields": [
+        "requestId",
+        "publicationId",
+        "revision",
+        "recordedAtUtc",
+        "displayName",
+        "language",
+        "timeZone",
+        "photoPngBase64",
+        "disposition"
+      ],
+      "authorization": "authenticated_subject_current_exact_publication_and_recipient",
+      "cache_control": "no-store, private",
+      "denied_payload": "empty",
+      "normative_grantable": false,
+      "read_only": true
+    }
+  ],
+  "limitations": [
+    "Local isolated transport only. No resolver preparation/confirmation HTTP mapping, export, mutation or legal fulfillment."
+  ]
+}

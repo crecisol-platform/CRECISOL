@@ -995,9 +995,88 @@ internal static class PrivacyNoticeFixture
                 paProjection.DisplayName=="Synthetic Profile V2"&&paProjection.Language=="es-HN"&&
                 paProjection.TimeZone=="America/Tegucigalpa"&&paProjection.PhotoPngBase64==paExpectedPng,
                 "profile subject receives exact actual profile and canonical raster");
+
+            // Expose only the subject's already committed profile projection.
+            // The HTTP client has no publication, tenant or subject selector.
+            var paDiscovery=new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=paRequest.ToString("D")};
+            Check((await Call(paRead,paDiscovery,5)).Value is C06ProfileAccessProjection discoveredProfile&&
+                discoveredProfile.Publication==paReceipt,"profile own discovery resolves exact latest publication");
+            await Deny(paRead,Change(paDiscovery,"publicationId","invalid"),"profile invalid explicit selector cannot discover",5);
+            await Deny(paRead,paDiscovery,"profile resolver cannot discover subject profile",4);
+            const string paHttpFlag="CRECISOL_C06_PRIVACY_PROFILE_ACCESS_HTTP_LAB_ENABLED";
+            const string paInternalFlag="CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED";
+            Environment.SetEnvironmentVariable(paHttpFlag,null);
+            await using(var noProfileHttp=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+            {
+                using var response=await noProfileHttp.Send(paRead,paDiscovery,tokens[5]);
+                Check(response.StatusCode==HttpStatusCode.NotFound,"profile HTTP internal flag alone cannot register read");
+            }
+            Environment.SetEnvironmentVariable(paHttpFlag,"true");
+            Environment.SetEnvironmentVariable(paInternalFlag,null);
+            await using(var noProfileInternal=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+            {
+                using var response=await noProfileInternal.Send(paRead,paDiscovery,tokens[5]);
+                Check(response.StatusCode==HttpStatusCode.NotFound,"profile HTTP flag alone cannot register read");
+            }
+            Environment.SetEnvironmentVariable(paInternalFlag,"true");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",null);
+            await using(var noProfileNotice=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+            {
+                using var response=await noProfileNotice.Send(paRead,paDiscovery,tokens[5]);
+                Check(response.StatusCode==HttpStatusCode.NotFound,"profile HTTP requires notice runtime gate");
+            }
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","true");
+            await using var paWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
+            async Task PaWireDeny(Dictionary<string,string> input,HttpStatusCode status,string label,
+                int who=5,string host="delegation-a.example.test",bool browser=false,bool csrf=true,
+                bool anonymous=false,string? header=null,string? raw=null)
+            {
+                using var response=await paWire.Send(paRead,input,anonymous?null:tokens[who],host,raw,header,browser:browser,csrf:csrf);
+                Check(response.StatusCode==status&&string.IsNullOrWhiteSpace(await response.Content.ReadAsStringAsync(ct))&&
+                    response.Headers.CacheControl is {NoStore:true,Private:true},label);
+            }
+            await PaWireDeny(paDiscovery,HttpStatusCode.Unauthorized,"profile HTTP requires subject session",anonymous:true);
+            await PaWireDeny(paDiscovery,HttpStatusCode.Unauthorized,"profile HTTP denies resolver",who:4);
+            await PaWireDeny(paDiscovery,HttpStatusCode.Unauthorized,"profile HTTP denies other tenant actor",who:0);
+            await PaWireDeny(paDiscovery,HttpStatusCode.Unauthorized,"profile HTTP denies cross-tenant host",host:"delegation-b.example.test");
+            await PaWireDeny(Change(paDiscovery,"requestId",Guid.NewGuid().ToString("D")),HttpStatusCode.Unauthorized,"profile HTTP denies unknown request");
+            await PaWireDeny(Change(paDiscovery,"requestId","invalid"),HttpStatusCode.BadRequest,"profile HTTP rejects malformed request ID");
+            await PaWireDeny(paSelector,HttpStatusCode.BadRequest,"profile HTTP rejects publication selector");
+            await PaWireDeny(Change(paDiscovery,"subjectId",Guid.NewGuid().ToString("D")),HttpStatusCode.BadRequest,"profile HTTP rejects subject selector");
+            await PaWireDeny(paDiscovery,HttpStatusCode.BadRequest,"profile HTTP rejects tenant header",header:"X-Tenant-ID");
+            await PaWireDeny(paDiscovery,HttpStatusCode.BadRequest,"profile HTTP rejects duplicate request selector",
+                raw:JsonSerializer.Serialize(paDiscovery).TrimEnd('}')+",\"requestId\":\""+paRequest.ToString("D")+"\"}");
+            await PaWireDeny(paDiscovery,HttpStatusCode.BadRequest,"profile HTTP browser requires CSRF",browser:true,csrf:false);
+            foreach(bool browser in new[]{false,true})
+            {
+                using var response=await paWire.Send(paRead,paDiscovery,tokens[5],browser:browser);
+                Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                    "profile HTTP returns private subject response "+browser);
+                using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                var item=json.RootElement;
+                var names=item.EnumerateObject().Select(property=>property.Name).ToArray();
+                Check(names.Length==9&&names.ToHashSet(StringComparer.Ordinal).SetEquals(new[]{
+                    "requestId","publicationId","revision","recordedAtUtc","displayName","language","timeZone","photoPngBase64","disposition"})&&
+                    item.GetProperty("requestId").GetGuid()==paRequest&&item.GetProperty("publicationId").GetGuid()==paReceipt.PublicationId&&
+                    item.GetProperty("revision").GetString()==paReceipt.Revision.ToString(CultureInfo.InvariantCulture)&&
+                    item.GetProperty("recordedAtUtc").GetDateTimeOffset()==paReceipt.RecordedAtUtc&&
+                    item.GetProperty("displayName").GetString()=="Synthetic Profile V2"&&item.GetProperty("language").GetString()=="es-HN"&&
+                    item.GetProperty("timeZone").GetString()=="America/Tegucigalpa"&&item.GetProperty("photoPngBase64").GetString()==paExpectedPng&&
+                    item.GetProperty("disposition").GetString()=="pending","profile HTTP exact nine-field projection "+browser);
+            }
+            foreach(var op in new[]{paPrepare,paConfirm})
+            {
+                using var response=await paWire.Send(op,paCurrent,tokens[4]);
+                Check(response.StatusCode==HttpStatusCode.NotFound,"profile HTTP does not register resolver "+op);
+            }
+            Environment.SetEnvironmentVariable(paHttpFlag,null);
+            await PaWireDeny(paDiscovery,HttpStatusCode.NotFound,"profile HTTP deactivation after registration");
+            Environment.SetEnvironmentVariable(paHttpFlag,"true");
             await Deny(paConfirm,Confirm(paCurrent,paProof2,Code(2)),"profile committed MFA replay denied",4);
             await AppendProfileBasis(2);
             await Deny(paRead,paSelector,"profile superseded basis denies disclosure without profile change",5);
+            await PaWireDeny(paDiscovery,HttpStatusCode.Unauthorized,"profile HTTP superseded basis denies disclosure");
+            Environment.SetEnvironmentVariable(paHttpFlag,null);
             Check(await ProfileEvents()==1&&await ProfileConsumed()==1&&!Equals(paCounter,await Counter())&&await ProfileSuccessAudit()==1,
                 "profile one immutable publication and one real MFA proof");
             Console.WriteLine($"PASS C06-11 PROFILE ACCESS MFA MYSQL cumulative checks={checks}; isolated profile only");
@@ -1005,6 +1084,7 @@ internal static class PrivacyNoticeFixture
         }
         finally
         {
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_HTTP_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED",null);
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED",null);

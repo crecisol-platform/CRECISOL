@@ -145,6 +145,10 @@ internal sealed class DelegationWireFixture : IAsyncDisposable
         "/api/v1/identity/privacy/notice/prepare",
         "/api/v1/identity/privacy/notice/confirm"
     ];
+    private static readonly string[] ProfileAccessRoutes =
+    [
+        "/api/v1/identity/privacy/profile-access/read"
+    ];
     private static readonly string[] OwnerRoleRoutes =
     [
         "/api/v1/identity/owner/roles/catalog",
@@ -174,6 +178,8 @@ internal sealed class DelegationWireFixture : IAsyncDisposable
         {
             Include("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED",NoticeRoutes);
             Include("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",NoticeWriteRoutes);
+            if(Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED")=="true")
+                Include("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_HTTP_LAB_ENABLED",ProfileAccessRoutes);
         }
         if(Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED")=="true")
         {
