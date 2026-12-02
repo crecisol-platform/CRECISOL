@@ -7,6 +7,11 @@ using MySqlConnector;
 
 // Synthetic disposable schema only. No actual bearer, customer data or MFA.
 // This tests the real internal writer, not the still-unimplemented proof loader.
+if(Environment.GetEnvironmentVariable("C06_ROOT_POLICY_READER_PHASE") is "missing" or "initial" or "issue-disabled" or "expired" or "closed")
+{
+    await RootPolicySourceFixture.Run();
+    return;
+}
 if(Environment.GetEnvironmentVariable("C06_ROOT_GOVERNANCE_READER_PHASE") is "current" or "authority-withdrawn" or "stale" or "rebound" or "binding-withdrawn" or "retired")
 {
     await RootGovernanceSourcesFixture.Run();

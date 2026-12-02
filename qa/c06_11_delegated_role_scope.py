@@ -16,6 +16,7 @@ PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06RootGovernancePolic
 PATHS=PATHS | {"database/migrations/038_c06_root_governance_sources.sql","database/migrations/038_c06_root_governance_sources.down.sql","database/tests/c06_11_root_governance_sources_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/RootGovernanceSourcesFixture.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06RootIntentCommitment.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/RootIntentCommitmentContracts.cs"}
+PATHS=PATHS | {"database/migrations/039_c06_root_policy_revision.sql","database/migrations/039_c06_root_policy_revision.down.sql","database/tests/c06_11_root_policy_fixture.sh","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootPolicySource.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/RootPolicySourceFixture.cs"}
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -2533,6 +2534,34 @@ def main():
                       "deadline microsecond","historic source revision","historic owner mismatch",
                       "mixed shape","terminal historic root","dedicated key binding"):
         need(invariant in root_intent_tests,"root intent independent contract missing "+invariant)
+    policy_sql=(ROOT/"database/migrations/039_c06_root_policy_revision.sql").read_text(encoding="utf-8")
+    policy_down=(ROOT/"database/migrations/039_c06_root_policy_revision.down.sql").read_text(encoding="utf-8")
+    policy_reader=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootPolicySource.cs").read_text(encoding="utf-8")
+    policy_fixture=(ROOT/"database/tests/c06_11_root_policy_fixture.sh").read_text(encoding="utf-8")
+    policy_tests=(ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/RootPolicySourceFixture.cs").read_text(encoding="utf-8")
+    for invariant in ("PRIMARY KEY(tenant_id,revision)","UNIQUE KEY uq_c06_rpr_approval(tenant_id,approval_ref)",
+                      "policy_schema=1","issue_enabled IN(0,1) AND withdrawal_enabled IN(0,1)",
+                      "WHERE tenant_id=NEW.tenant_id FOR UPDATE","NEW.revision<>prior_revision+1",
+                      "NEW.recorded_at_utc<prior_recorded","trg_c06_rpr_no_update","trg_c06_rpr_no_delete"):
+        need(invariant in policy_sql,"root policy storage missing "+invariant)
+    for invariant in ("transaction.IsolationLevel!=IsolationLevel.Serializable",
+                      "WHERE tenant_id=@tenant FOR SHARE","ORDER BY revision DESC LIMIT 1 FOR SHARE",
+                      "revision!=expectedRevision","dbNow>=until","command==C06RootGovernanceCommand.Issue?issue:withdraw"):
+        need(invariant in policy_reader,"root policy reader boundary missing "+invariant)
+    need("GRANT " not in policy_sql and "INSERT INTO c06_root_policy_revision" not in policy_sql and
+         "SIGNAL SQLSTATE '45000'" in policy_down and "UPDATE " not in policy_reader and
+         "INSERT INTO" not in policy_reader and "CommitAsync" not in policy_reader and
+         "bash -n database/tests/c06_11_root_policy_fixture.sh" in workflow and
+         "C06_ROOT_POLICY_SOURCE_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh" in workflow and
+         "C06_ROOT_POLICY_SOURCE_TESTS=1 C06_ROOT_POLICY_READER_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh" in workflow,
+         "root policy must be empty, read-only, isolated and exercised in real MySQL")
+    for invariant in ("superseded revision never revives","disabled issuance denied",
+                      "separate terminal withdrawal policy remains available","no fallback to previous withdrawal policy",
+                      "expired latest denies both commands","closed latest denies both commands"):
+        need(invariant in policy_tests,"root policy reader test missing "+invariant)
+    for invariant in ("policy revision gap denied","policy cannot backdate successor","exactly one concurrent policy successor",
+                      "populated policy rollback preserves history","other tenant policy unchanged","ERROR 1142 "):
+        need(invariant in policy_fixture,"root policy SQL test missing "+invariant)
     print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
 
 if __name__=="__main__":
