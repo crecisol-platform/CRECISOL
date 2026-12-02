@@ -12,6 +12,7 @@ PATHS=PATHS | {"backend/src/Crecisol.Application/Identity/C06OwnerAdministration
 PATHS=PATHS | {"frontend/src/app/pages/owner-role-editor.component.ts","frontend/src/app/pages/owner-role-editor.component.html","frontend/src/app/pages/owner-ceiling-editor.component.ts","frontend/src/app/pages/owner-ceiling-editor.component.html"}
 PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeWriteHttpContract.cs","docs/c06/C06_11_CATALOGO_PUBLICACION_AVISOS_V1.json"}
 PATHS=PATHS | {"database/migrations/037_c06_privacy_notice_queue_index.sql","database/migrations/037_c06_privacy_notice_queue_index.down.sql"}
+PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06RootGovernancePolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/RootGovernanceContracts.cs"}
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def need(ok,why):
@@ -2390,7 +2391,31 @@ def main():
          "La vigencia se ajusta al máximo autorizado: {{ date(choice.expiresAtUtc) }}" in ceiling_template and
          "Usa un código nuevo de tu autenticador antes de {{ date(proof.expiresAtUtc) }}" in ceiling_template,
          "ceiling editor must keep focused validation and next action visible, and a single compact MFA summary")
-    print("PASS C06-11 DELEGATION 140 isolated paths; bounded owner administration and independent structured notice publication; no normative activation")
+    root_policy=(ROOT/"backend/src/Crecisol.Domain/Authorization/C06RootGovernancePolicy.cs").read_text(encoding="utf-8")
+    root_contracts=(ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/RootGovernanceContracts.cs").read_text(encoding="utf-8")
+    for invariant in ("a.Actor==b.Actor","a.AuthorityId==b.AuthorityId","p.ProofId==r.ProofId",
+                      "p.SessionId==r.SessionId","p.FactorId==r.FactorId",
+                      "a.Actor==i.Owner","p.Intent!=i","p.AuthorityRevision!=a.Revision",
+                      "p.ConsumedAtUtc-p.IssuedAtUtc>TimeSpan.FromMinutes(5)",
+                      "r.ConsumedAtUtc!=now","r.IssuedAtUtc<p.ConsumedAtUtc","e.RequestAlreadyFinalized",
+                      "i.PolicyRevision!=e.CurrentPolicyRevision","target!=e.ExistingByReference",
+                      "target!=e.ExistingByScope","return target with {Revision=2,WithdrawnAtUtc=now}",
+                      "e.ExistingByReference is not null||e.ExistingByScope is not null",
+                      "t.CatalogRevision!=live.CatalogRevision","source.MatchingGrantCount!=1",
+                      "source.GrantId!=t.SourceGrantId","t.UntilUtc>source.UntilUtc",
+                      "t.MayAssign,t.MayRevoke,now,t.UntilUtc,null"):
+        need(invariant in root_policy,"root governance boundary missing "+invariant)
+    for invariant in ("independent exact issue without backdating","same actor cannot ratify own proposal",
+                      "owner cannot approve own root","resource owner cannot ratify own scope",
+                      "proof cannot be consumed twice","independent sessions required","independent factors required",
+                      "expired proposal MFA proof","scope cannot be reused","commercial suspension",
+                      "ambiguous direct sources","independent terminal withdrawal of expired root without live source",
+                      "terminal cannot replay","withdrawal never uses live private-read source"):
+        need(invariant in root_contracts,"root governance test missing "+invariant)
+    need("RootGovernanceContracts.Run(Check,identity,scope);" in owner_runner and
+         "using MySql" not in root_policy and "HttpContext" not in root_policy,
+         "root governance must be domain-only and exercised by .NET runner")
+    print("PASS C06-11 DELEGATION 142 isolated paths; bounded owner administration, independent root decision and structured notice; no normative activation")
 
 if __name__=="__main__":
     main()

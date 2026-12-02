@@ -399,3 +399,7 @@ Console.WriteLine($"PASS C06-11 OWNER ADMINISTRATION DOMAIN contracts={count-own
 var childUseStart=count;
 SubordinateCeilingUseContracts.Run(Check);
 Console.WriteLine($"PASS C06-11 SUBORDINATE CEILING USE DOMAIN contracts={count-childUseStart}; live provenance contracts only, no runtime activation");
+
+var rootGovernanceStart=count;
+RootGovernanceContracts.Run(Check,identity,scope);
+Console.WriteLine($"PASS C06-11 ROOT GOVERNANCE DOMAIN contracts={count-rootGovernanceStart}; independent decision only, no grant or runtime MFA activation");
