@@ -12,7 +12,7 @@ if(Environment.GetEnvironmentVariable("C06_ROOT_POLICY_READER_PHASE") is "missin
     await RootPolicySourceFixture.Run();
     return;
 }
-if(Environment.GetEnvironmentVariable("C06_ROOT_GOVERNANCE_READER_PHASE") is "current" or "authority-withdrawn" or "stale" or "rebound" or "binding-withdrawn" or "retired")
+if(Environment.GetEnvironmentVariable("C06_ROOT_GOVERNANCE_READER_PHASE") is "current" or "authority-withdrawn" or "stale" or "rebound" or "binding-withdrawn" or "retired" or "policy-bound-initial" or "policy-bound-late" or "policy-bound-superseded")
 {
     await RootGovernanceSourcesFixture.Run();
     return;

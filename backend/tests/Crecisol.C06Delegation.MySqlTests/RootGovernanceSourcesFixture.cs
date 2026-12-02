@@ -10,7 +10,7 @@ internal static class RootGovernanceSourcesFixture
     internal static async Task Run()
     {
         var phase=Environment.GetEnvironmentVariable("C06_ROOT_GOVERNANCE_READER_PHASE");
-        if(phase is not ("current" or "authority-withdrawn" or "stale" or "rebound" or "binding-withdrawn" or "retired"))
+        if(phase is not ("current" or "authority-withdrawn" or "stale" or "rebound" or "binding-withdrawn" or "retired" or "policy-bound-initial" or "policy-bound-late" or "policy-bound-superseded"))
             throw new InvalidOperationException("Unknown root governance fixture phase.");
         var dsn=Environment.GetEnvironmentVariable("C06_ROOT_GOVERNANCE_READER_DSN")??
             throw new InvalidOperationException("Disposable root source DSN required.");
@@ -95,6 +95,68 @@ internal static class RootGovernanceSourcesFixture
             Task<C06RootAuthoritySource?> Read(C06RootGovernanceIntent i,C06RootGovernanceStage stage,
                 TenantActorId actor,C06RootAuthorityReference reference,byte[] mac,DateTimeOffset? at=null)=>
                 store.ReadAuthorityAsync(i,stage,actor,reference,at??now,mac,ct);
+            if(phase.StartsWith("policy-bound-",StringComparison.Ordinal))
+            {
+                Task<C06PolicyBoundRootAuthority?> Bound(C06RootGovernanceIntent i,C06RootGovernanceStage stage,
+                    TenantActorId actor,C06RootAuthorityReference reference,byte[] mac)=>
+                    store.ReadPolicyBoundAuthorityAsync(i,stage,actor,reference,now,mac,ct);
+                var raw=await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first,macA);
+                var foreignRaw=await Read(foreign,C06RootGovernanceStage.Propose,Actor("a1"),first,macA);
+                Check(raw is not null&&foreignRaw is not null,"raw sources still exist in both tenants");
+                var bound=await Bound(issue,C06RootGovernanceStage.Propose,Actor("a1"),first,macA);
+                var foreignBound=await Bound(foreign,C06RootGovernanceStage.Propose,Actor("a1"),first,macA);
+                Check(foreignBound is null,phase=="policy-bound-initial"
+                    ?"missing foreign policy denies otherwise valid authority"
+                    :"later foreign policy cannot activate pre-recorded authority");
+                if(phase!="policy-bound-superseded")
+                {
+                    Check(bound is not null&&bound.Policy.Tenant==t&&bound.Policy.Revision==1&&
+                        bound.Policy.ApprovalReference==Id("90")&&bound.Source.Authority==raw!.Authority,
+                        "current policy and exact proposer share transaction");
+                    Check(await Bound(issue,C06RootGovernanceStage.Ratify,Actor("a2"),second,macB) is not null,
+                        "current policy binds independent ratifier");
+                    Check(await Bound(withdraw,C06RootGovernanceStage.Propose,Actor("a1"),withdrawFirst,macA) is not null,
+                        "current policy binds terminal-only authority");
+                    Check(await Bound(issue,C06RootGovernanceStage.Propose,Actor("a1"),first,macB) is null,
+                        "policy cannot substitute actual factor");
+                    Check(await Bound(issue with {DeadlineUtc=now},C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,
+                        "expired intent deadline denied");
+                    Check(bound is not null&&await Bound(issue with {DeadlineUtc=bound.Policy.UntilUtc.AddTicks(10)},
+                        C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is null,
+                        "deadline cannot outlive current policy epoch");
+                    Check(bound is not null&&await Bound(issue with {DeadlineUtc=bound.Policy.UntilUtc},
+                        C06RootGovernanceStage.Propose,Actor("a1"),first,macA) is not null,
+                        "deadline at exclusive policy boundary allowed before expiry");
+                }
+                else
+                {
+                    Check(bound is null,"superseded policy denies existing proposer");
+                    Check(await Bound(withdraw,C06RootGovernanceStage.Propose,Actor("a1"),withdrawFirst,macA) is null,
+                        "superseded policy denies existing terminal authority");
+                    var issue2=issue with {PolicyRevision=2};
+                    var withdrawal2=withdraw with {PolicyRevision=2};
+                    var newIssue=new C06RootAuthorityReference(Id("e7"),Id("f7"),1,Id("b1"),1,1);
+                    var newWithdrawal=new C06RootAuthorityReference(Id("e8"),Id("f8"),1,Id("b1"),1,1);
+                    Check(await Read(issue2,C06RootGovernanceStage.Propose,Actor("a1"),newIssue,macA) is not null,
+                        "new raw issuance source exists");
+                    Check(await Bound(issue2,C06RootGovernanceStage.Propose,Actor("a1"),newIssue,macA) is null,
+                        "current policy disables even newly recorded issuance source");
+                    var terminal=await Bound(withdrawal2,C06RootGovernanceStage.Propose,Actor("a1"),newWithdrawal,macA);
+                    Check(terminal is not null&&terminal.Policy.Revision==2&&!terminal.Policy.IssueEnabled&&
+                        terminal.Policy.WithdrawalEnabled&&!terminal.Source.Authority.MayAssign&&!terminal.Source.Authority.MayRevoke,
+                        "explicit new terminal-only authority remains available");
+                }
+                await tx.RollbackAsync(ct);
+                try
+                {
+                    await Bound(issue,C06RootGovernanceStage.Propose,Actor("a1"),first,macA);
+                    throw new InvalidOperationException("Completed composed transaction reused.");
+                }
+                catch(InvalidOperationException ex) when(ex.Message=="Serializable root governance sources transaction required.")
+                {Check(true,"completed composed transaction rejected");}
+                Console.WriteLine($"PASS C06-11 ROOT POLICY BOUND MYSQL phase={phase} checks={checks}; metadata only, no MFA");
+                return;
+            }
             var a=await Read(issue,C06RootGovernanceStage.Propose,Actor("a1"),first,macA);
             var b=await Read(issue,C06RootGovernanceStage.Ratify,Actor("a2"),second,macB);
             var c=await Read(foreign,C06RootGovernanceStage.Propose,Actor("a1"),first,macA);

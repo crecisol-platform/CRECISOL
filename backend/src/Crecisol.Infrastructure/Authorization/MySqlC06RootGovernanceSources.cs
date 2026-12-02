@@ -35,6 +35,13 @@ internal sealed record C06RootAuthoritySource(C06RootGovernanceAuthority Authori
     public override string ToString()=>"C06RootAuthoritySource[redacted;not_authorization]";
 }
 
+// A protected policy snapshot and a source read in the same live transaction.
+// Neither is a decision, fresh MFA proof, or a private-read grant.
+internal sealed record C06PolicyBoundRootAuthority(C06RootPolicySnapshot Policy,C06RootAuthoritySource Source)
+{
+    public override string ToString()=>"C06PolicyBoundRootAuthority[redacted;not_authorization]";
+}
+
 /// <summary>
 /// Read only, no routes/DI, no provisioning or cryptographic MFA consumption.
 /// The caller must have independently verified the C05 operator and current
@@ -49,6 +56,32 @@ internal sealed class MySqlC06RootGovernanceSources(MySqlConnection connection,M
         if(connection.State!=ConnectionState.Open||transaction.Connection!=connection||
            transaction.IsolationLevel!=IsolationLevel.Serializable)
             throw new InvalidOperationException("Serializable root governance sources transaction required.");
+    }
+
+    // Consumer-facing composition for the future root proof adapter. Read the
+    // latest protected policy FIRST, holding its tenant lock until completion.
+    // The deadline is bounded by this epoch, not by an earlier enabled epoch.
+    // A source pre-created for a not-yet-recorded policy cannot become valid
+    // merely because a matching revision later appears. Raw 038 reads remain
+    // available for isolated metadata fixtures only; neither result authorizes.
+    internal async Task<C06PolicyBoundRootAuthority?> ReadPolicyBoundAuthorityAsync(
+        C06RootGovernanceIntent? intent,C06RootGovernanceStage stage,TenantActorId? verifiedActor,
+        C06RootAuthorityReference? reference,DateTimeOffset now,
+        ReadOnlyMemory<byte> serverComputedFactorCommitment,CancellationToken ct)
+    {
+        RequireTransaction();
+        if(intent?.Scope is not {Tenant:not null} scope||!Enum.IsDefined(intent.Command)||
+           !Enum.IsDefined(stage)||intent.DeadlineUtc==default||intent.DeadlineUtc.Offset!=TimeSpan.Zero||
+           now>=intent.DeadlineUtc)return null;
+        var policy=await new MySqlC06RootPolicySource(connection,transaction)
+            .ReadCurrentAsync(scope.Tenant,intent.Command,intent.PolicyRevision,now,ct);
+        if(policy is null||intent.DeadlineUtc>policy.UntilUtc)return null;
+        var source=await ReadAuthorityAsync(intent,stage,verifiedActor,reference,now,
+            serverComputedFactorCommitment,ct);
+        if(source is null||source.Authority.FromUtc<policy.RecordedAtUtc||
+           source.Authority.FromUtc>=policy.UntilUtc||
+           source.Authority.PolicyRevision!=policy.Revision)return null;
+        return new C06PolicyBoundRootAuthority(policy,source);
     }
 
     internal async Task<C06RootAuthoritySource?> ReadAuthorityAsync(C06RootGovernanceIntent? intent,

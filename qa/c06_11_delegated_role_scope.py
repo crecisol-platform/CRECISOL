@@ -2562,6 +2562,26 @@ def main():
     for invariant in ("policy revision gap denied","policy cannot backdate successor","exactly one concurrent policy successor",
                       "populated policy rollback preserves history","other tenant policy unchanged","ERROR 1142 "):
         need(invariant in policy_fixture,"root policy SQL test missing "+invariant)
+    for invariant in ("ReadPolicyBoundAuthorityAsync","new MySqlC06RootPolicySource(connection,transaction)",
+                      ".ReadCurrentAsync(scope.Tenant,intent.Command,intent.PolicyRevision,now,ct)",
+                      "intent.DeadlineUtc>policy.UntilUtc","source.Authority.FromUtc<policy.RecordedAtUtc",
+                      "source.Authority.PolicyRevision!=policy.Revision"):
+        need(invariant in root_reader,"policy-bound authority missing "+invariant)
+    need(root_reader.index(".ReadCurrentAsync(scope.Tenant,intent.Command,intent.PolicyRevision,now,ct)") <
+         root_reader.index("var source=await ReadAuthorityAsync(intent,stage"),
+         "current policy must be locked before raw authority")
+    for invariant in ("missing foreign policy denies otherwise valid authority",
+                      "later foreign policy cannot activate pre-recorded authority",
+                      "superseded policy denies existing proposer","policy cannot substitute actual factor",
+                      "deadline cannot outlive current policy epoch",
+                      "current policy disables even newly recorded issuance source",
+                      "explicit new terminal-only authority remains available"):
+        need(invariant in root_reader_tests,"policy-bound authority test missing "+invariant)
+    need("C06_ROOT_GOVERNANCE_SOURCE_TESTS=1 C06_ROOT_GOVERNANCE_READER_TESTS=1 C06_ROOT_GOVERNANCE_POLICY_BOUND_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh" in workflow and
+         "run_root_reader policy-bound-initial" in root_sources_fixture and
+         "run_root_reader policy-bound-late" in root_sources_fixture and
+         "run_root_reader policy-bound-superseded" in root_sources_fixture,
+         "policy-bound 038/039 fixture must execute on real MySQL")
     print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
 
 if __name__=="__main__":

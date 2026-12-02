@@ -116,7 +116,8 @@ if [[ "${C06_ROOT_POLICY_READER_TESTS:-0}" == 1 ]]; then
   [[ "${C06_ROOT_POLICY_SOURCE_TESTS:-0}" == 1 ]]
 fi
 if [[ "${C06_ROOT_POLICY_SOURCE_TESTS:-0}" == 1 ]]; then
-  [[ "${C06_ROOT_GOVERNANCE_SOURCE_TESTS:-0}" == 0 && "${C06_ROOT_GOVERNANCE_READER_TESTS:-0}" == 0 &&
+  [[ "${C06_ROOT_GOVERNANCE_POLICY_BOUND_TESTS:-0}" == 0 &&
+     "${C06_ROOT_GOVERNANCE_SOURCE_TESTS:-0}" == 0 && "${C06_ROOT_GOVERNANCE_READER_TESTS:-0}" == 0 &&
      "${C06_OWNER_CEILING_FLOW_TESTS:-0}" == 0 && "${C06_OWNER_CEILING_STORAGE_TESTS:-0}" == 0 &&
      "${C06_OWNER_CEILING_READER_TESTS:-0}" == 0 && "${C06_OWNER_ROLE_FLOW_TESTS:-0}" == 0 &&
      "${C06_OWNER_ADMIN_SOURCE_TESTS:-0}" == 0 && "${C06_OWNER_ADMIN_READER_TESTS:-0}" == 0 &&
@@ -127,6 +128,10 @@ if [[ "${C06_ROOT_POLICY_SOURCE_TESTS:-0}" == 1 ]]; then
 fi
 
 # Separate candidate root source mode, with no operational activation.
+if [[ "${C06_ROOT_GOVERNANCE_POLICY_BOUND_TESTS:-0}" == 1 ]]; then
+  [[ "${C06_ROOT_GOVERNANCE_SOURCE_TESTS:-0}" == 1 && "${C06_ROOT_GOVERNANCE_READER_TESTS:-0}" == 1 &&
+     "${C06_ROOT_POLICY_SOURCE_TESTS:-0}" == 0 && "${C06_ROOT_POLICY_READER_TESTS:-0}" == 0 ]]
+fi
 if [[ "${C06_ROOT_GOVERNANCE_READER_TESTS:-0}" == 1 ]]; then
   [[ "${C06_ROOT_GOVERNANCE_SOURCE_TESTS:-0}" == 1 ]]
 fi

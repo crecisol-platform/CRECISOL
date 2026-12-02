@@ -10,6 +10,11 @@ assert "$total_sources" "0" "root governance sources begin empty"
 apply "$root_down"
 assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='crecisol_c05' AND table_name IN('c06_root_factor_identity','c06_root_actor_binding','c06_root_governance_authority')" "0" "empty root sources reversible"
 apply "$root_up"
+# Separate combined 038/039 mode; the ordinary 038 fixture stays independent.
+if [[ "${C06_ROOT_GOVERNANCE_POLICY_BOUND_TESTS:-0}" == 1 ]]; then
+ apply "$ROOT/database/migrations/039_c06_root_policy_revision.sql"
+ sql "INSERT INTO c06_root_policy_revision VALUES($T,1,UNHEX(REPEAT('90',16)),1,1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 HOUR);"
+fi
 O1="UNHEX(REPEAT('a1',16))"; O2="UNHEX(REPEAT('a2',16))"; O3="UNHEX(REPEAT('a3',16))"
 F1="UNHEX(REPEAT('b1',16))"; F2="UNHEX(REPEAT('b2',16))"; F3="UNHEX(REPEAT('b3',16))"
 M1="UNHEX(REPEAT('c1',16))"; M2="UNHEX(REPEAT('c2',16))"; BADM="UNHEX(REPEAT('c3',16))"
@@ -115,6 +120,10 @@ run_root_reader(){
   GRANT SELECT(tenant_id,membership_id,account_id) ON crecisol_c05.c05_identity_membership TO 'c06_root_reader_test'@'%';
   GRANT SELECT(account_id,login_lookup_hmac) ON crecisol_c05.c05_identity_account TO 'c06_root_reader_test'@'%';
   GRANT SELECT(tenant_id,branch_id,resource_id,owner_account_id) ON crecisol_c05.c05_identity_private_resource TO 'c06_root_reader_test'@'%';"
+ if [[ "${C06_ROOT_GOVERNANCE_POLICY_BOUND_TESTS:-0}" == 1 ]]; then
+  sql "GRANT SELECT(tenant_id) ON crecisol_c05.c04_tenant_catalog TO 'c06_root_reader_test'@'%';
+   GRANT SELECT ON crecisol_c05.c06_root_policy_revision TO 'c06_root_reader_test'@'%';"
+ fi
  port="$(docker port "$NAME" 3306/tcp | sed -n 's/^127\.0\.0\.1://p')"
  [[ "$port" =~ ^[0-9]+$ && "$port" != 3306 ]]
  C06_ROOT_GOVERNANCE_READER_PHASE="$phase" \
@@ -122,6 +131,21 @@ run_root_reader(){
  dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
  sql "DROP USER 'c06_root_reader_test'@'%'"
 }
+if [[ "${C06_ROOT_GOVERNANCE_POLICY_BOUND_TESTS:-0}" == 1 ]]; then
+ run_root_reader policy-bound-initial
+ sql "INSERT INTO c06_root_policy_revision VALUES($U,1,UNHEX(REPEAT('90',16)),1,1,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 HOUR);"
+ run_root_reader policy-bound-late
+ sql "INSERT INTO c06_root_policy_revision VALUES($T,2,UNHEX(REPEAT('91',16)),1,0,1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 1 HOUR);
+  INSERT INTO c06_root_governance_authority VALUES
+  ($T,UNHEX(REPEAT('e7',16)),UNHEX(REPEAT('f7',16)),$O1,1,$F1,1,$A,$MA,$BR,$RES,$ACTION,1,1,2,1,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE,UTC_TIMESTAMP(6),1,NULL),
+  ($T,UNHEX(REPEAT('e8',16)),UNHEX(REPEAT('f8',16)),$O1,1,$F1,1,$A,$MA,$BR,$RES,$ACTION,2,1,2,0,0,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE,UTC_TIMESTAMP(6),1,NULL);"
+ run_root_reader policy-bound-superseded
+ assert "SELECT COUNT(*) FROM c06_root_governance_authority" "7" "combined policy fixture keeps source history"
+ assert "SELECT COUNT(*) FROM c06_delegation_grant" "0" "combined policy fixture creates no private grant"
+ [[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
+ echo "PASS C06-11 ROOT POLICY BOUND; synthetic metadata only, no runtime activation"
+ return 0
+fi
 run_root_reader current
 reject "UPDATE c06_root_factor_identity SET seed_commitment=UNHEX(REPEAT('99',32)) WHERE factor_id=$F1" "factor commitment immutable" 1644
 reject "UPDATE c06_root_actor_binding SET account_revision=2 WHERE factor_id=$F1" "binding revision immutable" 1644
