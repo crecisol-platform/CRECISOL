@@ -1653,6 +1653,16 @@ def main():
                       "action.y+action.height<=frame.y+frame.height+1&&action.height>=43",
                       "2026-02-30T00:00:00Z","2026-01-01T24:00:00Z"):
         need(invariant in notice_browser,"missing notice Chromium oracle "+invariant)
+    profile_css=(ROOT/"frontend/src/app/pages/privacy-requests.component.css").read_text(encoding="utf-8")
+    need("container:privacy-profile / inline-size" in profile_css and
+         "@container privacy-profile (min-width:420px)" in profile_css and
+         "@container privacy-profile (min-width:680px)" in profile_css and
+         "grid-column:1/-1" in profile_css and
+         "grid-template-columns:repeat(2,minmax(0,1fr))" in profile_css,
+         "profile layout must remain balanced with bounded readable metadata")
+    need("expect(fragments).toBe(1)" in notice_browser and
+         "expect(Math.abs(cards[2].y-cards[3].y)).toBeLessThanOrEqual(1)" in notice_browser,
+         "profile visual findings require executable regression oracles")
     profile_model=(ROOT/"frontend/src/app/identity/privacy-profile-access-client.model.ts").read_text(encoding="utf-8")
     for invariant in ("Object.keys(row).length!==keys.length","q.toLowerCase()!==requestId.toLowerCase()",
                       "p.toLowerCase()===q.toLowerCase()","btoa(raw)!==value","read('IHDR')","read('IDAT')","read('IEND')",

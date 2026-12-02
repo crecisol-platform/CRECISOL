@@ -17,7 +17,7 @@ button:focus-visible,summary:focus-visible{outline:3px solid var(--cs-color-focu
 .privacy-notice { color:var(--cs-color-info);background:var(--cs-color-info-bg);border-color:var(--cs-color-info-border); }
 .privacy-success { color:var(--cs-color-success);background:var(--cs-color-success-bg);border-color:var(--cs-color-success-border); }
 .privacy-notice p,.privacy-success p {margin:.35rem 0 0;}
-.privacy-actions { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:var(--cs-space-3); }
+.privacy-actions { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--cs-space-3); }
 .privacy-option { display:flex;flex-direction:column;gap:.6rem;text-align:left;font:inherit;padding:var(--cs-space-4);min-width:0;background:var(--cs-color-surface-soft);color:var(--cs-color-text);border:1px solid var(--cs-color-border);border-radius:var(--cs-radius-md);cursor:pointer; }
 .privacy-option:hover:not(:disabled){border-color:var(--cs-color-border-strong);background:var(--cs-color-accent-soft);}
 .privacy-option strong {font-size:var(--cs-text-base);color:var(--cs-color-text-strong);}
@@ -77,13 +77,23 @@ dd{margin:.2rem 0 0;font-weight:600;overflow-wrap:anywhere;}
 
 /* Own profile disclosure: reuse institutional tokens and native layout. */
 .privacy-profile-toggle{margin:var(--cs-space-3) 0 0 var(--cs-space-2);}
-.privacy-profile-detail{margin-top:var(--cs-space-3);padding:var(--cs-space-4);border:1px solid var(--cs-color-border-strong);border-radius:var(--cs-radius-md);background:var(--cs-color-surface);min-width:0;overflow-wrap:anywhere;}
+.privacy-profile-detail{margin-top:var(--cs-space-3);padding:var(--cs-space-4);border:1px solid var(--cs-color-border-strong);border-radius:var(--cs-radius-md);background:var(--cs-color-surface);min-width:0;overflow-wrap:anywhere;container:privacy-profile / inline-size;}
 .privacy-profile-detail h6{margin:0 0 var(--cs-space-3);font-size:var(--cs-text-base);color:var(--cs-color-text-strong);}
 .privacy-profile-detail p{margin:.6rem 0 0;}
 .privacy-profile-detail .privacy-kicker{color:var(--cs-color-accent-text);}
 .privacy-profile-content{display:grid;grid-template-columns:64px minmax(0,1fr);align-items:start;gap:var(--cs-space-4);margin-top:var(--cs-space-3);}
 .privacy-profile-photo,.privacy-profile-placeholder{display:block;width:64px;height:64px;border:1px solid var(--cs-color-border);border-radius:var(--cs-radius-md);box-sizing:border-box;background:var(--cs-color-surface-soft);}
 .privacy-profile-placeholder{display:grid;place-items:center;color:var(--cs-color-muted);}
-.privacy-profile-fields{margin:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:var(--cs-space-3);}
+/* Balance the four rights and preserve the complete time-zone value.
+   Use the panel's actual available width, not the device width. */
+.privacy-profile-fields{margin:0;grid-template-columns:minmax(0,1fr);gap:var(--cs-space-3);}
+@container privacy-profile (min-width:420px){
+  .privacy-profile-fields{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .privacy-profile-fields>div:last-child{grid-column:1/-1;}
+}
+@container privacy-profile (min-width:680px){
+  .privacy-profile-fields{grid-template-columns:repeat(3,minmax(0,1fr));}
+  .privacy-profile-fields>div:last-child{grid-column:auto;}
+}
 @media(max-width:680px){.privacy-profile-toggle{margin-left:0;}}
 @media(max-width:420px){.privacy-profile-content{grid-template-columns:minmax(0,1fr);gap:var(--cs-space-3);}}

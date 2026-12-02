@@ -240,6 +240,25 @@ for(const viewport of sizes)test('C06 subject profile disclosure responsive '+vi
   await expect(panel.getByText(profileReceipt.displayName,{exact:true})).toBeVisible();
   await expect(panel.getByText('Español (Honduras)',{exact:true})).toBeVisible();
   await expect(panel.getByText('America/Tegucigalpa',{exact:true})).toBeVisible();
+  if(viewport.width===768){
+    // A complete IANA zone must fit within a single line at tablet width.
+    const fragments=await panel.getByText('America/Tegucigalpa',{exact:true}).evaluate(el=>{
+      const range=document.createRange();range.selectNodeContents(el);
+      return Array.from(range.getClientRects()).filter(rect=>rect.width>0&&rect.height>0).length;
+    });
+    expect(fragments).toBe(1);
+  }
+  if(viewport.width===1024){
+    // Four rights occupy an intentional balanced two-by-two layout, not 3+1.
+    const cards=await section.locator('.privacy-actions .privacy-option').evaluateAll(els=>
+      els.map(el=>{const b=el.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width};}));
+    expect(cards).toHaveLength(4);
+    expect(Math.abs(cards[0].y-cards[1].y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(cards[2].y-cards[3].y)).toBeLessThanOrEqual(1);
+    expect(cards[2].y).toBeGreaterThan(cards[0].y);
+    expect(Math.abs(cards[0].x-cards[2].x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(cards[1].x-cards[3].x)).toBeLessThanOrEqual(1);
+  }
   const photo=panel.getByRole('img',{name:'Fotografía del perfil autorizado'});
   await expect.poll(()=>photo.evaluate((el:HTMLImageElement)=>el.naturalWidth===64&&el.naturalHeight===64)).toBe(true);
   await expect(panel.getByText('No representa una entrega completa de todos tus datos ni el cierre de tu solicitud.',{exact:false})).toBeVisible();
