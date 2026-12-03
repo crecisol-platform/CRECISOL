@@ -366,6 +366,23 @@ internal static class ProfileRectificationFlowFixture
                         item.GetProperty("right").GetString()=="rectify"&&item.GetProperty("category").GetString()=="profile"&&
                         item.GetProperty("disposition").GetString()=="pending","rectification HTTP inspection metadata only");
                 }
+                // Projection-only malformed server response oracles use current
+                // authorized metadata; synthetic rows are never sent to SQL.
+                var inspectionResult=await Call(inspectOp,readFields,2);
+                Check(inspectionResult.Allowed&&inspectionResult.Value is C06PrivacyNoticeInspection,
+                    "rectification actual inspection for projection oracles");
+                var inspected=(C06PrivacyNoticeInspection)inspectionResult.Value!;
+                var rows=new[]{inspected,inspected with{RequestId=Guid.NewGuid()},inspected with{RequestId=Guid.NewGuid()}};
+                var syntacticCursor=Change(catalogFields,"cursor",Convert.ToBase64String(new byte[52]));
+                Check(C06PrivacyProfileRectificationHttpContract.TryApply(catalogOp,syntacticCursor,
+                    inspectionResult with{Value=new C06PrivacyNoticePage(rows,null)},out var projectedPage)&&projectedPage.Allowed,
+                    "rectification projection accepts complete bounded page");
+                Check(!C06PrivacyProfileRectificationHttpContract.TryApply(catalogOp,syntacticCursor,
+                    inspectionResult with{Value=new C06PrivacyNoticePage(rows,"start")},out var loopPage)&&
+                    !loopPage.Allowed&&loopPage.Value is null,"rectification projection rejects start as continuation");
+                Check(!C06PrivacyProfileRectificationHttpContract.TryApply(catalogOp,syntacticCursor,
+                    inspectionResult with{Value=new C06PrivacyNoticePage(new[]{inspected,inspected},null)},out var duplicatePage)&&
+                    !duplicatePage.Allowed&&duplicatePage.Value is null,"rectification projection rejects duplicate requests");
                 Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE tenant_id=@t AND request_id=@q",("t",t),("q",q)))==0,
                     "rectification HTTP discovery issues no confirmation proof");
                 await Unchanged("rectification HTTP discovery has no effect");
@@ -432,6 +449,19 @@ internal static class ProfileRectificationFlowFixture
                     publication=new(request,item.GetProperty("publicationId").GetGuid(),1,item.GetProperty("recordedAtUtc").GetDateTimeOffset());
                 }
                 finally{foreach(var response in attempts)response.Dispose();}
+                var projectionInput=inspectionResult with{Value=publication};
+                Check(C06PrivacyProfileRectificationHttpContract.TryApply(confirm,command,projectionInput,out var validProjection)&&validProjection.Allowed,
+                    "rectification projection accepts exact committed receipt");
+                var wrongEffect=projectionInput with{Value=new C06ProfileAccessPublication(publication.RequestId,publication.PublicationId,
+                    publication.Revision,publication.RecordedAtUtc)};
+                Check(!C06PrivacyProfileRectificationHttpContract.TryApply(confirm,command,wrongEffect,out var wrongProjection)&&
+                    !wrongProjection.Allowed&&wrongProjection.Value is null,"rectification projection rejects typed access receipt");
+                Check(!C06PrivacyProfileRectificationHttpContract.TryApply(confirm,command,
+                    projectionInput with{Value=publication with{Revision=2}},out var wrongRevision)&&!wrongRevision.Allowed&&wrongRevision.Value is null,
+                    "rectification projection rejects unexpected revision");
+                Check(C06PrivacyProfileRectificationHttpContract.TryApply(confirm,command,
+                    projectionInput with{Allowed=false},out var deniedProjection)&&!deniedProjection.Allowed&&deniedProjection.Value is null,
+                    "rectification denied projection removes payload");
                 await WireDeny(confirm,Confirm(fields,proof,Code(2)),HttpStatusCode.Unauthorized,"rectification HTTP competing proof replay denied",browser:true);
                 Check(await Events()==1&&await Executions()==1&&await Consumed()==1&&await Effects()==1&&!Equals(counter,await Counter()),
                     "rectification exactly one committed MFA effect audit and publication");

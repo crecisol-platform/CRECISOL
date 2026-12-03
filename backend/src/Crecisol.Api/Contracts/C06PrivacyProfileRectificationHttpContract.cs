@@ -61,7 +61,7 @@ public static class C06PrivacyProfileRectificationHttpContract
         if(operation==Prefix+"catalog")
         {
             if(result.Value is not C06PrivacyNoticePage page||page.Items is null||page.Items.Count>C06PrivacyNoticePage.PageSize||
-               (page.NextCursor is not null&&(page.Items.Count!=C06PrivacyNoticePage.PageSize||page.NextCursor==fields["cursor"]||
+               (page.NextCursor is not null&&(page.Items.Count!=C06PrivacyNoticePage.PageSize||page.NextCursor=="start"||page.NextCursor==fields["cursor"]||
                 !IsValidIntent(operation,new Dictionary<string,string>{{"cursor",page.NextCursor}}))))return false;
             var seen=new HashSet<Guid>();var items=new List<object>(page.Items.Count);
             foreach(var item in page.Items)

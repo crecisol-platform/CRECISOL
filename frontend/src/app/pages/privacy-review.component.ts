@@ -62,7 +62,7 @@ export class PrivacyReviewComponent implements OnDestroy{
       (row.right==='rectify'?'Ejecutar rectificación autorizada':'Publicar acceso al perfil'):'Publicar aviso estructurado';
   }
   receiptLabel(row:PrivacyWriteReceipt):string{
-    return 'effect' in row?'Rectificación autorizada registrada por el servidor.':'outcome' in row?reviewOutcomeLabel(row.outcome):row.status==='category-action-recorded'?
+    return 'effect' in row?'El servidor aplicó el cambio autorizado y registró su recibo.':'outcome' in row?reviewOutcomeLabel(row.outcome):row.status==='category-action-recorded'?
       'Versión autorizada registrada para consulta del titular.':privacyNoticeLabel(row.status);
   }
   receiptReference(row:PrivacyWriteReceipt):string{return 'eventId' in row?row.eventId:row.publicationId;}

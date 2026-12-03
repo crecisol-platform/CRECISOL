@@ -1926,6 +1926,7 @@ def main():
     for invariant in ('row.Right!="rectify"','row.Category!="profile"','C06ProfileRectificationPublication receipt',
                       'receipt.RequestId!=request','receipt.PublicationId==request','receipt.Revision<=0',
                       'status="category-action-recorded"','disposition="pending"','effect="profile-rectification"',
+                      'page.NextCursor=="start"',
                       'CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED',
                       'CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED',
                       'C06PrivacyNoticeWriteHttpContract.IsValidIntent(syntax,fields)'):
@@ -1948,6 +1949,10 @@ def main():
                       "rectification HTTP actual preparation","rectification HTTP challenge only",
                       "rectification HTTP actual positive confirmation exact protected receipt",
                       "rectification HTTP discovery issues no confirmation proof","rectification HTTP rejects noncanonical revision",
+                      "rectification projection accepts complete bounded page","rectification projection rejects start as continuation",
+                      "rectification projection rejects duplicate requests","rectification projection accepts exact committed receipt",
+                      "rectification projection rejects typed access receipt","rectification projection rejects unexpected revision",
+                      "rectification denied projection removes payload",
                       "rectification HTTP rejects recovery code","rectification HTTP confirm requires CSRF",
                       "rectification HTTP competing proof replay denied","rectification HTTP resolver deactivated after mapping",
                       "rectification receipt flag cannot register resolver","rectification HTTP subject actual receipt",
