@@ -7,7 +7,9 @@ import { decodePrivacyPage, decodePrivacyReceipt, type PrivacyIntent, type Priva
 import { decodePrivacyNotice, decodeNoticePage, decodeNoticeCandidate, decodeNoticePublicationReceipt,
   type PrivacyNoticeReceipt, type NoticePage, type NoticeCandidate, type NoticePublicationIntent, type NoticeOutcome,
   decodeProfileResolverCandidate, decodeProfileResolverPage, decodeProfileResolverReceipt,
-  type ProfileResolverCandidate, type ProfileResolverPage, type ProfileResolverReceipt } from './privacy-notice-client.model';
+  type ProfileResolverCandidate, type ProfileResolverPage, type ProfileResolverReceipt,
+  decodeRectificationCandidate, decodeRectificationPage, decodeRectificationReceipt,
+  type RectificationCandidate, type RectificationPage, type RectificationReceipt } from './privacy-notice-client.model';
 import { decodeReviewPage, decodeReviewCandidate, decodeReviewReceipt, type ReviewIntent, type ReviewCandidate,
   type ReviewPage, type ReviewReceipt } from './privacy-review-client.model';
 import { decodePrivacyProfileAccess, type PrivacyProfileAccess } from './privacy-profile-access-client.model';
@@ -572,7 +574,7 @@ export class IdentityApiService {
 
   // The review and notice resolver share transport/session lifecycle only.
   // Their API contracts and independent backend authority remain separate.
-  private async privacyDecisionPost(scope:'review'|'notice'|'profile-access',operation:'catalog'|'inspect'|'prepare'|'confirm',body:object):Promise<unknown>{
+  private async privacyDecisionPost(scope:'review'|'notice'|'profile-access'|'profile-rectification',operation:'catalog'|'inspect'|'prepare'|'confirm'|'read',body:object):Promise<unknown>{
     const revision=this.sessionRevision,context=this.delegationContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('privacy/'+scope+'/'+operation,body);
@@ -606,6 +608,24 @@ export class IdentityApiService {
   }
   async privacyNoticeConfirm(intent:NoticePublicationIntent,outcome:NoticeOutcome,challenge:string,code:string):Promise<PrivacyNoticeReceipt>{
     return decodeNoticePublicationReceipt(await this.privacyDecisionPost('notice','confirm',{...intent,challenge,code}),intent,outcome);
+  }
+
+  async privacyRectificationCatalog(cursor:string):Promise<RectificationPage>{
+    return decodeRectificationPage(await this.privacyDecisionPost('profile-rectification','catalog',{cursor}),cursor);
+  }
+  async privacyRectificationInspect(requestId:string):Promise<RectificationCandidate>{
+    const result=decodeRectificationCandidate(await this.privacyDecisionPost('profile-rectification','inspect',{requestId}));
+    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('rectification_invalid');
+    return result;
+  }
+  async privacyRectificationPrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyDecisionPost('profile-rectification','prepare',intent));
+  }
+  async privacyRectificationConfirm(intent:NoticePublicationIntent,challenge:string,code:string):Promise<RectificationReceipt>{
+    return decodeRectificationReceipt(await this.privacyDecisionPost('profile-rectification','confirm',{...intent,challenge,code}),intent.requestId,intent.expectedRevision);
+  }
+  async privacyRectificationReceipt(requestId:string):Promise<RectificationReceipt>{
+    return decodeRectificationReceipt(await this.privacyDecisionPost('profile-rectification','read',{requestId}),requestId);
   }
 
   async privacyProfileResolverCatalog(cursor:string):Promise<ProfileResolverPage>{

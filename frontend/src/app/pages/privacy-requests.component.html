@@ -100,6 +100,35 @@
                         </section>
                       }
                     }
+                    @if(item.right==='rectify' && item.category==='profile') {
+                      <button class="privacy-secondary privacy-profile-toggle" type="button"
+                        [disabled]="busy()" (click)="toggleRectification(item.requestId)"
+                        [attr.aria-expanded]="rectificationRequestId()===item.requestId"
+                        [attr.aria-controls]="rectificationRequestId()===item.requestId?'privacy-rectification-'+item.requestId:null">
+                        {{ rectificationRequestId()===item.requestId?'Cerrar recibo de rectificación':'Consultar recibo de rectificación' }}
+                      </button>
+                      @if(rectificationRequestId()===item.requestId) {
+                        <section class="privacy-profile-detail" [id]="'privacy-rectification-'+item.requestId"
+                          [attr.aria-labelledby]="'privacy-rectification-heading-'+item.requestId">
+                          <h6 [id]="'privacy-rectification-heading-'+item.requestId">Recibo de rectificación del perfil</h6>
+                          @switch(rectificationStatus()) {
+                            @case('loading') {<p role="status">Verificando el recibo protegido…</p>}
+                            @case('unavailable') {<p role="status">No hay un recibo de rectificación disponible en este momento. Esto no confirma el resultado de tu solicitud.</p>}
+                            @case('ready') {
+                              @if(rectificationReceipt(); as ownRectification) {
+                                <strong role="status">Rectificación registrada</strong>
+                                <p>Registrada el <time [attr.datetime]="ownRectification.recordedAtUtc">{{ date(ownRectification.recordedAtUtc) }}</time></p>
+                                <p>El recibo acredita una rectificación autorizada del perfil, no el cierre de tu solicitud ni el estado actual de todos tus datos.</p>
+                                <details><summary>Ver referencia de rectificación</summary><dl>
+                                  <div><dt>Publicación</dt><dd class="privacy-id">{{ ownRectification.publicationId }}</dd></div>
+                                  <div><dt>Revisión técnica</dt><dd class="privacy-id">{{ ownRectification.revision }}</dd></div>
+                                </dl></details>
+                              }
+                            }
+                          }
+                        </section>
+                      }
+                    }
                     @if(noticeRequestId()===item.requestId) {
                       <div class="privacy-notice-detail" [id]="'privacy-notice-'+item.requestId" role="status" aria-live="polite">
                         @switch(noticeStatus()) {

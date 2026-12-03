@@ -4,7 +4,7 @@ import { identityDateLabel, identityReferenceLabel } from '../identity/identity-
 import { privacyRightOptions,privacyCategoryOptions,privacyRightLabel,privacyCategoryLabel,isPrivacyRight,isPrivacyCategory,
   type PrivacyIntent,type PrivacyReceipt,type PrivacyRight } from '../identity/privacy-request-client.model';
 import type { DelegationChallenge } from '../identity/delegation-client.model';
-import { privacyNoticeLabel,type PrivacyNoticeReceipt } from '../identity/privacy-notice-client.model';
+import { privacyNoticeLabel,type PrivacyNoticeReceipt,type RectificationReceipt } from '../identity/privacy-notice-client.model';
 import type { PrivacyProfileAccess } from '../identity/privacy-profile-access-client.model';
 import { InstitutionalModalComponent } from '../ui/institutional-modal/institutional-modal.component';
 import { InstitutionalStateComponent } from '../ui/institutional-system';
@@ -39,6 +39,10 @@ export class PrivacyRequestsComponent implements OnDestroy {
   readonly profileAccess=signal<PrivacyProfileAccess|null>(null);
   readonly profileStatus=signal<'idle'|'loading'|'ready'|'unavailable'>('idle');
   private profileEpoch=0;
+  readonly rectificationRequestId=signal<string|null>(null);
+  readonly rectificationReceipt=signal<RectificationReceipt|null>(null);
+  readonly rectificationStatus=signal<'idle'|'loading'|'ready'|'unavailable'>('idle');
+  private rectificationEpoch=0;
   readonly rights=privacyRightOptions;readonly categories=privacyCategoryOptions;
   readonly rightLabel=privacyRightLabel;readonly categoryLabel=privacyCategoryLabel;readonly reference=identityReferenceLabel;
   readonly steps=['Detalle de solicitud','Verificar identidad'];
@@ -89,6 +93,25 @@ export class PrivacyRequestsComponent implements OnDestroy {
   }
   clearProfile():void{
     ++this.profileEpoch;this.profileRequestId.set(null);this.profileAccess.set(null);this.profileStatus.set('idle');
+    this.clearRectification();
+  }
+  private clearRectification():void{
+    ++this.rectificationEpoch;this.rectificationRequestId.set(null);this.rectificationReceipt.set(null);this.rectificationStatus.set('idle');
+  }
+  async toggleRectification(requestId:string):Promise<void>{
+    if(!this.opened()||this.status()!=='ready'||this.busy()||
+       !this.items().some(item=>item.requestId===requestId&&item.right==='rectify'&&item.category==='profile'))return;
+    if(this.rectificationRequestId()===requestId){this.clearRectification();return;}
+    this.clearNotice();
+    const epoch=this.rectificationEpoch,g=this.generation,context=this.identity.delegationContext();
+    const current=()=>this.current(g)&&this.opened()&&context===this.identity.delegationContext()&&
+      epoch===this.rectificationEpoch&&this.rectificationRequestId()===requestId;
+    this.rectificationRequestId.set(requestId);this.rectificationStatus.set('loading');
+    try{
+      const result=await this.identity.privacyRectificationReceipt(requestId);
+      if(!current())return;
+      this.rectificationReceipt.set(result);this.rectificationStatus.set('ready');
+    }catch{if(current()){this.rectificationReceipt.set(null);this.rectificationStatus.set('unavailable');}}
   }
   onVisibilityChange():void{
     if(document.visibilityState!=='visible')this.clearProfile();
