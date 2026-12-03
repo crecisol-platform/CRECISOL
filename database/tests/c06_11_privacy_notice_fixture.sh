@@ -155,7 +155,8 @@ assert len(match) == 1, "exact notice candidate SQL extraction failed"
 query = match[0].strip()
 assert query.startswith("SELECT h.request_id FROM c06_privacy_resolution_authority_head h FORCE INDEX (ix_c06_prh_resolver_queue)")
 assert query.endswith("LIMIT 1 FOR SHARE") and ";" not in query
-assert set(re.findall(r"@([a-zA-Z]+)", query)) == {"t","a","m","ar","mr","last","now"}
+assert set(re.findall(r"@([a-zA-Z]+)", query)) == {"t","a","m","ar","mr","last","now","effect"}, "exact notice candidate parameter inventory changed"
+assert "h.effect_code=@effect" in query, "candidate effect must be bound"
 print(query)
 PY
 )"
@@ -164,11 +165,19 @@ notice_history_hex="$(sql "SELECT HEX(request_id) FROM c06_privacy_resolution_au
 assert "$notice_head_drift" "0" "notice derived head exact after eighty supersessions and revocations"
 assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head WHERE resolver_account_id=UNHEX(REPEAT('37',16)) AND effect_code=1 AND revision=81 AND revoked_at_utc IS NOT NULL" "1" "notice head carries only terminal latest revision"
 assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head WHERE resolver_account_id=UNHEX(REPEAT('37',16)) AND effect_code=1 AND revision>1" "1" "notice head collapses eighty-one source revisions"
-notice_candidate_plan="$(sql "SET @t=$T,@a=UNHEX(REPEAT('37',16)),@m=UNHEX(REPEAT('47',16)),@last=UNHEX('$notice_history_hex'),@now=UTC_TIMESTAMP(6);
+notice_candidate_plan="$(sql "SET @t=$T,@a=UNHEX(REPEAT('37',16)),@m=UNHEX(REPEAT('47',16)),@last=UNHEX('$notice_history_hex'),@now=UTC_TIMESTAMP(6),@effect=1;
  SET @ar=(SELECT security_revision FROM c05_identity_account WHERE account_id=@a),@mr=(SELECT approval_revision FROM c05_identity_membership WHERE tenant_id=@t AND membership_id=@m);
  EXPLAIN ANALYZE $notice_candidate_sql")"
 [[ "$notice_candidate_plan" == *"ix_c06_prh_resolver_queue"* && "$notice_candidate_plan" == *"actual time="* && "$notice_candidate_plan" == *"rows=1 loops=1"* ]]
 printf 'MEASURE C06-11 NOTICE EXACT CANDIDATE PLAN historical_revisions=81\n%s\n' "$notice_candidate_plan"
+# Measure the same exact parameterized SQL for effect 2. A seek is not
+# permission to reopen a publication; runtime inspection still revalidates.
+assert "SELECT COUNT(*) FROM c06_privacy_resolution_authority_head h JOIN c06_privacy_request q ON q.tenant_id=h.tenant_id AND q.request_id=h.request_id WHERE h.tenant_id=$T AND h.resolver_account_id=UNHEX(REPEAT('37',16)) AND h.effect_code=2 AND h.revoked_at_utc IS NULL AND q.right_code='access' AND q.category_code='profile'" "1" "profile candidate is exact scoped category"
+profile_candidate_plan="$(sql "SET @t=$T,@a=UNHEX(REPEAT('37',16)),@m=UNHEX(REPEAT('47',16)),@last=UNHEX(REPEAT('00',16)),@now=UTC_TIMESTAMP(6),@effect=2;
+ SET @ar=(SELECT security_revision FROM c05_identity_account WHERE account_id=@a),@mr=(SELECT approval_revision FROM c05_identity_membership WHERE tenant_id=@t AND membership_id=@m);
+ EXPLAIN ANALYZE $notice_candidate_sql")"
+[[ "$profile_candidate_plan" == *"ix_c06_prh_resolver_queue"* && "$profile_candidate_plan" == *"actual time="* && "$profile_candidate_plan" == *"rows=1 loops=1"* ]]
+printf 'MEASURE C06-11 PROFILE EXACT CANDIDATE PLAN effect=2\n%s\n' "$profile_candidate_plan"
 # Real transactions against an existing genuinely reviewed catalog request.
 # Both approval references are disposable, independent synthetic sources;
 # no new intake, review, notice, confirmation or legal fulfillment is fabricated.

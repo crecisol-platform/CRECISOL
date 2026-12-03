@@ -1383,6 +1383,10 @@ def main():
                       "catalog latest revoked authority denies exact inspection"):
         need(invariant in notice_test,"missing authority history oracle "+invariant)
     for invariant in ("EXPLAIN ANALYZE $notice_candidate_sql","exact notice candidate SQL extraction failed",
+                      '"t","a","m","ar","mr","last","now","effect"',
+                      "candidate effect must be bound","@effect=1;","@effect=2;",
+                      "MEASURE C06-11 PROFILE EXACT CANDIDATE PLAN effect=2",
+                      "profile candidate is exact scoped category",
                       "MEASURE C06-11 NOTICE EXACT CANDIDATE PLAN historical_revisions=81",
                       "notice index reversal preserves all source revisions","notice index restoration preserves all source revisions",
                       "notice derived head exact populated backfill","notice derived head has no direct writer",
