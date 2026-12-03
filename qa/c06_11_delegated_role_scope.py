@@ -1820,10 +1820,20 @@ def main():
     for invariant in ("rectification genuine intake MFA","rectification genuine assessment MFA",
                       "rectification independent attestation MFA","rectification exact source staged",
                       "rectification authenticated replacement staged","rectification invalid TOTP preserves all state",
+                      "rectification exact final publication INSERT privilege denied",
+                      'ex.Message.Contains("INSERT command denied",StringComparison.OrdinalIgnoreCase)',
+                      'ex.Message.Contains("c06_privacy_notice_event",StringComparison.Ordinal)',
+                      "ex.Number==1213","rectification Serializable deadlock victim; no retry",
                       "rectification late failure rolls back CAS MFA audit execution and publication",
                       "rectification concurrent confirmation succeeds once","rectification only approved name changes",
                       "rectification exact photo bytes preserved","rectification replay preserves committed state"):
         need(invariant in rectification_flow_test,"rectification actual flow oracle missing "+invariant)
+    need("publicationDenied=true" in rectification_flow_test and
+         "Check(publicationDenied," in rectification_flow_test and
+         "denied=!(await Call(confirm" not in rectification_flow_test and
+         "Task.WhenAll(Compete(),Compete())" in rectification_flow_test and
+         "attempts.Count(x=>x.Allowed)==1" in rectification_flow_test,
+         "rectification rollback and concurrency must prove exact final failure and one commit")
     need('source "$ROOT/database/tests/c06_11_profile_rectification_flow_fixture.sh"' in notice_fixture and
          "await ProfileRectificationFlowFixture.Run();" in notice_runner and
          "bash -n database/tests/c06_11_profile_rectification_flow_fixture.sh" in workflow and

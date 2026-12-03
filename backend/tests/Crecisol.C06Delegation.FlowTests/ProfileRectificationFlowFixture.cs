@@ -319,13 +319,31 @@ internal static class ProfileRectificationFlowFixture
                 var wrong=Enumerable.Range(0,100).Select(n=>n.ToString("D6",CultureInfo.InvariantCulture)).First(n=>!valid.Contains(n));
                 await Deny(confirm,Confirm(fields,proof,wrong),"rectification invalid TOTP denied",2);
                 await Unchanged("rectification invalid TOTP preserves all state");
-                bool denied=false;
-                try{denied=!(await Call(confirm,Confirm(fields,proof,Code(2)),2,target:rollbackFlow)).Allowed;}
-                catch(MySqlException ex) when(ex.Number==1142){denied=true;}
-                Check(denied,"rectification late publication permission denied");
+                // An ordinary denial is not evidence of a failure after CAS.
+                // This principal differs only in its final publication INSERT.
+                bool publicationDenied=false;
+                try{await Call(confirm,Confirm(fields,proof,Code(2)),2,target:rollbackFlow);}
+                catch(MySqlException ex) when(ex.Number==1142&&
+                    ex.Message.Contains("INSERT command denied",StringComparison.OrdinalIgnoreCase)&&
+                    ex.Message.Contains("c06_privacy_notice_event",StringComparison.Ordinal))
+                {publicationDenied=true;}
+                Check(publicationDenied,"rectification exact final publication INSERT privilege denied");
                 await Unchanged("rectification late failure rolls back CAS MFA audit execution and publication");
                 var command=Confirm(fields,proof,Code(2));
-                var attempts=await Task.WhenAll(Call(confirm,command,2),Call(confirm,command,2));
+                async Task<OperationalIdentityResult> Compete()
+                {
+                    try{return await Call(confirm,command,2);}
+                    catch(MySqlException ex) when(ex.Number==1213)
+                    {
+                        // InnoDB may choose a victim during Serializable lock
+                        // upgrade. Never retry a mutation or treat it as success.
+                        // The following independent counts must prove only one
+                        // complete transaction committed and no orphan evidence.
+                        Console.WriteLine("OBSERVED C06-11 rectification Serializable deadlock victim; no retry");
+                        return new(false);
+                    }
+                }
+                var attempts=await Task.WhenAll(Compete(),Compete());
                 Check(attempts.Count(x=>x.Allowed)==1,"rectification concurrent confirmation succeeds once");
                 Check(attempts.Single(x=>x.Allowed).Value is C06PrivacyNoticeReceipt {Revision:1,Status:C06PrivacyResolutionStatus.CategoryActionRecorded},
                     "rectification exact protected receipt");
