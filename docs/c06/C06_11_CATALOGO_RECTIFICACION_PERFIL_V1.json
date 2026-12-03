@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "authority": "LAB_ONLY_NOT_GRANTABLE",
+  "scope": "independent_exact_profile_rectification_only",
+  "default_enabled": false,
+  "activated_normative": [],
+  "required_flags": [
+    "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+    "CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED"
+  ],
+  "required_server_keys": true,
+  "actions": [
+    {
+      "operation_code": "privacy/profile-rectification/catalog",
+      "http_route": "/api/v1/identity/privacy/profile-rectification/catalog",
+      "method": "POST",
+      "required_fields": [
+        "cursor"
+      ],
+      "response_fields": [
+        "items",
+        "nextCursor"
+      ],
+      "required_http_flag": "CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED",
+      "requires_independent_resolver": true,
+      "requires_subject": false,
+      "requires_fresh_mfa": false,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty"
+    },
+    {
+      "operation_code": "privacy/profile-rectification/inspect",
+      "http_route": "/api/v1/identity/privacy/profile-rectification/inspect",
+      "method": "POST",
+      "required_fields": [
+        "requestId"
+      ],
+      "response_fields": [
+        "requestId",
+        "right",
+        "category",
+        "submittedAtUtc",
+        "expectedRevision",
+        "planRevision",
+        "recipientRevision",
+        "authorityRevision",
+        "attestationRevision",
+        "outcome",
+        "disposition"
+      ],
+      "required_http_flag": "CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED",
+      "requires_independent_resolver": true,
+      "requires_subject": false,
+      "requires_fresh_mfa": false,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty"
+    },
+    {
+      "operation_code": "privacy/profile-rectification/prepare",
+      "http_route": "/api/v1/identity/privacy/profile-rectification/prepare",
+      "method": "POST",
+      "required_fields": [
+        "requestId",
+        "expectedRevision",
+        "planRevision",
+        "recipientRevision",
+        "authorityRevision",
+        "attestationRevision"
+      ],
+      "response_fields": [
+        "challenge",
+        "expiresAtUtc"
+      ],
+      "required_http_flag": "CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED",
+      "requires_independent_resolver": true,
+      "requires_subject": false,
+      "requires_fresh_mfa": false,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty"
+    },
+    {
+      "operation_code": "privacy/profile-rectification/confirm",
+      "http_route": "/api/v1/identity/privacy/profile-rectification/confirm",
+      "method": "POST",
+      "required_fields": [
+        "requestId",
+        "expectedRevision",
+        "planRevision",
+        "recipientRevision",
+        "authorityRevision",
+        "attestationRevision",
+        "challenge",
+        "code"
+      ],
+      "response_fields": [
+        "requestId",
+        "publicationId",
+        "revision",
+        "recordedAtUtc",
+        "status",
+        "disposition"
+      ],
+      "required_http_flag": "CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED",
+      "requires_independent_resolver": true,
+      "requires_subject": false,
+      "requires_fresh_mfa": true,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty"
+    },
+    {
+      "operation_code": "privacy/profile-rectification/read",
+      "http_route": "/api/v1/identity/privacy/profile-rectification/read",
+      "method": "POST",
+      "required_fields": [
+        "requestId"
+      ],
+      "response_fields": [
+        "requestId",
+        "publicationId",
+        "revision",
+        "recordedAtUtc",
+        "status",
+        "disposition"
+      ],
+      "required_http_flag": "CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED",
+      "requires_independent_resolver": false,
+      "requires_subject": true,
+      "requires_fresh_mfa": false,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty"
+    }
+  ],
+  "page_size": 3,
+  "maximum_candidate_rows": 32,
+  "cursor": "distinct_rectification_host_session_bound_5_minutes"
+}

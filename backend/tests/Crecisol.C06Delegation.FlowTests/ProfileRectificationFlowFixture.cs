@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using Crecisol.Api.Contracts;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -51,6 +53,8 @@ internal static class ProfileRectificationFlowFixture
         var accounts=FixtureIds("C06_RECT_ACCOUNTS");var members=FixtureIds("C06_RECT_MEMBERS");
         var rectKeys=Enumerable.Range(0,4).Select(_=>RandomNumberGenerator.GetBytes(32)).ToArray();
         const string rectFlag="CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED";
+        const string resolverHttp="CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED";
+        const string receiptHttp="CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED";
         var factorIds=Enumerable.Range(0,4).Select(_=>Key(Guid.NewGuid())).ToArray();
         var seeds=Enumerable.Range(0,4).Select(_=>TotpSha1Verifier.GenerateSeed()).ToArray();
         var tokens=Enumerable.Range(0,4).Select(_=>Hex(RandomNumberGenerator.GetBytes(32))).ToArray();
@@ -315,6 +319,65 @@ internal static class ProfileRectificationFlowFixture
                 const string receiptRead="privacy/profile-rectification/read";
                 var readFields=new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=request.ToString("D")};
                 await Deny(receiptRead,readFields,"rectification receipt unavailable before effect",3);
+                const string catalogOp="privacy/profile-rectification/catalog",inspectOp="privacy/profile-rectification/inspect";
+                var catalogFields=new Dictionary<string,string>(StringComparer.Ordinal){["cursor"]="start"};
+                Environment.SetEnvironmentVariable(resolverHttp,null);
+                Environment.SetEnvironmentVariable(receiptHttp,null);
+                await using(var disabledWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+                {
+                    using var response=await disabledWire.Send(inspectOp,readFields,tokens[2]);
+                    Check(response.StatusCode==HttpStatusCode.NotFound,"rectification HTTP resolver default off");
+                }
+                Environment.SetEnvironmentVariable(resolverHttp,"true");
+                await using var wire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
+                async Task WireDeny(string operation,Dictionary<string,string> input,HttpStatusCode expected,string label,
+                    int? who=2,string host="delegation-a.example.test",bool browser=false,bool csrf=true)
+                {
+                    using var response=await wire.Send(operation,input,who is int actorIndex?tokens[actorIndex]:null,host,browser:browser,csrf:csrf);
+                    Check(response.StatusCode==expected&&string.IsNullOrEmpty(await response.Content.ReadAsStringAsync(ct)),label);
+                }
+                using(var response=await wire.Send(receiptRead,readFields,tokens[3]))
+                    Check(response.StatusCode==HttpStatusCode.NotFound,"rectification resolver flag cannot register subject receipt");
+                await WireDeny(inspectOp,readFields,HttpStatusCode.Unauthorized,"rectification HTTP anonymous denied",null);
+                await WireDeny(inspectOp,readFields,HttpStatusCode.Unauthorized,"rectification HTTP subject denied",3);
+                await WireDeny(inspectOp,readFields,HttpStatusCode.Unauthorized,"rectification HTTP reviewer denied",0);
+                await WireDeny(inspectOp,readFields,HttpStatusCode.Unauthorized,"rectification HTTP foreign tenant denied",2,"delegation-b.example.test");
+                await WireDeny(inspectOp,readFields,HttpStatusCode.BadRequest,"rectification HTTP CSRF required",browser:true,csrf:false);
+                await WireDeny(inspectOp,Change(readFields,"subjectAccountId",Guid.NewGuid().ToString("D")),HttpStatusCode.BadRequest,
+                    "rectification HTTP rejects client subject");
+                using(var response=await wire.Send(catalogOp,catalogFields,tokens[2],browser:true))
+                {
+                    Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                        "rectification HTTP exact authorized catalog");
+                    using var pageJson=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                    var page=pageJson.RootElement;
+                    Check(page.GetProperty("items").GetArrayLength()==1&&page.GetProperty("items")[0].GetProperty("requestId").GetGuid()==request&&
+                        page.GetProperty("nextCursor").ValueKind==JsonValueKind.Null,"rectification HTTP catalog exact one eligible item");
+                }
+                using(var response=await wire.Send(inspectOp,readFields,tokens[2],browser:true))
+                {
+                    Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                        "rectification HTTP exact inspection");
+                    using var itemJson=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                    var item=itemJson.RootElement;
+                    Check(item.EnumerateObject().Select(x=>x.Name).ToHashSet(StringComparer.Ordinal).SetEquals(new[]{
+                        "requestId","right","category","submittedAtUtc","expectedRevision","planRevision","recipientRevision","authorityRevision",
+                        "attestationRevision","outcome","disposition"})&&item.GetProperty("requestId").GetGuid()==request&&
+                        item.GetProperty("right").GetString()=="rectify"&&item.GetProperty("category").GetString()=="profile"&&
+                        item.GetProperty("disposition").GetString()=="pending","rectification HTTP inspection metadata only");
+                }
+                await Unchanged("rectification HTTP discovery has no effect");
+                C06PrivacyPreparation wireProof;
+                using(var response=await wire.Send(prepare,fields,tokens[2],browser:true))
+                {
+                    Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                        "rectification HTTP actual preparation");
+                    using var proofJson=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                    var p=proofJson.RootElement;
+                    Check(p.EnumerateObject().Select(x=>x.Name).ToHashSet(StringComparer.Ordinal).SetEquals(new[]{"challenge","expiresAtUtc"}),
+                        "rectification HTTP challenge only");
+                    wireProof=new(p.GetProperty("challenge").GetString()!,p.GetProperty("expiresAtUtc").GetDateTimeOffset());
+                }
                 var proof=await Prepare(prepare,fields,2);
                 await Unchanged("rectification preparation has no effect");
                 var step=TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow);
@@ -352,6 +415,17 @@ internal static class ProfileRectificationFlowFixture
                     {Revision:1} receipt&&receipt.RequestId==request&&receipt.PublicationId!=Guid.Empty&&receipt.PublicationId!=request,
                     "rectification exact protected receipt");
                 var publication=(C06ProfileRectificationPublication)attempts.Single(x=>x.Allowed).Value!;
+                // The direct race and exact late failure are preserved. Project
+                // the actual committed receipt through the real HTTP contract,
+                // then exercise replay rejection through the Kestrel endpoint.
+                Check(C06PrivacyProfileRectificationHttpContract.TryApply(confirm,command,attempts.Single(x=>x.Allowed),out var safe)&&safe.Allowed,
+                    "rectification HTTP contract accepts actual committed receipt");
+                using(var projected=JsonDocument.Parse(JsonSerializer.Serialize(safe.Value,new JsonSerializerOptions(JsonSerializerDefaults.Web))))
+                    Check(projected.RootElement.EnumerateObject().Select(x=>x.Name).ToHashSet(StringComparer.Ordinal).SetEquals(
+                        new[]{"requestId","publicationId","revision","recordedAtUtc","status","disposition"})&&
+                        projected.RootElement.GetProperty("publicationId").GetGuid()==publication.PublicationId,
+                        "rectification HTTP confirmation projection contains receipt only");
+                await WireDeny(confirm,Confirm(fields,wireProof,Code(2)),HttpStatusCode.Unauthorized,"rectification HTTP competing proof replay denied",browser:true);
                 Check(await Events()==1&&await Executions()==1&&await Consumed()==1&&await Effects()==1&&!Equals(counter,await Counter()),
                     "rectification exactly one committed MFA effect audit and publication");
                 Check(!Equals(before,await ProfileHash()),"rectification changes protected profile");
@@ -368,6 +442,27 @@ internal static class ProfileRectificationFlowFixture
                 await Deny(confirm,command,"rectification consumed proof replay denied",2);
                 Check(await Events()==1&&await Executions()==1&&await Consumed()==1&&await Effects()==1&&Equals(after,await ProfileHash())&&
                     Equals(consumedCounter,await Counter()),"rectification replay preserves committed state");
+                Environment.SetEnvironmentVariable(resolverHttp,null);
+                await WireDeny(inspectOp,readFields,HttpStatusCode.NotFound,"rectification HTTP resolver deactivated after mapping");
+                Environment.SetEnvironmentVariable(receiptHttp,"true");
+                await using var subjectWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
+                using(var response=await subjectWire.Send(inspectOp,readFields,tokens[2]))
+                    Check(response.StatusCode==HttpStatusCode.NotFound,"rectification receipt flag cannot register resolver");
+                using(var response=await subjectWire.Send(receiptRead,readFields,tokens[3],browser:true))
+                {
+                    Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                        "rectification HTTP subject actual receipt");
+                    using var receiptJson=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                    var r=receiptJson.RootElement;
+                    Check(r.EnumerateObject().Select(x=>x.Name).ToHashSet(StringComparer.Ordinal).SetEquals(
+                        new[]{"requestId","publicationId","revision","recordedAtUtc","status","disposition"})&&
+                        r.GetProperty("requestId").GetGuid()==request&&r.GetProperty("publicationId").GetGuid()==publication.PublicationId&&
+                        r.GetProperty("disposition").GetString()=="pending","rectification HTTP subject exact minimal receipt");
+                }
+                using(var response=await subjectWire.Send(receiptRead,readFields,tokens[2]))
+                    Check(response.StatusCode==HttpStatusCode.Unauthorized,"rectification HTTP receipt resolver denied");
+                using(var response=await subjectWire.Send(receiptRead,Change(readFields,"publicationId",publication.PublicationId.ToString("D")),tokens[3]))
+                    Check(response.StatusCode==HttpStatusCode.BadRequest,"rectification HTTP receipt rejects extra selector");
                 var discovered=await Call(receiptRead,readFields,3);
                 Check(discovered.Allowed&&Equals(discovered.Value,publication),"rectification only subject discovers exact receipt");
                 var exactFields=Change(readFields,"publicationId",publication.PublicationId.ToString("D"));
@@ -394,6 +489,11 @@ internal static class ProfileRectificationFlowFixture
                     """,("t",t),("q",q))==1,"rectification verified recipient withdrawn");
                 await Deny(receiptRead,readFields,"rectification withdrawn recipient denied",3);
                 await Deny(receiptRead,exactFields,"rectification withdrawn explicit receipt denied",3);
+                using(var response=await subjectWire.Send(receiptRead,readFields,tokens[3]))
+                    Check(response.StatusCode==HttpStatusCode.Unauthorized,"rectification HTTP withdrawn recipient denied");
+                Environment.SetEnvironmentVariable(receiptHttp,null);
+                using(var response=await subjectWire.Send(receiptRead,readFields,tokens[3]))
+                    Check(response.StatusCode==HttpStatusCode.NotFound,"rectification HTTP receipt deactivated after mapping");
                 Check(await Events()==1&&await Executions()==1&&await Consumed()==1&&await Effects()==1&&
                     Equals(after,await ProfileHash())&&Equals(consumedCounter,await Counter()),
                     "rectification receipt queries preserve effect proof and profile");
@@ -409,7 +509,7 @@ internal static class ProfileRectificationFlowFixture
         }
         finally
         {
-            foreach(var flag in new[]{rectFlag,"CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED","CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED","CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED"})
+            foreach(var flag in new[]{rectFlag,resolverHttp,receiptHttp,"CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED","CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED","CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED"})
                 Environment.SetEnvironmentVariable(flag,null);
             foreach(var value in seeds.Concat(rectKeys).Concat(new[]{tokenKey,encryption,login,mailbox}))CryptographicOperations.ZeroMemory(value);
         }
