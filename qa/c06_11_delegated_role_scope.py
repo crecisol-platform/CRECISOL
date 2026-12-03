@@ -23,6 +23,7 @@ PATHS=PATHS | {"database/migrations/041_c06_root_governance_event.sql","database
 PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","database/migrations/042_c06_privacy_profile_access.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs"}
+PATHS=PATHS | {"database/migrations/043_c06_profile_rectification_source.sql","database/migrations/043_c06_profile_rectification_source.down.sql","database/tests/c06_11_profile_rectification_source_fixture.sh"}
 
 PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyProfileAccessHttpContract.cs","docs/c06/C06_11_CATALOGO_ACCESO_PERFIL_V1.json"}
 
@@ -1535,6 +1536,46 @@ def main():
     # 042 deliberately extends the historical notice chain, never replaces its
     # authorities or its original 033 source. Check exact reversibility and
     # all three persistence gates independently of the new flow fixture.
+    rectification_up=(ROOT/"database/migrations/043_c06_profile_rectification_source.sql").read_text(encoding="utf-8")
+    rectification_down=(ROOT/"database/migrations/043_c06_profile_rectification_source.down.sql").read_text(encoding="utf-8")
+    rectification_fixture=(ROOT/"database/tests/c06_11_profile_rectification_source_fixture.sh").read_text(encoding="utf-8")
+    rectification_exec=cycle_executable(rectification_up)
+    need(set(re.findall(r"\bCREATE\s+TABLE\s+(\w+)",rectification_exec,re.I))=={"c06_privacy_profile_rectification_source"},
+         "rectification source migration scope drift")
+    need(no_authority_change(rectification_exec) and
+         not re.search(r"\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|TRUNCATE)\b",rectification_exec,re.I),
+         "rectification source must not seed, grant or change data")
+    for invariant in ("FOREIGN KEY(tenant_id,request_id,plan_revision,plan_id)",
+                      "FOREIGN KEY(tenant_id,request_id,target_revision,target_id)",
+                      "FOREIGN KEY(tenant_id,subject_account_id)",
+                      "uq_c06_prs_replacement(tenant_id,replacement_evidence_id)",
+                      "q.right_code='rectify' AND q.category_code='profile'",
+                      "p.effect_code=3","p.approval_ref=NEW.plan_approval_ref",
+                      "rt.verification_ref=NEW.target_verification_ref",
+                      "pf.updated_at_utc=NEW.profile_updated_at_utc",
+                      "ap.event_revision=att.revision AND ap.event_id=att.event_id",
+                      "sp.event_revision=ass.revision AND sp.event_id=ass.event_id",
+                      "np.revision>p.revision","nt.revision>rt.revision","nb.revision>b.revision",
+                      "nr.revision>pol.revision","ne.revision>att.revision",
+                      "BEFORE UPDATE ON c06_privacy_profile_rectification_source",
+                      "BEFORE DELETE ON c06_privacy_profile_rectification_source"):
+        need(invariant in rectification_up,"rectification source invariant missing "+invariant)
+    need("replacement_payload" not in rectification_exec and "display_name" not in rectification_exec and
+         "protected_profile VARBINARY" not in rectification_exec,
+         "rectification source must not duplicate personal payload")
+    need(set(re.findall(r"\bDROP\s+TABLE\s+(\w+)",cycle_executable(rectification_down),re.I))=={"c06_privacy_profile_rectification_source"} and
+         "C06 rectification source history must be preserved" in rectification_down and
+         rectification_down.index("CALL c06_rectification_source_assert_empty()")<rectification_down.index("DROP TABLE"),
+         "rectification source reversal must preserve history")
+    for invariant in ("rectification source empty reversal","rectification source uses genuine review MFA provenance",
+                      "rectification source rollback leaves no row","rectification source exact immutable metadata",
+                      "rectification source denies all existing runtime access","rectification source never changes profile",
+                      "rectification source never publishes","rectification source never consumes resolution MFA",
+                      "rectification populated reversal preserves source"):
+        need(invariant in rectification_fixture,"rectification source fixture invariant missing "+invariant)
+    need('database/tests/c06_11_profile_rectification_source_fixture.sh' in notice_fixture and
+         'database/migrations/043_c06_profile_rectification_source.sql' in workflow and 'database/migrations/043_c06_profile_rectification_source.down.sql' in workflow and 'database/tests/c06_11_profile_rectification_source_fixture.sh' in workflow,
+         "rectification source real SQL gate missing")
     profile_sql=(ROOT/"database/migrations/042_c06_privacy_profile_access.sql").read_text(encoding="utf-8")
     profile_down=(ROOT/"database/migrations/042_c06_privacy_profile_access.down.sql").read_text(encoding="utf-8")
     profile_flow=(ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs").read_text(encoding="utf-8")

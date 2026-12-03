@@ -251,6 +251,7 @@ if error="$(apply "$notice_down" 2>&1)"; then echo "FAIL populated notice revers
 [[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 notice history must be preserved"* ]]
 assert "SELECT COUNT(*) FROM c06_privacy_notice_event WHERE status_code IN(1,2,3)" "1" "refused notice reversal preserves publication"
 [[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
+source "$ROOT/database/tests/c06_11_profile_rectification_source_fixture.sh"
 sql "DROP USER 'c06_privacy_notice_test'@'%','c06_privacy_notice_rollback_test'@'%';"
 echo "PASS C06-11 NOTICE SQL: real review MFA, real notice MFA and rollback, subject-only structured receipt; no category effect in notice path"
 echo "PASS C06-11 PROFILE ACCESS SQL: real MFA, version change, rollback, subject-only projection and history preservation"

@@ -58,6 +58,9 @@ on:
       - 'database/migrations/041_c06_root_governance_event.down.sql'
       - 'database/migrations/042_c06_privacy_profile_access.sql'
       - 'database/migrations/042_c06_privacy_profile_access.down.sql'
+      - 'database/migrations/043_c06_profile_rectification_source.sql'
+      - 'database/migrations/043_c06_profile_rectification_source.down.sql'
+      - 'database/tests/c06_11_profile_rectification_source_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyProfileAccessHttpContract.cs'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyProfileResolverHttpContract.cs'
@@ -300,6 +303,7 @@ jobs:
       - run: bash -n database/tests/c06_11_privacy_review_mfa_fixture.sh
       - run: bash -n database/tests/c06_11_privacy_resolution_sources_fixture.sh
       - run: bash -n database/tests/c06_11_privacy_notice_fixture.sh
+      - run: bash -n database/tests/c06_11_profile_rectification_source_fixture.sh
       - run: C06_DELEGATION_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: C06_OWNER_ROLE_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: bash -n database/tests/c06_11_owner_ceiling_flow_fixture.sh
