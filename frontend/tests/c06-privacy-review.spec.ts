@@ -737,7 +737,13 @@ for(const allowed of [true,false])test('C06 photo minimization cached navigation
   await expect(d.getByRole('button',{name:'Confirmar supresión'})).toBeVisible();
   expect(writes).toHaveLength(1);
 
-  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+  const removedBeforeFreeze=await page.evaluate(()=>{
+    const host=document.querySelector('cs-privacy-photo-minimization-resolver');
+    if(!host?.querySelector('dialog[open]'))return false;
+    window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    return !host.querySelector('dialog');
+  });
+  expect(removedBeforeFreeze).toBe(true);
   await expect(s).toHaveCount(0);
   await expect(d).toHaveCount(0);
   await expect(page.getByLabel('Código de seis dígitos')).toHaveCount(0);
