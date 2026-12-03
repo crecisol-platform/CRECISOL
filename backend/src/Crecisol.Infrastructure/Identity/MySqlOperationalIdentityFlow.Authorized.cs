@@ -75,8 +75,8 @@ public sealed partial class MySqlOperationalIdentityFlow
         // Isolated rectification, independently opt-in transport; no normative grant.
         if (r.Operation is "privacy/profile-rectification/catalog" or "privacy/profile-rectification/inspect" or "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm" or "privacy/profile-rectification/read")
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
-        // Isolated photo minimization: no HTTP mapping or normative grant.
-        if(r.Operation is "privacy/profile-photo-minimization/prepare" or "privacy/profile-photo-minimization/confirm" or "privacy/profile-photo-minimization/read")
+        // Isolated photo minimization, independently opt-in transport; no normative grant.
+        if(r.Operation is "privacy/profile-photo-minimization/catalog" or "privacy/profile-photo-minimization/inspect" or "privacy/profile-photo-minimization/prepare" or "privacy/profile-photo-minimization/confirm" or "privacy/profile-photo-minimization/read")
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         // Laboratory role administration: no normative grant.
         if (r.Operation == "owner/roles/catalog")

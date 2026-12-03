@@ -513,6 +513,11 @@ PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhot
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].extend([["    private readonly Crecisol.Infrastructure.Authorization.C06ProfileRectificationKeys? rectificationKeys;","    private readonly Crecisol.Infrastructure.Authorization.C06ProfileRectificationKeys? rectificationKeys;\n    private readonly Crecisol.Infrastructure.Authorization.C06ProfilePhotoMinimizationKeys? photoMinimizationKeys;"],["    public async Task<OperationalIdentityResult> ExecuteAsync(OperationalIdentityRequest request, CancellationToken ct)","    // Explicit isolated composition. Do not register in the default API.\n    private MySqlOperationalIdentityFlow(string trustedDsn,byte[] tokenKey,byte[] encryptionKey,byte[] loginKey,\n        IOperationalIdentityCrypto crypto,IOperationalPasskeyCrypto passkeys,byte[] mailboxHmacKey,\n        Crecisol.Infrastructure.Authorization.C06ProfilePhotoMinimizationKeys photoKeys)\n        : this(trustedDsn,tokenKey,encryptionKey,loginKey,crypto,passkeys,mailboxHmacKey)\n    {\n        try\n        {\n            ArgumentNullException.ThrowIfNull(photoKeys);\n            photoMinimizationKeys=photoKeys.CloneFor(this.tokenKey,this.encryptionKey,this.loginKey,this.mailboxHmacKey);\n        }\n        catch{Dispose();throw;}\n    }\n\n    public static MySqlOperationalIdentityFlow CreatePhotoMinimizationLab(string trustedDsn,byte[] tokenKey,\n        byte[] encryptionKey,byte[] loginKey,IOperationalIdentityCrypto crypto,IOperationalPasskeyCrypto passkeys,\n        byte[] mailboxHmacKey,Crecisol.Infrastructure.Authorization.C06ProfilePhotoMinimizationKeys photoKeys)=>\n        new(trustedDsn,tokenKey,encryptionKey,loginKey,crypto,passkeys,mailboxHmacKey,photoKeys);\n\n    public async Task<OperationalIdentityResult> ExecuteAsync(OperationalIdentityRequest request, CancellationToken ct)"],["            or \"privacy/profile-rectification/catalog\" or \"privacy/profile-rectification/inspect\" or \"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\" or \"privacy/profile-rectification/read\"","            or \"privacy/profile-rectification/catalog\" or \"privacy/profile-rectification/inspect\" or \"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\" or \"privacy/profile-rectification/read\"\n            or \"privacy/profile-photo-minimization/prepare\" or \"privacy/profile-photo-minimization/confirm\" or \"privacy/profile-photo-minimization/read\""],["        rectificationKeys?.Dispose();","        rectificationKeys?.Dispose();\n        photoMinimizationKeys?.Dispose();"],["        public Crecisol.Infrastructure.Authorization.MySqlC06ProfileRectificationTerminal RectificationTerminal(Func<byte[],string,byte[]> protect,Func<byte[],string,byte[]> unprotect) => new(db,tx,protect,unprotect);","        public Crecisol.Infrastructure.Authorization.MySqlC06ProfileRectificationTerminal RectificationTerminal(Func<byte[],string,byte[]> protect,Func<byte[],string,byte[]> unprotect) => new(db,tx,protect,unprotect);\n        public Crecisol.Infrastructure.Authorization.MySqlC06ProfilePhotoMinimizationWriter PhotoMinimizationWriter()=>new(db,tx);\n        public Crecisol.Infrastructure.Authorization.MySqlC06ProfilePhotoMinimizationTerminal PhotoMinimizationTerminal()=>new(db,tx);"]])
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].extend([["        // Laboratory role administration: no normative grant.","        // Isolated photo minimization: no HTTP mapping or normative grant.\n        if(r.Operation is \"privacy/profile-photo-minimization/prepare\" or \"privacy/profile-photo-minimization/confirm\" or \"privacy/profile-photo-minimization/read\")\n            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);\n        // Laboratory role administration: no normative grant."]])
 
+PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyProfilePhotoMinimizationHttpContract.cs","docs/c06/C06_11_CATALOGO_SUPRESION_FOTO_V1.json"}
+HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].extend([["        // Notice discovery is a separate read-only laboratory surface.","        // Optional photo minimization resolver and receipt are separately opt-in.\n        if (C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(Operations.ContainsKey) ||\n            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||\n            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||\n            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||\n            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||\n            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||\n            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyNoticeWriteHttpContract.Operations.Contains) ||\n            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains) ||\n            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyProfileAccessHttpContract.Operations.Contains) ||\n            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyProfileResolverHttpContract.Operations.Contains) ||\n            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyProfileRectificationHttpContract.Operations.Contains))\n            throw new InvalidOperationException(\"Privacy photo minimization route inventory collision.\");\n        foreach (var operation in C06PrivacyProfilePhotoMinimizationHttpContract.Operations)\n        {\n            if(!C06PrivacyProfilePhotoMinimizationHttpContract.EnabledFor(operation))continue;\n            var selected=operation;\n            endpoints.MapPost(\"/api/v1/identity/\" + selected,\n                (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));\n        }\n        // Notice discovery is a separate read-only laboratory surface."],["        var expectedFields = rectification ? rectificationFields!","        var minimization = C06PrivacyProfilePhotoMinimizationHttpContract.TryFields(operation, out var minimizationFields);\n        var expectedFields = minimization ? minimizationFields! : rectification ? rectificationFields!"],["        if (rectification && !C06PrivacyProfileRectificationHttpContract.EnabledFor(operation)) return Results.NotFound();","        if (rectification && !C06PrivacyProfileRectificationHttpContract.EnabledFor(operation)) return Results.NotFound();\n        if (minimization && !C06PrivacyProfilePhotoMinimizationHttpContract.EnabledFor(operation)) return Results.NotFound();"],["                    if (rectification && name == \"expectedRevision\") continue;","                    if (rectification && name == \"expectedRevision\") continue;\n                    if (minimization && name == \"expectedRevision\") continue;"],["                if (rectification && !C06PrivacyProfileRectificationHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();","                if (rectification && !C06PrivacyProfileRectificationHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();\n                if (minimization && !C06PrivacyProfilePhotoMinimizationHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();"],["            if (rectification)\n            {\n                if (!C06PrivacyProfileRectificationHttpContract.TryApply(operation, fields, result, out var rectificationSafe))\n                    return Results.Unauthorized();\n                if (browser) return browserTransport.Receipt(context, operation, rectificationSafe, browserSession);\n                return rectificationSafe.Allowed ? Results.Ok(rectificationSafe.Value) : Results.Unauthorized();\n            }\n","            if (rectification)\n            {\n                if (!C06PrivacyProfileRectificationHttpContract.TryApply(operation, fields, result, out var rectificationSafe))\n                    return Results.Unauthorized();\n                if (browser) return browserTransport.Receipt(context, operation, rectificationSafe, browserSession);\n                return rectificationSafe.Allowed ? Results.Ok(rectificationSafe.Value) : Results.Unauthorized();\n            }\n            if (minimization)\n            {\n                if (!C06PrivacyProfilePhotoMinimizationHttpContract.TryApply(operation, fields, result, out var minimizationSafe))\n                    return Results.Unauthorized();\n                if (browser) return browserTransport.Receipt(context, operation, minimizationSafe, browserSession);\n                return minimizationSafe.Allowed ? Results.Ok(minimizationSafe.Value) : Results.Unauthorized();\n            }\n"]])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].extend([["            or \"privacy/profile-photo-minimization/prepare\" or \"privacy/profile-photo-minimization/confirm\" or \"privacy/profile-photo-minimization/read\"","            or \"privacy/profile-photo-minimization/catalog\" or \"privacy/profile-photo-minimization/inspect\" or \"privacy/profile-photo-minimization/prepare\" or \"privacy/profile-photo-minimization/confirm\" or \"privacy/profile-photo-minimization/read\""]])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].extend([["        // Isolated photo minimization: no HTTP mapping or normative grant.\n        if(r.Operation is \"privacy/profile-photo-minimization/prepare\" or \"privacy/profile-photo-minimization/confirm\" or \"privacy/profile-photo-minimization/read\")","        // Isolated photo minimization, independently opt-in transport; no normative grant.\n        if(r.Operation is \"privacy/profile-photo-minimization/catalog\" or \"privacy/profile-photo-minimization/inspect\" or \"privacy/profile-photo-minimization/prepare\" or \"privacy/profile-photo-minimization/confirm\" or \"privacy/profile-photo-minimization/read\")"]])
+
 def main():
     historical_product_end()
     need(subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT).returncode==0,"missing verified base")
@@ -1127,10 +1132,33 @@ def main():
             need(row["response_fields"]==["requestId","publicationId","revision","recordedAtUtc","status","disposition","effect"],
                  "rectification HTTP receipt must discriminate category effect")
     expected_routes.extend([rectification_resolver_routes,rectification_receipt_routes])
-    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,3,4,1,4,4,1] and
-         len(set().union(*expected_routes))==112,"reviewed identity route inventory collision")
+    photo_overlay=load_catalog("docs/c06/C06_11_CATALOGO_SUPRESION_FOTO_V1.json")
+    photo_commands=("catalog","inspect","prepare","confirm","read")
+    photo_resolver_routes={"/api/v1/identity/privacy/profile-photo-minimization/"+cmd for cmd in photo_commands[:-1]}
+    photo_receipt_routes={"/api/v1/identity/privacy/profile-photo-minimization/read"}
+    need(photo_overlay["schema_version"]==1 and photo_overlay["authority"]=="LAB_ONLY_NOT_GRANTABLE" and
+         photo_overlay["scope"]=="independent_exact_optional_photo_minimization_only" and photo_overlay["default_enabled"] is False and
+         photo_overlay["activated_normative"]==[] and photo_overlay["required_server_keys"] is True and
+         photo_overlay["page_size"]==3 and photo_overlay["maximum_candidate_rows"]==32 and
+         photo_overlay["required_flags"]==["CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED"] and
+         len(photo_overlay["actions"])==5 and {r["http_route"] for r in photo_overlay["actions"]}==photo_resolver_routes|photo_receipt_routes,
+         "photo minimization independent transport inventory drift")
+    for row in photo_overlay["actions"]:
+        cmd=row["operation_code"].split("/")[-1]
+        need(cmd in photo_commands and row["operation_code"]=="privacy/profile-photo-minimization/"+cmd and
+             row["http_route"]=="/api/v1/identity/"+row["operation_code"] and row["method"]=="POST" and
+             row["required_http_flag"]==("CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RECEIPT_HTTP_LAB_ENABLED" if cmd=="read" else "CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED") and
+             row["requires_independent_resolver"]==(cmd!="read") and row["requires_subject"]==(cmd=="read") and
+             row["requires_fresh_mfa"]==(cmd=="confirm") and row["normative_grantable"] is False and
+             row["cache_control"]=="no-store, private" and row["denied_payload"]=="empty","photo minimization operation scope drift")
+        if cmd in ("read","confirm"):
+            need(row["response_fields"]==["requestId","publicationId","revision","recordedAtUtc","status","disposition","effect"],
+                 "photo minimization typed receipt shape drift")
+    expected_routes.extend([photo_resolver_routes,photo_receipt_routes])
+    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,3,4,1,4,4,1,4,1] and
+         len(set().union(*expected_routes))==117,"reviewed identity route inventory collision")
     wire_fixture=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs").read_text(encoding="utf-8")
-    for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice","OwnerRole","OwnerCeiling","NoticeWrite","ProfileAccess","ProfileResolver","RectificationResolver","RectificationReceipt"),expected_routes):
+    for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice","OwnerRole","OwnerCeiling","NoticeWrite","ProfileAccess","ProfileResolver","RectificationResolver","RectificationReceipt","PhotoMinimizationResolver","PhotoMinimizationReceipt"),expected_routes):
         matches=re.findall(r"private static readonly string\[\] "+label+r"Routes\s*=\s*\[([\s\S]*?)\];",wire_fixture)
         need(len(matches)==1,"missing route oracle "+label)
         routes=re.findall(r'"([^"]+)"',matches[0])
@@ -1498,10 +1526,10 @@ def main():
                       'au.resolver_account_id=@a AND au.resolver_membership_id=@m',
                       'au.account_revision=@ar AND au.membership_revision=@mr',
                       'au.effect_code=@effect AND au.revoked_at_utc IS NULL',
-                      '("effect",rectification?3:profileAccess?2:1)',
+                      '("effect",minimization?4:rectification?3:profileAccess?2:1)',
                       'au.revision=(', 'latest.tenant_id=@t AND latest.request_id=@q AND latest.resolver_account_id=@a',
                       'ORDER BY latest.revision DESC LIMIT 1','ORDER BY rp.revision DESC LIMIT 1',
-                      'LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct,profileAccess,rectification)',
+                      'LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct,profileAccess,rectification,minimization)',
                       'new C06PrivacyNoticeInspection'):
         need(invariant in inspection,"notice inspection current scope guard missing "+invariant)
     need("await u.Run(" not in inspection and "await AcceptTotp(" not in inspection and "NoticeIntentDigest(" not in inspection and
@@ -1528,7 +1556,7 @@ def main():
                       'h.tenant_id=@t AND h.resolver_account_id=@a AND h.resolver_membership_id=@m',
                       'h.account_revision=@ar AND h.membership_revision=@mr',
                       'h.effect_code=@effect AND h.revoked_at_utc IS NULL AND h.request_id>@last',
-                      '("effect",rectification?3:profileAccess?2:1)','c06-profile-access-catalog/v1:',
+                      '("effect",minimization?4:rectification?3:profileAccess?2:1)','c06-profile-access-catalog/v1:',
                       'h.valid_from_utc<=@now AND h.valid_until_utc>@now',
                       'ORDER BY h.request_id LIMIT 1 FOR SHARE',
                       'inspected<=maximumCandidates','if(inspected==maximumCandidates)break;',
@@ -2061,9 +2089,25 @@ def main():
     need(notice_flow.index("UPDATE c06_privacy_notice_confirmation SET consumed_at_utc=@now,accepted_step=@step")<
          notice_flow.index("PhotoMinimizationTerminal().StageAndPublishAsync"),
          "photo minimization must consume genuine proof before terminal")
-    need("backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationKeys.cs" in workflow and "profile-photo-minimization/" not in
-         (ROOT/"backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs").read_text(encoding="utf-8"),
-         "photo minimization remains explicit internal laboratory only")
+    need("backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationKeys.cs" in workflow and
+         "C06PrivacyProfilePhotoMinimizationHttpContract.EnabledFor(operation)" in transport and
+         "C06PrivacyProfilePhotoMinimizationHttpContract.IsValidIntent(operation, fields)" in transport and
+         transport.index("C06PrivacyProfilePhotoMinimizationHttpContract.IsValidIntent(operation, fields)")<transport.index("await flow.ExecuteAsync(") and
+         "C06PrivacyProfilePhotoMinimizationHttpContract.TryApply(operation, fields, result, out var minimizationSafe)" in transport,
+         "photo minimization must use isolated flags, closed intent and safe receipt projection")
+    photo_http=(ROOT/"backend/src/Crecisol.Api/Contracts/C06PrivacyProfilePhotoMinimizationHttpContract.cs").read_text(encoding="utf-8")
+    for invariant in ('row.Right!="erase"','row.Category!="profile"','C06ProfilePhotoMinimizationPublication receipt',
+                      'receipt.RequestId!=request','receipt.PublicationId==request','receipt.Revision<=0',
+                      'status="category-action-recorded"','disposition="pending"','effect="profile-photo-minimization"',
+                      'page.NextCursor=="start"','CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RECEIPT_HTTP_LAB_ENABLED',
+                      'CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED',
+                      'C06PrivacyNoticeWriteHttpContract.IsValidIntent(syntax,fields)'):
+        need(invariant in photo_http,"photo minimization HTTP closed contract missing "+invariant)
+    need("C06ProfileAccessProjection" not in photo_http and "C06ProfileRectificationPublication" not in photo_http and
+         "photoPngBase64" not in photo_http and "c06-profile-photo-minimization-catalog/v1:" in notice_catalog and
+         "PhotoMinimizationWriter().PrepareIntentAsync" in inspection and "CryptographicOperations.ZeroMemory(verified)" in inspection and
+         "backend/src/Crecisol.Api/Contracts/C06PrivacyProfilePhotoMinimizationHttpContract.cs" in workflow and "docs/c06/C06_11_CATALOGO_SUPRESION_FOTO_V1.json" in workflow,
+         "photo minimization discovery must authenticate exact source without private payload or proof")
     photo_flow_test=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs").read_text(encoding="utf-8")
     for invariant in ("photo minimization authentic source staged","photo minimization invalid TOTP preserves all state",
                       "photo minimization exact final publication INSERT privilege denied",
@@ -2074,6 +2118,21 @@ def main():
                       "photo minimization withdrawn receipt denied","photo minimization replay and reads preserve committed state",
                       "photo minimization no HTTP route even with internal flag","photo minimization key reuse denied"):
         need(invariant in photo_flow_test,"photo minimization genuine flow oracle missing "+invariant)
+    for invariant in ("photo minimization HTTP private authorized catalog","photo minimization HTTP catalog one exact item",
+                      "photo minimization HTTP inspection metadata only","photo minimization discovery creates no proof",
+                      "photo minimization HTTP discovery has no effect","photo minimization HTTP actual preparation",
+                      "photo minimization HTTP challenge only","photo minimization HTTP rejects noncanonical revision",
+                      "photo minimization HTTP rejects recovery code","photo minimization HTTP confirm requires CSRF",
+                      "photo minimization HTTP confirmation race cache and empty denial","photo minimization HTTP positive exact minimal receipt",
+                      "photo minimization projection rejects rectification receipt","photo minimization projection rejects unexpected revision",
+                      "photo minimization HTTP competing proof replay denied","photo minimization HTTP resolver deactivated after mapping",
+                      "photo minimization receipt flag cannot register resolver","photo minimization HTTP subject minimal receipt",
+                      "photo minimization HTTP withdrawn receipt denied","photo minimization HTTP receipt deactivated after mapping"):
+        need(invariant in photo_flow_test,"photo minimization HTTP oracle missing "+invariant)
+    need("PhotoCompete()=>photoWire.Send(photoConfirm,photoCommand,tokens[2],browser:true)" in photo_flow_test and
+         "photoAttempts.Count(x=>x.StatusCode==HttpStatusCode.OK)==1" in photo_flow_test and
+         "photoAttempts.Count(x=>x.StatusCode==HttpStatusCode.Unauthorized)==1" in photo_flow_test,
+         "photo minimization race must use actual Kestrel confirmation and exact denial")
     need("Task.WhenAll(PhotoCompete(),PhotoCompete())" in photo_flow_test and "Check(photoPublicationDenied," in photo_flow_test
          and 'ex.Message.Contains("c06_privacy_notice_event",StringComparison.Ordinal)' in photo_flow_test,
          "photo minimization exact final privilege rollback and concurrent oracle required")

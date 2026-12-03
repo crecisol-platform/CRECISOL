@@ -54,8 +54,8 @@ internal static class ProfileRectificationFlowFixture
         var rectKeys=Enumerable.Range(0,4).Select(_=>RandomNumberGenerator.GetBytes(32)).ToArray();
         var rectFlag=photoMinimization?"CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED":"CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED";
         var right=photoMinimization?"erase":"rectify";var effectCode=photoMinimization?4:3;
-        const string resolverHttp="CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED";
-        const string receiptHttp="CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED";
+        var resolverHttp=photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED";
+        var receiptHttp=photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RECEIPT_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED";
         var factorIds=Enumerable.Range(0,4).Select(_=>Key(Guid.NewGuid())).ToArray();
         var seeds=Enumerable.Range(0,4).Select(_=>TotpSha1Verifier.GenerateSeed()).ToArray();
         var tokens=Enumerable.Range(0,4).Select(_=>Hex(RandomNumberGenerator.GetBytes(32))).ToArray();
@@ -350,7 +350,70 @@ internal static class ProfileRectificationFlowFixture
                     await Deny("privacy/profile-access/prepare",photoFields,"photo minimization authority cannot disclose",2);
                     await Deny("privacy/notice/prepare",photoFields,"photo minimization cannot become notice",2);
                     await Deny(photoRead,photoReadFields,"photo minimization receipt unavailable before effect",3);
+                    const string photoCatalogOp="privacy/profile-photo-minimization/catalog";
+                    const string photoInspectOp="privacy/profile-photo-minimization/inspect";
+                    var photoCatalogFields=new Dictionary<string,string>(StringComparer.Ordinal){["cursor"]="start"};
+                    Environment.SetEnvironmentVariable(resolverHttp,null);
+                    Environment.SetEnvironmentVariable(receiptHttp,null);
+                    await using(var disabledPhotoWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+                    {
+                        using var response=await disabledPhotoWire.Send(photoPrepare,photoFields,tokens[2],browser:true);
+                        Check(response.StatusCode==HttpStatusCode.NotFound,"photo minimization no HTTP route even with internal flag");
+                    }
+                    Environment.SetEnvironmentVariable(resolverHttp,"true");
+                    await using var photoWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
+                    async Task PhotoWireDeny(string op,Dictionary<string,string> fields,HttpStatusCode status,string label,
+                        int? who=2,string host="delegation-a.example.test",bool browser=false,bool csrf=true)
+                    {
+                        using var response=await photoWire.Send(op,fields,who is int index?tokens[index]:null,host,browser:browser,csrf:csrf);
+                        Check(response.StatusCode==status&&string.IsNullOrEmpty(await response.Content.ReadAsStringAsync(ct)),label);
+                    }
+                    await PhotoWireDeny(photoRead,photoReadFields,HttpStatusCode.NotFound,"photo minimization resolver flag cannot register receipt",3);
+                    await PhotoWireDeny(photoInspectOp,photoReadFields,HttpStatusCode.Unauthorized,"photo minimization HTTP anonymous denied",null);
+                    await PhotoWireDeny(photoInspectOp,photoReadFields,HttpStatusCode.Unauthorized,"photo minimization HTTP subject denied",3);
+                    await PhotoWireDeny(photoInspectOp,photoReadFields,HttpStatusCode.Unauthorized,"photo minimization HTTP reviewer denied",0);
+                    await PhotoWireDeny(photoInspectOp,photoReadFields,HttpStatusCode.Unauthorized,"photo minimization HTTP foreign tenant denied",2,"delegation-b.example.test");
+                    await PhotoWireDeny(photoInspectOp,photoReadFields,HttpStatusCode.BadRequest,"photo minimization HTTP CSRF required",browser:true,csrf:false);
+                    await PhotoWireDeny(photoInspectOp,Change(photoReadFields,"subjectAccountId",Guid.NewGuid().ToString("D")),HttpStatusCode.BadRequest,"photo minimization HTTP rejects extra subject");
+                    using(var response=await photoWire.Send(photoCatalogOp,photoCatalogFields,tokens[2],browser:true))
+                    {
+                        Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},"photo minimization HTTP private authorized catalog");
+                        using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                        var page=json.RootElement;
+                        Check(page.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(new[]{"items","nextCursor"})&&
+                            page.GetProperty("items").GetArrayLength()==1&&page.GetProperty("items")[0].GetProperty("requestId").GetGuid()==request&&
+                            page.GetProperty("nextCursor").ValueKind==JsonValueKind.Null,"photo minimization HTTP catalog one exact item");
+                    }
+                    var photoInspection=await Call(photoInspectOp,photoReadFields,2);
+                    Check(photoInspection.Allowed&&photoInspection.Value is C06PrivacyNoticeInspection,"photo minimization exact inspection before proof");
+                    using(var response=await photoWire.Send(photoInspectOp,photoReadFields,tokens[2],browser:true))
+                    {
+                        Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},"photo minimization HTTP exact inspection");
+                        using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                        var item=json.RootElement;
+                        Check(item.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(
+                            new[]{"requestId","right","category","submittedAtUtc","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision","outcome","disposition"})&&
+                            item.GetProperty("requestId").GetGuid()==request&&item.GetProperty("right").GetString()=="erase"&&
+                            item.GetProperty("category").GetString()=="profile"&&item.GetProperty("disposition").GetString()=="pending",
+                            "photo minimization HTTP inspection metadata only");
+                    }
+                    Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE tenant_id=@t AND request_id=@q",("t",t),("q",q)))==0,
+                        "photo minimization discovery creates no proof");
+                    await PhotoUnchanged("photo minimization HTTP discovery has no effect");
                     var photoProof=await Prepare(photoPrepare,photoFields,2);
+                    string photoWireProof;
+                    using(var response=await photoWire.Send(photoPrepare,photoFields,tokens[2],browser:true))
+                    {
+                        Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},"photo minimization HTTP actual preparation");
+                        using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                        var item=json.RootElement;
+                        Check(item.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(new[]{"challenge","expiresAtUtc"})&&
+                            item.GetProperty("expiresAtUtc").GetDateTimeOffset()>DateTimeOffset.UtcNow,"photo minimization HTTP challenge only");
+                        photoWireProof=item.GetProperty("challenge").GetString()??throw new InvalidOperationException("Missing photo wire challenge.");
+                    }
+                    await PhotoWireDeny(photoPrepare,Change(photoFields,"expectedRevision","00"),HttpStatusCode.BadRequest,"photo minimization HTTP rejects noncanonical revision");
+                    await PhotoWireDeny(photoConfirm,Confirm(photoFields,photoWireProof,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),HttpStatusCode.BadRequest,"photo minimization HTTP rejects recovery code");
+                    await PhotoWireDeny(photoConfirm,Confirm(photoFields,photoWireProof,Code(2)),HttpStatusCode.BadRequest,"photo minimization HTTP confirm requires CSRF",browser:true,csrf:false);
                     await PhotoUnchanged("photo minimization preparation has no effect");
                     var photoStep=TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow);
                     var photoValid=Enumerable.Range(-2,5).Select(offset=>TotpSha1Verifier.ComputeCode(seeds[2],photoStep+offset)).ToHashSet();
@@ -365,17 +428,40 @@ internal static class ProfileRectificationFlowFixture
                     {photoPublicationDenied=true;}
                     Check(photoPublicationDenied,"photo minimization exact final publication INSERT privilege denied");
                     await PhotoUnchanged("photo minimization late failure rolls back CAS MFA audit execution and publication");
-                    var photoCommand=Confirm(photoFields,photoProof,Code(2));
-                    async Task<(OperationalIdentityResult? Result,bool Deadlock)> PhotoCompete()
-                    {
-                        try{return(await Call(photoConfirm,photoCommand,2),false);}
-                        catch(MySqlException ex) when(ex.Number==1213){return(null,true);}
-                    }
+                    var photoCommand=Confirm(photoFields,photoWireProof,Code(2));
+                    Task<HttpResponseMessage> PhotoCompete()=>photoWire.Send(photoConfirm,photoCommand,tokens[2],browser:true);
                     var photoAttempts=await Task.WhenAll(PhotoCompete(),PhotoCompete());
-                    Check(photoAttempts.Count(x=>x.Result is {Allowed:true,Value:C06ProfilePhotoMinimizationPublication})==1&&
-                        photoAttempts.Count(x=>x.Deadlock||x.Result is {Allowed:false,Value:null})==1,
-                        "photo minimization concurrent confirmation exactly one winner");
-                    var photoPublication=(C06ProfilePhotoMinimizationPublication)photoAttempts.Single(x=>x.Result is {Allowed:true}).Result!.Value!;
+                    C06ProfilePhotoMinimizationPublication photoPublication;
+                    try
+                    {
+                        Check(photoAttempts.Count(x=>x.StatusCode==HttpStatusCode.OK)==1&&
+                            photoAttempts.Count(x=>x.StatusCode==HttpStatusCode.Unauthorized)==1,
+                            "photo minimization concurrent confirmation exactly one winner");
+                        var success=photoAttempts.Single(x=>x.StatusCode==HttpStatusCode.OK);
+                        var denied=photoAttempts.Single(x=>x.StatusCode==HttpStatusCode.Unauthorized);
+                        Check(success.Headers.CacheControl is {NoStore:true,Private:true}&&denied.Headers.CacheControl is {NoStore:true,Private:true}&&
+                            string.IsNullOrEmpty(await denied.Content.ReadAsStringAsync(ct)),"photo minimization HTTP confirmation race cache and empty denial");
+                        using var json=JsonDocument.Parse(await success.Content.ReadAsStringAsync(ct));
+                        var item=json.RootElement;
+                        Check(item.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(
+                            new[]{"requestId","publicationId","revision","recordedAtUtc","status","disposition","effect"})&&
+                            item.GetProperty("requestId").GetGuid()==request&&item.GetProperty("publicationId").GetGuid()!=Guid.Empty&&
+                            item.GetProperty("publicationId").GetGuid()!=request&&item.GetProperty("revision").GetString()=="1"&&
+                            item.GetProperty("status").GetString()=="category-action-recorded"&&item.GetProperty("disposition").GetString()=="pending"&&
+                            item.GetProperty("effect").GetString()=="profile-photo-minimization","photo minimization HTTP positive exact minimal receipt");
+                        photoPublication=new(request,item.GetProperty("publicationId").GetGuid(),1,item.GetProperty("recordedAtUtc").GetDateTimeOffset());
+                    }
+                    finally{foreach(var response in photoAttempts)response.Dispose();}
+                    var photoProjection=photoInspection with{Value=photoPublication};
+                    Check(C06PrivacyProfilePhotoMinimizationHttpContract.TryApply(photoConfirm,photoCommand,photoProjection,out var projectedPhoto)&&projectedPhoto.Allowed,
+                        "photo minimization projection accepts exact receipt");
+                    Check(!C06PrivacyProfilePhotoMinimizationHttpContract.TryApply(photoConfirm,photoCommand,
+                        photoProjection with{Value=new C06ProfileRectificationPublication(request,photoPublication.PublicationId,1,photoPublication.RecordedAtUtc)},out var wrongPhotoEffect)&&
+                        !wrongPhotoEffect.Allowed&&wrongPhotoEffect.Value is null,"photo minimization projection rejects rectification receipt");
+                    Check(!C06PrivacyProfilePhotoMinimizationHttpContract.TryApply(photoConfirm,photoCommand,
+                        photoProjection with{Value=photoPublication with{Revision=2}},out var wrongPhotoRevision)&&
+                        !wrongPhotoRevision.Allowed&&wrongPhotoRevision.Value is null,"photo minimization projection rejects unexpected revision");
+                    await PhotoWireDeny(photoConfirm,Confirm(photoFields,photoProof,Code(2)),HttpStatusCode.Unauthorized,"photo minimization HTTP competing proof replay denied",browser:true);
                     Check(photoPublication.RequestId==request&&photoPublication.PublicationId!=Guid.Empty&&photoPublication.Revision==1,
                         "photo minimization exact typed receipt");
                     Check(await PhotoEvents()==1&&await PhotoExecutions()==1&&await PhotoConsumed()==1&&await PhotoEffects()==1&&
@@ -393,6 +479,25 @@ internal static class ProfileRectificationFlowFixture
                             !profileJson.RootElement.GetProperty("hasPhoto").GetBoolean(),"photo minimization other profile fields preserved");
                     var photoAfter=await PhotoHash();var photoCommittedCounter=await PhotoCounter();
                     await Deny(photoConfirm,photoCommand,"photo minimization consumed proof replay denied",2);
+                    Environment.SetEnvironmentVariable(resolverHttp,null);
+                    await PhotoWireDeny(photoInspectOp,photoReadFields,HttpStatusCode.NotFound,"photo minimization HTTP resolver deactivated after mapping");
+                    Environment.SetEnvironmentVariable(receiptHttp,"true");
+                    await using var photoSubjectWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
+                    using(var response=await photoSubjectWire.Send(photoPrepare,photoFields,tokens[2]))
+                        Check(response.StatusCode==HttpStatusCode.NotFound,"photo minimization receipt flag cannot register resolver");
+                    using(var response=await photoSubjectWire.Send(photoRead,photoReadFields,tokens[3],browser:true))
+                    {
+                        Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},"photo minimization HTTP subject actual receipt");
+                        using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                        var item=json.RootElement;
+                        Check(item.EnumerateObject().Count()==7&&item.GetProperty("publicationId").GetGuid()==photoPublication.PublicationId&&
+                            item.GetProperty("requestId").GetGuid()==request&&item.GetProperty("effect").GetString()=="profile-photo-minimization"&&
+                            item.GetProperty("disposition").GetString()=="pending","photo minimization HTTP subject minimal receipt");
+                    }
+                    using(var response=await photoSubjectWire.Send(photoRead,photoReadFields,tokens[2],browser:true))
+                        Check(response.StatusCode==HttpStatusCode.Unauthorized&&string.IsNullOrEmpty(await response.Content.ReadAsStringAsync(ct)),"photo minimization HTTP resolver receipt denied");
+                    using(var response=await photoSubjectWire.Send(photoRead,Change(photoReadFields,"publicationId",photoPublication.PublicationId.ToString("D")),tokens[3]))
+                        Check(response.StatusCode==HttpStatusCode.BadRequest,"photo minimization HTTP receipt rejects extra selector");
                     var photoDiscovered=await Call(photoRead,photoReadFields,3);
                     Check(photoDiscovered.Allowed&&Equals(photoDiscovered.Value,photoPublication),"photo minimization subject discovers exact receipt");
                     var photoExact=Change(photoReadFields,"publicationId",photoPublication.PublicationId.ToString("D"));
@@ -417,11 +522,11 @@ internal static class ProfileRectificationFlowFixture
                     Check(Convert.ToInt64(await Scalar("""
                         SELECT COUNT(*) FROM c06_privacy_request WHERE tenant_id=@t AND request_id=@q AND disposition_state='pending'
                         """,("t",t),("q",q)))==1,"photo minimization not final legal disposition");
-                    await using(var photoWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
-                    {
-                        using var photoResponse=await photoWire.Send(photoPrepare,photoFields,tokens[2],browser:true);
-                        Check(photoResponse.StatusCode==HttpStatusCode.NotFound,"photo minimization no HTTP route even with internal flag");
-                    }
+                    using(var response=await photoSubjectWire.Send(photoRead,photoReadFields,tokens[3],browser:true))
+                        Check(response.StatusCode==HttpStatusCode.Unauthorized&&string.IsNullOrEmpty(await response.Content.ReadAsStringAsync(ct)),"photo minimization HTTP withdrawn receipt denied");
+                    Environment.SetEnvironmentVariable(receiptHttp,null);
+                    using(var response=await photoSubjectWire.Send(photoRead,photoReadFields,tokens[3]))
+                        Check(response.StatusCode==HttpStatusCode.NotFound,"photo minimization HTTP receipt deactivated after mapping");
                     Console.WriteLine($"PASS C06-11 PHOTO MINIMIZATION FLOW MYSQL checks={checks}; genuine isolated MFA and photo-only effect");
                 }
                 finally
