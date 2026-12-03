@@ -301,16 +301,8 @@ result="$(sql "START TRANSACTION; $rect_cas_vars $rect_cas_sql; SELECT ROW_COUNT
  SELECT COUNT(*) FROM c05_identity_scoped_profile WHERE tenant_id=@t AND account_id=@a
  AND protected_profile=@new AND updated_at_utc=@now AND photo_state=@state AND (photo_png <=> @photo);
  $rect_cas_sql; SELECT ROW_COUNT(); ROLLBACK;")"
-[[ "$result" == 
-assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "2" "rectification source never publishes"
-assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL" "2" "rectification source never consumes resolution MFA"
-assert "SELECT COUNT(*) FROM c06_privacy_request WHERE tenant_id=$T AND request_id=$Q2 AND disposition_state='pending'" "1" "rectification source is not legal disposition"
-if error="$(apply "$rect_down" 2>&1)"; then echo "FAIL populated rectification source reversal" >&2; exit 1; fi
-[[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 rectification source history must be preserved"* ]]
-assert "SELECT COUNT(*) FROM $rect_table" "1" "rectification populated reversal preserves source"
-[[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
-echo "PASS C06-11 RECTIFICATION SOURCE SQL: structural metadata only; no effect or grant"
-1\n1\n0' ]] || { echo "FAIL C06-11 exact rectification CAS write/readback/replay" >&2; exit 1; }
+expected_cas="$(printf '1\n1\n0')"
+[[ "$result" == "$expected_cas" ]] || { echo "FAIL C06-11 exact rectification CAS write/readback/replay" >&2; exit 1; }
 assert "$rect_profile_hash_sql" "$rect_before" "rectification exact CAS rollback restores prior profile"
 echo "PASS C06-11 EXACT RECTIFICATION CAS SQL: six negative selectors, write/readback/replay and rollback; no authorized effect"
 

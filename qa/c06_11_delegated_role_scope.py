@@ -1703,6 +1703,9 @@ def main():
                       "rectification codec foreign subject denied","rectification codec tampered ciphertext denied",
                       "rectification codec refuses unknown or malformed private schema"):
         need(invariant in resolution_tests,"rectification codec oracle missing "+invariant)
+    need(rectification_fixture.count("PASS C06-11 RECTIFICATION SOURCE SQL")==1 and
+         '[[ "$result" == "$expected_cas" ]]' in rectification_fixture,
+         "rectification fixture must preserve exactly one terminal summary and exact CAS result")
     for invariant in ("exact rectification CAS extraction failed","stale_time stale_cipher stale_photo stale_state foreign_tenant foreign_subject",
                       "rectification exact CAS rollback restores prior profile","PASS C06-11 EXACT RECTIFICATION CAS SQL"):
         need(invariant in rectification_fixture,"rectification exact CAS SQL oracle missing "+invariant)

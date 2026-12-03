@@ -428,10 +428,10 @@ internal static class PrivacyResolutionContracts
                 """["Anterior","es-HN","UTC"]"""
             })
             {
-                var invalid=SealProfileJson(malformed);
-                try{check(C06ProfileRectificationProfileCodec.Decode(codecScope,now,invalid,2,codecPhoto,UnprotectProfile) is null,
+                var malformedEnvelope=SealProfileJson(malformed);
+                try{check(C06ProfileRectificationProfileCodec.Decode(codecScope,now,malformedEnvelope,2,codecPhoto,UnprotectProfile) is null,
                     "rectification codec refuses unknown or malformed private schema");}
-                finally{CryptographicOperations.ZeroMemory(invalid);}
+                finally{CryptographicOperations.ZeroMemory(malformedEnvelope);}
             }
         }
         finally
