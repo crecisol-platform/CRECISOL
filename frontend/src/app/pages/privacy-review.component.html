@@ -16,13 +16,19 @@
       </aside>
       @if (receipt(); as result) {
         <div class="review-success" role="status">
-          <strong>{{ profileMode()?'Acceso registrado':noticeMode()?'Aviso registrado':'Evaluación registrada' }}</strong>
-          <p>{{ receiptLabel(result) }} · Revisión {{ result.revision }}</p>
+          <strong>{{ profileMode()?'Publicación registrada':noticeMode()?'Aviso registrado':'Evaluación registrada' }}</strong>
+          <p>{{ receiptLabel(result) }}{{ profileMode()?'':' · Revisión '+result.revision }}</p>
+          @if (profileMode()) {
+            <p>El recibo no acredita que el titular haya consultado el perfil.</p>
+          }
           <p>La disposición de datos sigue pendiente.</p>
           <details><summary>Consultar recibo</summary>
             <dl class="review-facts">
               <div><dt>Solicitud</dt><dd class="review-id">{{ result.requestId }}</dd></div>
               <div><dt>{{ publicationMode()?'Publicación':'Evento' }}</dt><dd class="review-id">{{ receiptReference(result) }}</dd></div>
+              @if (profileMode()) {
+                <div><dt>Revisión técnica</dt><dd class="review-id">{{ result.revision }}</dd></div>
+              }
             </dl>
           </details>
         </div>

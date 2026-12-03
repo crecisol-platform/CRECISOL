@@ -2024,11 +2024,18 @@ def main():
                       "privacyProfileResolverConfirm(intent,proof.challenge,code)","this.workflowMode===this.mode()"):
         need(invariant in review_ui,"profile resolver shared lifecycle missing "+invariant)
     need('<cs-privacy-profile-resolver mode="profile" />' in resolver_workspace and "profile-resolver" in review_ui and
-         "El resolutor no consulta ni modifica el perfil." in review_template,
+         "El resolutor no consulta ni modifica el perfil." in review_template and
+         "Publicación registrada" in review_template and
+         "El recibo no acredita que el titular haya consultado el perfil." in review_template and
+         "Revisión técnica" in review_template and
+         "Versión autorizada registrada para consulta del titular." in review_ui,
          "profile resolver must stay distinct without accessing subject data")
     for invariant in ("C06 profile resolver decoder rejects cross-effect, foreign and extra data",
                       "C06 profile resolver independent publication","C06 profile resolver denied confirmation clears proof without retry",
                       "profile-resolver-catalog-","profile-resolver-inspect-","profile-resolver-mfa-","profile-resolver-receipt-",
+                      "profile-resolver-receipt-details-","El recibo no acredita que el titular haya consultado el perfil.",
+                      "profileReceipt().revision,{exact:true})).not.toBeVisible()",
+                      "profileReceipt().publicationId,{exact:true})).toBeVisible()",
                       "profile-resolver-denied-","png.readUInt32BE(16)","page.viewportSize()?.width",
                       "for(const viewport of sizes)test('C06 profile resolver denied confirmation clears proof without retry "):
         need(invariant in review_spec,"profile resolver UI oracle missing "+invariant)

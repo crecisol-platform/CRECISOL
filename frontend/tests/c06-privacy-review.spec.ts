@@ -556,10 +556,20 @@ for(const viewport of sizes)test('C06 profile resolver independent publication '
   }).toBe(true);
   await capture(page,info,'profile-resolver-mfa-'+viewport.width);
   await field.fill('123456');await action.click();
-  await expect(s.getByText('Acceso registrado',{exact:true})).toBeVisible();
+  await expect(s.getByText('Publicación registrada',{exact:true})).toBeVisible();
+  await expect(s.getByText('Versión autorizada registrada para consulta del titular.',{exact:true})).toBeVisible();
+  await expect(s.getByText('El recibo no acredita que el titular haya consultado el perfil.',{exact:true})).toBeVisible();
   await expect(s.getByText('La disposición de datos sigue pendiente.')).toBeVisible();
+  await expect(s.getByText(profileReceipt().revision,{exact:true})).not.toBeVisible();
   await expect(s.getByRole('listitem')).toHaveCount(0);expect(writes).toHaveLength(2);
   await capture(page,info,'profile-resolver-receipt-'+viewport.width);
+  await s.getByText('Consultar recibo',{exact:true}).click();
+  await expect(s.getByText('Revisión técnica',{exact:true})).toBeVisible();
+  await expect(s.getByText(profileReceipt().revision,{exact:true})).toBeVisible();
+  await expect(s.getByText(profileReceipt().publicationId,{exact:true})).toBeVisible();
+  await expect(s.getByText(profileReceipt().requestId,{exact:true})).toBeVisible();
+  expect(writes).toHaveLength(2);
+  await capture(page,info,'profile-resolver-receipt-details-'+viewport.width);
 });
 for(const viewport of sizes)test('C06 profile resolver denied confirmation clears proof without retry '+viewport.width,async({page},info)=>{
   await page.setViewportSize(viewport);const writes=await setupProfileResolver(page,true);
@@ -572,13 +582,13 @@ for(const viewport of sizes)test('C06 profile resolver denied confirmation clear
   await d.getByRole('button',{name:'Confirmar publicación'}).click();
   await expect(d.getByText(/No se pudo confirmar el resultado/)).toBeVisible();
   await expect(d.getByLabel('Código de seis dígitos')).toHaveCount(0);
-  await expect(s.getByText('Acceso registrado',{exact:true})).toHaveCount(0);
+  await expect(s.getByText('Publicación registrada',{exact:true})).toHaveCount(0);
   await expect(d.getByRole('button',{name:'Confirmar publicación'})).toHaveCount(0);
   await expect(d.getByRole('button',{name:'Cerrar ventana'})).toBeVisible();
   expect(writes).toHaveLength(2);
   await capture(page,info,'profile-resolver-denied-'+viewport.width);
   await d.getByRole('button',{name:'Cerrar ventana'}).click();
   await expect(d).not.toBeVisible();
-  await expect(s.getByText('Acceso registrado',{exact:true})).toHaveCount(0);
+  await expect(s.getByText('Publicación registrada',{exact:true})).toHaveCount(0);
   expect(writes).toHaveLength(2);
 });

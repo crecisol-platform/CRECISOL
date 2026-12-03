@@ -61,7 +61,7 @@ export class PrivacyReviewComponent implements OnDestroy{
   }
   receiptLabel(row:PrivacyWriteReceipt):string{
     return 'outcome' in row?reviewOutcomeLabel(row.outcome):row.status==='category-action-recorded'?
-      'Acceso protegido registrado':privacyNoticeLabel(row.status);
+      'Versión autorizada registrada para consulta del titular.':privacyNoticeLabel(row.status);
   }
   receiptReference(row:PrivacyWriteReceipt):string{return 'eventId' in row?row.eventId:row.publicationId;}
   versions(row:PrivacyCandidate):readonly {label:string;value:string}[]{
