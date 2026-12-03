@@ -1267,6 +1267,9 @@ def main():
     need("photo minimization cross-effect witness is a committed live rectification with photo" in photo_fixture,
          "photo minimization cross-effect negative must use a proven nonempty witness")
     need("backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs" in workflow,"photo minimization writer workflow missing")
+    photo_mysql_project=(ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj").read_text(encoding="utf-8")
+    need(all(('Link="'+name+'.cs"') in photo_mysql_project for name in ["C06ProfilePhotoMinimizationCommitment","MySqlC06ProfilePhotoMinimizationSources","MySqlC06ProfilePhotoMinimizationWriter"]),
+         "photo minimization must execute exact internal infrastructure sources in MySQL tests")
     rectification_binding=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs").read_text(encoding="utf-8")
     for invariant in ('"CRECISOL/C06/profile-rectification-source/v1"u8',
                       "V(b.Plan);V(b.Target);V(b.Handler);","G(b.ReplacementEvidenceId)",
