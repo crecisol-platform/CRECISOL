@@ -17,6 +17,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
     private readonly string dsn;
     private readonly byte[] tokenKey, encryptionKey, loginKey, mailboxHmacKey;
     private readonly Crecisol.Infrastructure.Authorization.C06ProfileRectificationKeys? rectificationKeys;
+    private readonly Crecisol.Infrastructure.Authorization.C06ProfilePhotoMinimizationKeys? photoMinimizationKeys;
     private readonly IOperationalIdentityCrypto crypto;
     private readonly IOperationalPasskeyCrypto passkeys;
     private readonly string quotaDsn;
@@ -67,6 +68,25 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         }
     }
 
+    // Explicit isolated composition. Do not register in the default API.
+    private MySqlOperationalIdentityFlow(string trustedDsn,byte[] tokenKey,byte[] encryptionKey,byte[] loginKey,
+        IOperationalIdentityCrypto crypto,IOperationalPasskeyCrypto passkeys,byte[] mailboxHmacKey,
+        Crecisol.Infrastructure.Authorization.C06ProfilePhotoMinimizationKeys photoKeys)
+        : this(trustedDsn,tokenKey,encryptionKey,loginKey,crypto,passkeys,mailboxHmacKey)
+    {
+        try
+        {
+            ArgumentNullException.ThrowIfNull(photoKeys);
+            photoMinimizationKeys=photoKeys.CloneFor(this.tokenKey,this.encryptionKey,this.loginKey,this.mailboxHmacKey);
+        }
+        catch{Dispose();throw;}
+    }
+
+    public static MySqlOperationalIdentityFlow CreatePhotoMinimizationLab(string trustedDsn,byte[] tokenKey,
+        byte[] encryptionKey,byte[] loginKey,IOperationalIdentityCrypto crypto,IOperationalPasskeyCrypto passkeys,
+        byte[] mailboxHmacKey,Crecisol.Infrastructure.Authorization.C06ProfilePhotoMinimizationKeys photoKeys)=>
+        new(trustedDsn,tokenKey,encryptionKey,loginKey,crypto,passkeys,mailboxHmacKey,photoKeys);
+
     public async Task<OperationalIdentityResult> ExecuteAsync(OperationalIdentityRequest request, CancellationToken ct)
     {
         if (Interlocked.Increment(ref queuedRequests) > 64)
@@ -93,6 +113,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
             or "privacy/notice/catalog" or "privacy/notice/inspect" or "privacy/notice/prepare" or "privacy/notice/confirm" or "privacy/notice/read"
             or "privacy/profile-access/catalog" or "privacy/profile-access/inspect" or "privacy/profile-access/prepare" or "privacy/profile-access/confirm" or "privacy/profile-access/read"
             or "privacy/profile-rectification/catalog" or "privacy/profile-rectification/inspect" or "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm" or "privacy/profile-rectification/read"
+            or "privacy/profile-photo-minimization/prepare" or "privacy/profile-photo-minimization/confirm" or "privacy/profile-photo-minimization/read"
             or "owner/roles/prepare" or "owner/roles/confirm"
             or "owner/roles/catalog"
             or "owner/ceilings/prepare" or "owner/ceilings/confirm"
@@ -259,6 +280,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         CryptographicOperations.ZeroMemory(loginKey);
         CryptographicOperations.ZeroMemory(mailboxHmacKey);
         rectificationKeys?.Dispose();
+        photoMinimizationKeys?.Dispose();
     }
     public override string ToString() => "MySqlOperationalIdentityFlow[redacted]";
     private sealed record ProofPayload(string Mailbox, string Binding);
@@ -288,6 +310,8 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyResolutionSources PrivacyResolutionSources() => new(db, tx);
         public Crecisol.Infrastructure.Authorization.MySqlC06ProfileRectificationWriter RectificationWriter(Func<byte[],string,byte[]> protect,Func<byte[],string,byte[]> unprotect) => new(db,tx,protect,unprotect);
         public Crecisol.Infrastructure.Authorization.MySqlC06ProfileRectificationTerminal RectificationTerminal(Func<byte[],string,byte[]> protect,Func<byte[],string,byte[]> unprotect) => new(db,tx,protect,unprotect);
+        public Crecisol.Infrastructure.Authorization.MySqlC06ProfilePhotoMinimizationWriter PhotoMinimizationWriter()=>new(db,tx);
+        public Crecisol.Infrastructure.Authorization.MySqlC06ProfilePhotoMinimizationTerminal PhotoMinimizationTerminal()=>new(db,tx);
         public Crecisol.Infrastructure.Authorization.MySqlC06OwnerAuthoritySources OwnerAuthoritySources() => new(db, tx);
         public Crecisol.Infrastructure.Authorization.MySqlC06SubordinateCeilingSources EffectiveCeilingSources() => new(db, tx);
         public async Task<int> Run(string sql, params (string, object)[] parameters)

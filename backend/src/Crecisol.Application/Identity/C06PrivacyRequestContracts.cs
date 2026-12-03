@@ -78,3 +78,10 @@ public sealed record C06ProfileRectificationPublication(Guid RequestId,Guid Publ
 {
     public override string ToString()=>"C06ProfileRectificationPublication[redacted;not_legal_fulfilment]";
 }
+
+/// <summary>Immutable photo minimization receipt, no photo or private values,
+/// no assertion of purge, legal closure, or general deletion capability.</summary>
+public sealed record C06ProfilePhotoMinimizationPublication(Guid RequestId,Guid PublicationId,long Revision,DateTimeOffset RecordedAtUtc)
+{
+    public override string ToString()=>"C06ProfilePhotoMinimizationPublication[redacted;not_legal_fulfilment]";
+}
