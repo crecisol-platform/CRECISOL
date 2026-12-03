@@ -1089,6 +1089,9 @@ internal static class PrivacyNoticeFixture
                 await using var rectWire=await DelegationWireFixture.Start(runtime.ConnectionString,rectFlow,tokenKey,encryption,login,mailbox);
                 using(var response=await rectWire.Send(rectPrepare,paCurrent,tokens[4]))
                     Check(response.StatusCode==HttpStatusCode.NotFound,"rectification no HTTP route even with keys and flag");
+                using(var response=await rectWire.Send("privacy/profile-rectification/read",
+                    new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=paRequest.ToString("D")},tokens[4]))
+                    Check(response.StatusCode==HttpStatusCode.NotFound,"rectification receipt has no HTTP route even with keys and flag");
                 Check(await ProfileEvents()==0&&await ProfileConsumed()==0&&Equals(paCounter,await Counter())&&await ProfileSuccessAudit()==0,
                     "rectification denials preserve fresh access proof, MFA counter and publication");
             }

@@ -71,3 +71,10 @@ public sealed record C06ProfileAccessProjection(C06ProfileAccessPublication Publ
 {
     public override string ToString()=>"C06ProfileAccessProjection[redacted]";
 }
+
+/// <summary>Category-specific immutable receipt; contains no profile value,
+/// authority, proof, or assertion of final legal disposition.</summary>
+public sealed record C06ProfileRectificationPublication(Guid RequestId,Guid PublicationId,long Revision,DateTimeOffset RecordedAtUtc)
+{
+    public override string ToString()=>"C06ProfileRectificationPublication[redacted;not_legal_fulfilment]";
+}

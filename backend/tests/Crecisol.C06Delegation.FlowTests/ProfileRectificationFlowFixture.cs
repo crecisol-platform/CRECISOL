@@ -312,6 +312,9 @@ internal static class ProfileRectificationFlowFixture
                 await Deny(prepare,fields,"rectification reviewer cannot resolve",0);
                 await Deny(prepare,fields,"rectification cross-tenant denied",2,"delegation-b.example.test");
                 await Deny("privacy/profile-access/prepare",fields,"rectification authority cannot disclose",2);
+                const string receiptRead="privacy/profile-rectification/read";
+                var readFields=new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=request.ToString("D")};
+                await Deny(receiptRead,readFields,"rectification receipt unavailable before effect",3);
                 var proof=await Prepare(prepare,fields,2);
                 await Unchanged("rectification preparation has no effect");
                 var step=TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow);
@@ -345,8 +348,10 @@ internal static class ProfileRectificationFlowFixture
                 }
                 var attempts=await Task.WhenAll(Compete(),Compete());
                 Check(attempts.Count(x=>x.Allowed)==1,"rectification concurrent confirmation succeeds once");
-                Check(attempts.Single(x=>x.Allowed).Value is C06PrivacyNoticeReceipt {Revision:1,Status:C06PrivacyResolutionStatus.CategoryActionRecorded},
+                Check(attempts.Single(x=>x.Allowed).Value is C06ProfileRectificationPublication
+                    {Revision:1} receipt&&receipt.RequestId==request&&receipt.PublicationId!=Guid.Empty&&receipt.PublicationId!=request,
                     "rectification exact protected receipt");
+                var publication=(C06ProfileRectificationPublication)attempts.Single(x=>x.Allowed).Value!;
                 Check(await Events()==1&&await Executions()==1&&await Consumed()==1&&await Effects()==1&&!Equals(counter,await Counter()),
                     "rectification exactly one committed MFA effect audit and publication");
                 Check(!Equals(before,await ProfileHash()),"rectification changes protected profile");
@@ -363,6 +368,35 @@ internal static class ProfileRectificationFlowFixture
                 await Deny(confirm,command,"rectification consumed proof replay denied",2);
                 Check(await Events()==1&&await Executions()==1&&await Consumed()==1&&await Effects()==1&&Equals(after,await ProfileHash())&&
                     Equals(consumedCounter,await Counter()),"rectification replay preserves committed state");
+                var discovered=await Call(receiptRead,readFields,3);
+                Check(discovered.Allowed&&Equals(discovered.Value,publication),"rectification only subject discovers exact receipt");
+                var exactFields=Change(readFields,"publicationId",publication.PublicationId.ToString("D"));
+                var exactReceipt=await Call(receiptRead,exactFields,3);
+                Check(exactReceipt.Allowed&&Equals(exactReceipt.Value,publication),"rectification exact explicit receipt");
+                await Deny(receiptRead,readFields,"rectification resolver cannot read subject receipt",2);
+                await Deny(receiptRead,readFields,"rectification same tenant reviewer cannot read receipt",0);
+                await Deny(receiptRead,readFields,"rectification receipt cross tenant denied",3,"delegation-b.example.test");
+                await Deny(receiptRead,Change(readFields,"requestId",Guid.NewGuid().ToString("D")),"rectification invented request denied",3);
+                await Deny(receiptRead,Change(readFields,"publicationId","invalid"),"rectification malformed explicit receipt cannot fall back",3);
+                await Deny(receiptRead,Change(readFields,"publicationId",Guid.NewGuid().ToString("D")),"rectification unrelated explicit receipt denied",3);
+                await Deny(receiptRead,Change(readFields,"subjectAccountId",new Guid(accounts[3],true).ToString("D")),"rectification untrusted subject selector denied",3);
+                await Deny("privacy/notice/read",readFields,"ordinary notice cannot return rectification receipt",3);
+                await Deny("privacy/profile-access/read",readFields,"profile access cannot return rectification receipt",3);
+                Environment.SetEnvironmentVariable(rectFlag,null);
+                await Deny(receiptRead,readFields,"rectification receipt disabled by default",3);
+                Environment.SetEnvironmentVariable(rectFlag,"true");
+                using(var unconfigured=new MySqlOperationalIdentityFlow(runtime.ConnectionString,tokenKey,encryption,login,
+                    crypto,new OperationalPasskeyCrypto(),mailbox))
+                    Check(!(await Call(receiptRead,readFields,3,target:unconfigured)).Allowed,"rectification receipt without keys denied");
+                Check(await Exec("""
+                    UPDATE c06_privacy_resolution_recipient SET withdrawn_at_utc=UTC_TIMESTAMP(6)
+                    WHERE tenant_id=@t AND request_id=@q AND revision=1 AND withdrawn_at_utc IS NULL
+                    """,("t",t),("q",q))==1,"rectification verified recipient withdrawn");
+                await Deny(receiptRead,readFields,"rectification withdrawn recipient denied",3);
+                await Deny(receiptRead,exactFields,"rectification withdrawn explicit receipt denied",3);
+                Check(await Events()==1&&await Executions()==1&&await Consumed()==1&&await Effects()==1&&
+                    Equals(after,await ProfileHash())&&Equals(consumedCounter,await Counter()),
+                    "rectification receipt queries preserve effect proof and profile");
                 Check(Convert.ToInt64(await Scalar("""
                     SELECT COUNT(*) FROM c06_privacy_request WHERE tenant_id=@t AND request_id=@q AND disposition_state='pending'
                     """,("t",t),("q",q)))==1,"rectification is not final legal disposition");

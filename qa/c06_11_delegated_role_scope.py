@@ -492,6 +492,9 @@ HISTORICAL_EDITS["frontend/src/app/pages/identity-workspace.component.html"].app
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].extend([["    private readonly byte[] tokenKey, encryptionKey, loginKey, mailboxHmacKey;","    private readonly byte[] tokenKey, encryptionKey, loginKey, mailboxHmacKey;\n    private readonly Crecisol.Infrastructure.Authorization.C06ProfileRectificationKeys? rectificationKeys;"],["    public async Task<OperationalIdentityResult> ExecuteAsync(OperationalIdentityRequest request, CancellationToken ct)","    // Explicit server-only composition, not registered in the default API.\n    public MySqlOperationalIdentityFlow(string trustedDsn, byte[] tokenKey,\n        byte[] encryptionKey, byte[] loginKey, IOperationalIdentityCrypto crypto, IOperationalPasskeyCrypto passkeys,\n        byte[] mailboxHmacKey, Crecisol.Infrastructure.Authorization.C06ProfileRectificationKeys rectificationKeys)\n        : this(trustedDsn,tokenKey,encryptionKey,loginKey,crypto,passkeys,mailboxHmacKey)\n    {\n        try\n        {\n            ArgumentNullException.ThrowIfNull(rectificationKeys);\n            this.rectificationKeys=rectificationKeys.CloneFor(this.tokenKey,this.encryptionKey,this.loginKey,this.mailboxHmacKey);\n        }\n        catch\n        {\n            Dispose();\n            throw;\n        }\n    }\n\n    public async Task<OperationalIdentityResult> ExecuteAsync(OperationalIdentityRequest request, CancellationToken ct)"],["            or \"privacy/profile-access/catalog\" or \"privacy/profile-access/inspect\" or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\"","            or \"privacy/profile-access/catalog\" or \"privacy/profile-access/inspect\" or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\"\n            or \"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\""],["        CryptographicOperations.ZeroMemory(mailboxHmacKey);","        CryptographicOperations.ZeroMemory(mailboxHmacKey);\n        rectificationKeys?.Dispose();"],["        public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyResolutionSources PrivacyResolutionSources() => new(db, tx);","        public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyResolutionSources PrivacyResolutionSources() => new(db, tx);\n        public Crecisol.Infrastructure.Authorization.MySqlC06ProfileRectificationWriter RectificationWriter(Func<byte[],string,byte[]> protect,Func<byte[],string,byte[]> unprotect) => new(db,tx,protect,unprotect);\n        public Crecisol.Infrastructure.Authorization.MySqlC06ProfileRectificationTerminal RectificationTerminal(Func<byte[],string,byte[]> protect,Func<byte[],string,byte[]> unprotect) => new(db,tx,protect,unprotect);"]])
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].extend([["        // Laboratory role administration: no normative grant.","        // Internal-only exact rectification: no route or normative grant.\n        if (r.Operation is \"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\")\n            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);\n        // Laboratory role administration: no normative grant."]])
 
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["\"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\"","\"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\" or \"privacy/profile-rectification/read\""])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].append(["\"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\"","\"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\" or \"privacy/profile-rectification/read\""])
+
 def main():
     historical_product_end()
     need(subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT).returncode==0,"missing verified base")
@@ -1859,6 +1862,32 @@ def main():
                          ("UPDATE c06_privacy_notice_confirmation SET consumed_at_utc=@now,accepted_step=@step","RectificationTerminal(Protect,Unprotect).StageAndPublishAsync")):
         need(notice_flow.index(before)<notice_flow.index(after),"rectification MFA/effect order drift")
     need("privacy/profile-rectification/" not in transport,"rectification must remain without HTTP")
+    for invariant in ("rectification receipt unavailable before effect","rectification only subject discovers exact receipt",
+                      "rectification exact explicit receipt","rectification resolver cannot read subject receipt",
+                      "rectification same tenant reviewer cannot read receipt","rectification receipt cross tenant denied",
+                      "rectification invented request denied","rectification malformed explicit receipt cannot fall back",
+                      "rectification unrelated explicit receipt denied","rectification untrusted subject selector denied",
+                      "ordinary notice cannot return rectification receipt","profile access cannot return rectification receipt",
+                      "rectification receipt disabled by default","rectification receipt without keys denied",
+                      "rectification withdrawn recipient denied","rectification withdrawn explicit receipt denied",
+                      "rectification receipt queries preserve effect proof and profile"):
+        need(invariant in rectification_flow_test,"rectification receipt oracle missing "+invariant)
+    need("rectification receipt has no HTTP route even with keys and flag" in notice_test and
+         "C06ProfileRectificationPublication" in rectification_flow_test,
+         "rectification receipt closed typed boundary missing")
+    for invariant in ("@rectify=0 OR (q.right_code='rectify' AND q.category_code='profile'",
+                      "successor.revision>n.revision","LoadPreviousNotice(u,scope)",
+                      "recorded.Intent.Effect!=C06PrivacyResolutionEffect.CategoryRectification",
+                      "recorded.Intent.Handler!=C06ProfileRectificationPolicy.Handler",
+                      "recorded.CategoryExecutionId==Guid.Empty",
+                      "recorded.ResponsePublicationId!=DbId(Bytes(row,\"publication_id\"))",
+                      "new C06ProfileRectificationPublication"):
+        need(invariant in notice_flow,"rectification receipt evidence boundary missing "+invariant)
+    rect_receipt_read=notice_flow.split("private async Task<OperationalIdentityResult> C06ReadOwnNotice",1)[1].split(
+        "private async Task<OperationalIdentityResult> C06NoticeTransition",1)[0]
+    need("c05_identity_scoped_profile" not in rect_receipt_read and "Unprotect(" not in rect_receipt_read and
+         "AcceptTotp(" not in rect_receipt_read and "await u.Run(" not in rect_receipt_read,
+         "rectification historical receipt cannot reopen private content or consume MFA")
     for invariant in ("rectification default disabled","rectification enabled without keys denied",
                       "rectification cannot reuse access authority","rectification cannot consume access confirmation",
                       "rectification foreign tenant denied","rectification no HTTP route even with keys and flag",

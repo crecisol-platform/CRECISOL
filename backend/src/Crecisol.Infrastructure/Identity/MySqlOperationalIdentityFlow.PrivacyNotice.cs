@@ -453,7 +453,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         finally{CryptographicOperations.ZeroMemory(data);if(stream.TryGetBuffer(out var buffer))CryptographicOperations.ZeroMemory(buffer.AsSpan());}
     }
 
-    private async Task<OperationalIdentityResult> C06ReadOwnNotice(Unit u,byte[] tenant,byte[] actor,OperationalIdentityRequest r)
+    private async Task<OperationalIdentityResult> C06ReadOwnNotice(Unit u,byte[] tenant,byte[] actor,OperationalIdentityRequest r,bool rectification=false)
     {
         // Two closed selector shapes: own request alone discovers its latest
         // publication; own request plus publicationId reads that exact receipt.
@@ -481,6 +481,11 @@ public sealed partial class MySqlOperationalIdentityFlow
                 WHERE newer_notice.tenant_id=n.tenant_id AND newer_notice.request_id=n.request_id
                   AND newer_notice.revision>n.revision))
               AND q.identity_state='mfa-verified' AND rp.withdrawn_at_utc IS NULL
+              AND (@rectify=0 OR (q.right_code='rectify' AND q.category_code='profile'
+                AND n.status_code=4 AND n.category_execution_id IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM c06_privacy_notice_event successor
+                  WHERE successor.tenant_id=n.tenant_id AND successor.request_id=n.request_id
+                    AND successor.revision>n.revision)))
               AND c.consumed_at_utc=n.recorded_at_utc AND c.accepted_step IS NOT NULL
               AND c.outcome_code=n.status_code AND c.expected_revision=n.revision-1
               AND rp.valid_from_utc<=UTC_TIMESTAMP(6) AND rp.valid_until_utc>UTC_TIMESTAMP(6)
@@ -488,9 +493,27 @@ public sealed partial class MySqlOperationalIdentityFlow
                 AND newer.request_id=rp.request_id AND newer.revision>rp.revision)
             LIMIT 1 FOR SHARE
             """,("t",tenant),("q",request.ToByteArray(true)),("p",publication.ToByteArray(true)),("a",actor),
-            ("latest",latest?1:0));
+            ("latest",latest?1:0),("rectify",rectification?1:0));
         if(row is null)return new(false);
         var status=(C06PrivacyResolutionStatus)Number(row,"status_code");
+        if(rectification)
+        {
+            // A historical receipt contains no profile snapshot. The current
+            // verified recipient and exact latest immutable event are required.
+            var scope=new C06PrivacyReviewScope(DbTenant(tenant),DbActor(actor),request,"rectify","profile");
+            var recorded=await LoadPreviousNotice(u,scope);
+            if(recorded is null||recorded.Intent.Scope!=scope||
+               recorded.Intent.Effect!=C06PrivacyResolutionEffect.CategoryRectification||
+               recorded.Intent.Handler!=C06ProfileRectificationPolicy.Handler||
+               recorded.Status!=C06PrivacyResolutionStatus.CategoryActionRecorded||recorded.Status!=status||
+               recorded.CategoryExecutionId is null||recorded.CategoryExecutionId==Guid.Empty||
+               recorded.ResponsePublicationId!=DbId(Bytes(row,"publication_id"))||
+               recorded.Revision!=Number(row,"revision")||recorded.RecordedAtUtc!=Utc(row,"recorded_at_utc"))
+                return new(false);
+            u.Subject=actor;
+            return new(true,new C06ProfileRectificationPublication(request,recorded.ResponsePublicationId,
+                recorded.Revision,recorded.RecordedAtUtc));
+        }
         if(status is not (C06PrivacyResolutionStatus.EvidenceRequested or C06PrivacyResolutionStatus.Deferred or
             C06PrivacyResolutionStatus.NonApplicabilityResponseRecorded))return new(false);
         u.Subject=actor;
@@ -507,13 +530,14 @@ public sealed partial class MySqlOperationalIdentityFlow
         bool profileAccess=r.Operation is "privacy/profile-access/catalog" or "privacy/profile-access/inspect" or "privacy/profile-access/prepare" or "privacy/profile-access/confirm" or "privacy/profile-access/read";
         if(profileAccess&&Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED")!="true")
             return new(false);
-        bool rectification=r.Operation is "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm";
+        bool rectification=r.Operation is "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm" or "privacy/profile-rectification/read";
         var keySet=rectificationKeys;
         if(rectification&&(keySet is null||
            Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED")!="true"))
             return new(false);
         if(r.Operation=="privacy/profile-access/read")return await C06ReadOwnProfileAccess(u,tenant,actor,r);
         if(r.Operation=="privacy/notice/read")return await C06ReadOwnNotice(u,tenant,actor,r);
+        if(r.Operation=="privacy/profile-rectification/read")return await C06ReadOwnNotice(u,tenant,actor,r,rectification:true);
         if(r.Operation is "privacy/notice/catalog" or "privacy/profile-access/catalog")return await C06NoticeCatalog(u,tenant,actor,account,member,session,factor,idle,r,ct,profileAccess);
         if(r.Operation is "privacy/notice/inspect" or "privacy/profile-access/inspect")return await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,r,ct,profileAccess);
         if(!profileAccess&&!rectification&&r.Operation is not ("privacy/notice/prepare" or "privacy/notice/confirm"))return new(false);
@@ -613,8 +637,8 @@ public sealed partial class MySqlOperationalIdentityFlow
                     var reread=await LoadPreviousNotice(u,i.Scope);
                     if(reread!=applied)throw new InvalidOperationException("Exact rectification history unavailable.");
                     u.Subject=i.Scope.Subject.Value.ToByteArray(true);
-                    return new(true,new C06PrivacyNoticeReceipt(i.Scope.RequestId,applied.ResponsePublicationId,
-                        applied.Revision,applied.Status,applied.RecordedAtUtc));
+                    return new(true,new C06ProfileRectificationPublication(i.Scope.RequestId,applied.ResponsePublicationId,
+                        applied.Revision,applied.RecordedAtUtc));
                 }
                 var eventId=Guid.NewGuid();var publicationId=Guid.NewGuid();
                 var revision=checked(i.ExpectedResolutionRevision+1);var subject=i.Scope.Subject.Value.ToByteArray(true);
