@@ -24,6 +24,7 @@ PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","databas
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoMinimizationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoRestrictionPolicy.cs"}
+PATHS=PATHS | {"database/migrations/049_c06_profile_photo_restriction_execution.sql","database/migrations/049_c06_profile_photo_restriction_execution.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionState.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/ProfilePhotoRestrictionStateFixture.cs","database/tests/c06_11_profile_photo_restriction_execution_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoRestrictionCommitment.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionSources.cs","database/migrations/048_c06_profile_photo_restriction_source.sql","database/migrations/048_c06_profile_photo_restriction_source.down.sql","database/tests/c06_11_profile_photo_restriction_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs"}
 PATHS=PATHS | {"database/migrations/046_c06_profile_photo_minimization_source.sql","database/migrations/046_c06_profile_photo_minimization_source.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationSources.cs","database/tests/c06_11_profile_photo_minimization_source_fixture.sh"}
@@ -1344,6 +1345,48 @@ def main():
          "photo restriction rejected source remains empty" in restriction_fixture and
          'source "$ROOT/database/tests/c06_11_profile_photo_restriction_source_fixture.sh"' in (ROOT/"database/tests/c06_11_privacy_notice_fixture.sh").read_text(encoding="utf-8") and
          "bash -n database/tests/c06_11_profile_photo_restriction_source_fixture.sh" in workflow,"photo restriction MySQL negative gate missing")
+    restriction_execution=(ROOT/"database/migrations/049_c06_profile_photo_restriction_execution.sql").read_text(encoding="utf-8")
+    restriction_execution_down=(ROOT/"database/migrations/049_c06_profile_photo_restriction_execution.down.sql").read_text(encoding="utf-8")
+    restriction_state=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionState.cs").read_text(encoding="utf-8")
+    restriction_state_fixture=(ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/ProfilePhotoRestrictionStateFixture.cs").read_text(encoding="utf-8")
+    restriction_execution_fixture=(ROOT/"database/tests/c06_11_profile_photo_restriction_execution_fixture.sh").read_text(encoding="utf-8")
+    for invariant in ("PRIMARY KEY(tenant_id,subject_account_id)","restriction_revision=1",
+                      "q.right_code='object'","p.effect_code=5","c.consumed_at_utc=NEW.recorded_at_utc",
+                      "rs.recorded_at_utc<=c.issued_at_utc","rs.purpose_rule_ref=pol.purpose_rule_ref",
+                      "trg_c06_ppre_no_update","trg_c06_ppre_no_delete","p.effect_code IN(2,3,4,5)"):
+        need(invariant in restriction_execution,"photo restriction execution DDL invariant missing "+invariant)
+    need("WHERE p.effect_code=5" in restriction_execution_down and
+         "IF EXISTS(SELECT 1 FROM c06_privacy_profile_photo_restriction_execution)" in restriction_execution_down,
+         "photo restriction proof and execution history must survive reversal")
+    previous_shared=(ROOT/"database/migrations/047_c06_profile_photo_minimization_execution.sql").read_text(encoding="utf-8").split("-- Extend only the closed effect alternatives; preserve all 045 guards.",1)[1].lstrip()
+    current_shared=restriction_execution.split("-- Extend only the closed effect alternatives; preserve all 047 guards.",1)[1].lstrip()
+    new_alternatives=re.findall(r"\n       OR \(p\.effect_code=5[\s\S]*?newer_target\.request_id=rt\.request_id AND newer_target\.revision>rt\.revision\)\)\)\)",current_shared)
+    need(len(new_alternatives)==3,"photo restriction must add exactly three closed effect alternatives")
+    for alternative in new_alternatives:
+        need(not any(x in alternative for x in ("photo_png","protected_profile","profile_updated_at_utc","photo_state")),
+             "photo restriction effect must not read or require profile payload")
+    restored=current_shared
+    for alternative in set(new_alternatives):
+        restored=restored.replace(alternative,"")
+    need(restored.replace("p.effect_code IN(2,3,4,5)","p.effect_code IN(2,3,4)")==previous_shared and
+         restriction_execution_down.split("DROP TABLE c06_privacy_profile_photo_restriction_execution;\n",1)[1]==previous_shared[previous_shared.index("DELIMITER $"):],
+         "photo restriction must preserve every earlier proof/publication trigger and restore exact predecessor")
+    for invariant in ("IsolationLevel.Serializable","WHERE tenant_id=@t AND account_id=@a FOR SHARE",
+                      "WHERE tenant_id=@t AND subject_account_id=@a FOR SHARE",
+                      "n.category_execution_id=x.execution_id","c.consumed_at_utc=x.recorded_at_utc",
+                      "return new(new(tenant,subject,0,null,null),now)"):
+        need(invariant in restriction_state,"photo restriction locked state invariant missing "+invariant)
+    need("catch(" not in restriction_state and "protected_profile" not in restriction_state and "photo_png" not in restriction_state,
+         "state lookup errors cannot become absence and no profile bytes are needed")
+    for invariant in ("authoritative absence after actual erase is not restriction","nonmember tenant denied rather than absent",
+                      "weak isolation denied","database permission failure never becomes absence"):
+        need(invariant in restriction_state_fixture,"photo restriction state oracle missing "+invariant)
+    need("photo restriction execution cannot reuse actual erase proof" in restriction_execution_fixture and
+         "photo restriction execution empty reversal" in restriction_execution_fixture and
+         'source "$ROOT/database/tests/c06_11_profile_photo_restriction_execution_fixture.sh"' in (ROOT/"database/tests/c06_11_privacy_notice_fixture.sh").read_text(encoding="utf-8") and
+         'Link="MySqlC06ProfilePhotoRestrictionState.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj").read_text(encoding="utf-8") and
+         "C06_PROFILE_PHOTO_RESTRICTION_STATE_TESTS" in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Program.cs").read_text(encoding="utf-8") and
+         all(p in workflow for p in ["database/migrations/049_c06_profile_photo_restriction_execution.sql","database/migrations/049_c06_profile_photo_restriction_execution.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionState.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/ProfilePhotoRestrictionStateFixture.cs","database/tests/c06_11_profile_photo_restriction_execution_fixture.sh"]),"photo restriction state real gate missing")
     photo_writer=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs").read_text(encoding="utf-8")
     for invariant in ("IsolationLevel.Serializable","WHERE tenant_id=@t AND account_id=@a FOR UPDATE",
                       "MatchesCurrentAsync","ReadVerifiedAsync","FixedTimeEquals(actual,intentHmac.Span)",
