@@ -377,6 +377,82 @@ internal static class PrivacyResolutionContracts
             !photoMutation.ToString().Contains(photoBefore.PhotoCommitment!,StringComparison.Ordinal),
             "photo minimization redacts references and commitments");
 
+        // Synthetic byte vectors calculated independently using Python hmac.
+        static Guid PhotoVectorId(int n)=>Guid.Parse("00000000-0000-0000-0000-"+n.ToString("x12",System.Globalization.CultureInfo.InvariantCulture));
+        var vectorScope=photoIntent.Scope with {Tenant=TenantId.From(PhotoVectorId(1)),
+            Subject=TenantActorId.From(PhotoVectorId(2)),RequestId=PhotoVectorId(3)};
+        var vectorTime=new DateTimeOffset(2026,1,1,0,0,0,TimeSpan.Zero);
+        byte[] photoKey=Enumerable.Range(1,32).Select(n=>(byte)n).ToArray();
+        byte[] photoIntentKey=Enumerable.Range(33,32).Select(n=>(byte)n).ToArray();
+        byte[] photoEnvelope=Enumerable.Range(0,29).Select(n=>(byte)n).ToArray();
+        byte[] photoVector=[9,8,7,6];
+        var vectorSnapshot=C06ProfilePhotoMinimizationCommitment.Snapshot(photoKey,4,vectorScope,vectorTime,2,photoEnvelope,photoVector)??
+            throw new InvalidOperationException("Photo minimization vector denied.");
+        check(vectorSnapshot.ProtectedProfileCommitment=="59BDF350475375D8228173200518C7A0D10208A7D725BFBDDE9DFA48595D2A50"&&
+            vectorSnapshot.PhotoCommitment=="99B6BE065940BA325FBC1BBA47C2F70941D8296E1CFB20836B720A2A67CA7342",
+            "photo minimization independent canonical content HMAC vectors");
+        var vectorSource=new C06ProfilePhotoMinimizationSource(vectorScope,new(PhotoVectorId(4),2),new(PhotoVectorId(5),3),
+            C06ProfilePhotoMinimizationPolicy.Handler,PhotoVectorId(6),PhotoVectorId(7),PhotoVectorId(8),
+            vectorSnapshot,vectorTime.AddMinutes(1),true);
+        var vectorMac=C06ProfilePhotoMinimizationCommitment.Source(photoKey,vectorSource)??
+            throw new InvalidOperationException("Photo minimization source vector denied.");
+        check(Convert.ToHexString(vectorMac)=="EBF4E8692EC8E219EF4B85C9E4EE4461F10D867DC81D44A7A4C0596A781F4E45",
+            "photo minimization independent canonical source HMAC vector");
+        check(C06ProfilePhotoMinimizationCommitment.MatchesSource(photoKey,vectorSource,vectorSnapshot,vectorMac),
+            "photo minimization source authenticates exact current row");
+        var vectorAfter=C06ProfilePhotoMinimizationCommitment.Snapshot(photoKey,4,vectorScope,vectorTime.AddMinutes(1),0,photoEnvelope,[]);
+        check(vectorAfter is not null&&vectorAfter.ProtectedProfileCommitment==vectorSnapshot.ProtectedProfileCommitment&&
+            vectorAfter.PhotoCommitment is null,"photo minimization unchanged profile HMAC across photo removal");
+        foreach(var invalidSource in new[]{
+            vectorSource with {Plan=new(PhotoVectorId(9),2)},vectorSource with {Target=new(PhotoVectorId(9),3)},
+            vectorSource with {PhotoRemovalEvidenceId=PhotoVectorId(9)},vectorSource with {PlanApprovalEvidenceId=PhotoVectorId(9)},
+            vectorSource with {TargetVerificationEvidenceId=PhotoVectorId(9)},vectorSource with {CurrentVerified=false}})
+            check(!C06ProfilePhotoMinimizationCommitment.MatchesSource(photoKey,invalidSource,vectorSnapshot,vectorMac),
+                "photo minimization substituted source MAC denied");
+        var newPhoto=C06ProfilePhotoMinimizationCommitment.Snapshot(photoKey,4,vectorScope,vectorTime,2,photoEnvelope,[9,8,7,5]);
+        check(!C06ProfilePhotoMinimizationCommitment.MatchesSource(photoKey,vectorSource,newPhoto,vectorMac),
+            "photo minimization changed photo bytes denied");
+        var changedEnvelope=(byte[])photoEnvelope.Clone();changedEnvelope[0]^=1;
+        var newEnvelope=C06ProfilePhotoMinimizationCommitment.Snapshot(photoKey,4,vectorScope,vectorTime,2,changedEnvelope,photoVector);
+        check(!C06ProfilePhotoMinimizationCommitment.MatchesSource(photoKey,vectorSource,newEnvelope,vectorMac),
+            "photo minimization changed encrypted profile denied");
+        foreach(var changedScope in new[]{vectorScope with {Tenant=otherTenant},vectorScope with {Subject=otherSubject},
+            vectorScope with {RequestId=Guid.NewGuid()}})
+            check(!C06ProfilePhotoMinimizationCommitment.MatchesSource(photoKey,vectorSource,
+                C06ProfilePhotoMinimizationCommitment.Snapshot(photoKey,4,changedScope,vectorTime,2,photoEnvelope,photoVector),vectorMac),
+                "photo minimization content HMAC bound to scope");
+        check(!C06ProfilePhotoMinimizationCommitment.MatchesSource(photoIntentKey,vectorSource,vectorSnapshot,vectorMac)&&
+            !C06ProfilePhotoMinimizationCommitment.MatchesSource(photoKey,vectorSource,vectorSnapshot,new byte[32]),
+            "photo minimization wrong key or empty MAC denied");
+        check(C06ProfilePhotoMinimizationCommitment.Snapshot(photoKey,4,vectorScope,vectorTime,0,photoEnvelope,photoVector) is null&&
+            C06ProfilePhotoMinimizationCommitment.Snapshot(photoKey,4,vectorScope,vectorTime,2,photoEnvelope,[]) is null&&
+            C06ProfilePhotoMinimizationCommitment.Snapshot(new byte[32],4,vectorScope,vectorTime,2,photoEnvelope,photoVector) is null,
+            "photo minimization rejects invalid byte and key shape");
+        var actualBefore=C06ProfilePhotoMinimizationCommitment.Snapshot(photoKey,4,photoIntent.Scope,
+            photoBefore.UpdatedAtUtc,2,photoEnvelope,photoVector)??throw new InvalidOperationException("Photo intent vector denied.");
+        var actualSource=photoSource with {ApprovedBefore=actualBefore};
+        var actualMac=C06ProfilePhotoMinimizationCommitment.Source(photoKey,actualSource)??
+            throw new InvalidOperationException("Photo intent source denied.");
+        var prepMac=C06ProfilePhotoMinimizationCommitment.ConfirmationIntent(photoIntentKey,photoKey,
+            minimization with {Proof=null},actualSource,actualBefore,actualMac);
+        var confirmMac=C06ProfilePhotoMinimizationCommitment.ConfirmationIntent(photoIntentKey,photoKey,
+            minimization,actualSource,actualBefore,actualMac);
+        check(prepMac is {Length:32}&&confirmMac is {Length:32}&&CryptographicOperations.FixedTimeEquals(prepMac,confirmMac),
+            "photo minimization intent stable before and after consumed MFA");
+        check(C06ProfilePhotoMinimizationCommitment.ConfirmationIntent(photoKey,photoKey,minimization,actualSource,actualBefore,actualMac) is null&&
+            C06ProfilePhotoMinimizationCommitment.ConfirmationIntent(photoIntentKey,photoKey,
+                minimization with {Proof=minimization.Proof! with {SessionId=Guid.NewGuid()}},actualSource,actualBefore,actualMac) is null&&
+            C06ProfilePhotoMinimizationCommitment.ConfirmationIntent(photoIntentKey,photoKey,
+                minimization with {Basis=minimization.Basis with {Hold=C06PrivacyHold.Active}},actualSource,actualBefore,actualMac) is null,
+            "photo minimization intent rejects reused key foreign MFA or active hold");
+        var changedAuthority=C06ProfilePhotoMinimizationCommitment.ConfirmationIntent(photoIntentKey,photoKey,
+            minimization with {Authority=minimization.Authority with {ApprovalEvidenceId=Guid.NewGuid()}},actualSource,actualBefore,actualMac);
+        check(changedAuthority is null||!CryptographicOperations.FixedTimeEquals(prepMac!,changedAuthority),
+            "photo minimization intent binds independent authority evidence");
+        foreach(var sensitivePhoto in new byte[]?[]{photoKey,photoIntentKey,photoEnvelope,photoVector,changedEnvelope,
+            vectorMac,actualMac,prepMac,confirmMac,changedAuthority})
+            if(sensitivePhoto is not null)CryptographicOperations.ZeroMemory(sensitivePhoto);
+
         // Specific rectification handler: a generic positive resolution
         // decision is insufficient to overwrite any actual profile data.
         var correction=Build("rectify","profile",C06PrivacyReviewOutcome.FurtherReview);

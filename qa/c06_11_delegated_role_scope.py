@@ -23,6 +23,7 @@ PATHS=PATHS | {"database/migrations/041_c06_root_governance_event.sql","database
 PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","database/migrations/042_c06_privacy_profile_access.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoMinimizationPolicy.cs"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs"}
@@ -1208,6 +1209,25 @@ def main():
                       "rectification logs redact profile and identifiers"):
         need(invariant in resolution_tests,"rectification contract oracle missing "+invariant)
     need("backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs" in workflow,"rectification gate missing")
+    photo_commitment=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs").read_text(encoding="utf-8")
+    for invariant in ('"CRECISOL/C06/profile-photo-minimization/profile/v1"u8',
+                      '"CRECISOL/C06/profile-photo-minimization/photo/v1"u8',
+                      '"CRECISOL/C06/profile-photo-minimization/source/v1"u8',
+                      '"CRECISOL/C06/profile-photo-minimization/confirmation-intent/v1"u8',
+                      "source.ApprovedBefore!=lockedSnapshot","CryptographicOperations.FixedTimeEquals(actual,storedSourceMac)",
+                      "CryptographicOperations.FixedTimeEquals(intentKey,sourceKey)",
+                      "CryptographicOperations.ZeroMemory(stream.GetBuffer())","C06ProfilePhotoMinimizationPolicy.PlanAfterMfa"):
+        need(invariant in photo_commitment,"photo minimization commitment missing "+invariant)
+    for invariant in ("photo minimization independent canonical content HMAC vectors",
+                      "photo minimization independent canonical source HMAC vector",
+                      "photo minimization unchanged profile HMAC across photo removal",
+                      "photo minimization changed encrypted profile denied","photo minimization changed photo bytes denied",
+                      "photo minimization intent stable before and after consumed MFA",
+                      "photo minimization intent rejects reused key foreign MFA or active hold"):
+        need(invariant in resolution_tests,"photo minimization commitment oracle missing "+invariant)
+    need("backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs" in workflow and
+         'Link="C06ProfilePhotoMinimizationCommitment.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj").read_text(encoding="utf-8"),
+         "photo minimization commitment exact code must run in contract gate")
     rectification_binding=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs").read_text(encoding="utf-8")
     for invariant in ('"CRECISOL/C06/profile-rectification-source/v1"u8',
                       "V(b.Plan);V(b.Target);V(b.Handler);","G(b.ReplacementEvidenceId)",
