@@ -472,3 +472,42 @@ test('C06 late photo minimization response cannot reopen refreshed panel',async(
   await expect(section.getByText('Fotografía retirada del perfil',{exact:true})).toHaveCount(0);
   await expect(section.getByRole('button',{name:'Consultar recibo de supresión de fotografía',exact:true})).toHaveCount(0);
 });
+
+test('C06 photo minimization pagehide invalidates delayed receipt for the same reopened request',async({page})=>{
+  const section=await setupPhotoMinimizationReceipt(page);
+  const endpoint='**/api/v1/identity/privacy/profile-photo-minimization/read';
+  const fresh={...photoMinimizationReceipt,publicationId:'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',revision:'9007199254740995'};
+  let release!:()=>void,reads=0;
+  const delayed=new Promise<void>(resolve=>{release=resolve;});
+  await page.route(endpoint,async route=>{
+    expect(route.request().postDataJSON()).toEqual({requestId});
+    if(++reads===1){await delayed;await route.fulfill({json:photoMinimizationReceipt});}
+    else await route.fulfill({json:fresh});
+  });
+  const button=section.getByRole('button',{name:'Consultar recibo de supresión de fotografía',exact:true});
+  const panel=section.getByRole('region',{name:'Recibo de supresión de fotografía'});
+  try{
+    await button.click();
+    await expect(panel.getByText('Verificando el recibo protegido…')).toBeVisible();
+    await expect.poll(()=>reads).toBe(1);
+    await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    await expect(panel).toHaveCount(0);
+    await button.click();
+    await expect(panel.getByText('Fotografía retirada del perfil',{exact:true})).toBeVisible();
+    await panel.getByText('Ver referencia de supresión').click();
+    await expect(panel.getByText(fresh.publicationId,{exact:true})).toBeVisible();
+    await expect(panel.getByText(fresh.revision,{exact:true})).toBeVisible();
+    const response=page.waitForResponse(r=>r.url().endsWith('/privacy/profile-photo-minimization/read'));
+    release();
+    const old=await response;
+    expect(await old.finished()).toBeNull();
+    expect(await old.json()).toEqual(photoMinimizationReceipt);
+    // Let the delivered response and the following Angular render complete.
+    await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    await expect(panel.getByText(fresh.publicationId,{exact:true})).toBeVisible();
+    await expect(panel.getByText(fresh.revision,{exact:true})).toBeVisible();
+    await expect(panel.getByText(photoMinimizationReceipt.publicationId,{exact:true})).toHaveCount(0);
+    await expect(panel.getByText(photoMinimizationReceipt.revision,{exact:true})).toHaveCount(0);
+    expect(reads).toBe(2);
+  }finally{release();}
+});
