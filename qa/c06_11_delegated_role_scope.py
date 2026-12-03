@@ -25,6 +25,7 @@ PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificatio
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoMinimizationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs"}
 PATHS=PATHS | {"database/migrations/046_c06_profile_photo_minimization_source.sql","database/migrations/046_c06_profile_photo_minimization_source.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationSources.cs","database/tests/c06_11_profile_photo_minimization_source_fixture.sh"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs"}
@@ -1249,6 +1250,23 @@ def main():
     need('source "$ROOT/database/tests/c06_11_profile_photo_minimization_source_fixture.sh"' in (ROOT/"database/tests/c06_11_privacy_notice_fixture.sh").read_text(encoding="utf-8") and
          "bash -n database/tests/c06_11_profile_photo_minimization_source_fixture.sh" in workflow and all(p in workflow for p in ["database/migrations/046_c06_profile_photo_minimization_source.sql","database/migrations/046_c06_profile_photo_minimization_source.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationSources.cs","database/tests/c06_11_profile_photo_minimization_source_fixture.sh"]),
          "photo minimization source gate missing")
+    photo_writer=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs").read_text(encoding="utf-8")
+    for invariant in ("IsolationLevel.Serializable","WHERE tenant_id=@t AND account_id=@a FOR UPDATE",
+                      "MatchesCurrentAsync","ReadVerifiedAsync","FixedTimeEquals(actual,intentHmac.Span)",
+                      "HasConsumedProofAsync","ps.recorded_at_utc<=c.issued_at_utc","p.effect_code=4",
+                      "LIMIT 1 FOR SHARE","SET photo_state=0,photo_png=NULL,updated_at_utc=@now",
+                      "AND updated_at_utc=@oldtime AND protected_profile=@old","AND photo_state=2 AND photo_png=@photo",
+                      "FixedTimeEquals(observed.ProtectedProfile,old.ProtectedProfile)",
+                      "C06ProfilePhotoMinimizationPolicy.MatchesApplied"):
+        need(invariant in photo_writer,"photo minimization writer boundary missing "+invariant)
+    need("CommitAsync(" not in photo_writer and "BeginTransaction" not in photo_writer and
+         "SET protected_profile" not in photo_writer,"photo minimization writer cannot commit or rewrite protected profile")
+    photo_writer_tests=(ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/ProfileRectificationSourcesFixture.cs").read_text(encoding="utf-8")
+    for invariant in ("photo minimization writer weak isolation denied","photo minimization writer missing consumed proof denied"):
+        need(invariant in photo_writer_tests,"photo minimization writer oracle missing "+invariant)
+    need("photo minimization cross-effect witness is a committed live rectification with photo" in photo_fixture,
+         "photo minimization cross-effect negative must use a proven nonempty witness")
+    need("backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs" in workflow,"photo minimization writer workflow missing")
     rectification_binding=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs").read_text(encoding="utf-8")
     for invariant in ('"CRECISOL/C06/profile-rectification-source/v1"u8',
                       "V(b.Plan);V(b.Target);V(b.Handler);","G(b.ReplacementEvidenceId)",

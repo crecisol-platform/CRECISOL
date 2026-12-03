@@ -74,6 +74,7 @@ on:
       - 'database/migrations/046_c06_profile_photo_minimization_source.sql'
       - 'database/migrations/046_c06_profile_photo_minimization_source.down.sql'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationSources.cs'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs'
       - 'database/tests/c06_11_profile_photo_minimization_source_fixture.sh'
       - 'database/tests/c06_11_profile_rectification_source_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs'
