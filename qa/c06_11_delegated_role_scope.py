@@ -1837,7 +1837,7 @@ def main():
     for invariant in ("rectification default disabled","rectification enabled without keys denied",
                       "rectification cannot reuse access authority","rectification cannot consume access confirmation",
                       "rectification foreign tenant denied","rectification no HTTP route even with keys and flag",
-                      "rectification denials preserve access proof and event"):
+                      "rectification denials preserve fresh access proof, MFA counter and publication"):
         need(invariant in notice_test,"rectification integration negative oracle missing "+invariant)
 
     profile_sql=(ROOT/"database/migrations/042_c06_privacy_profile_access.sql").read_text(encoding="utf-8")
