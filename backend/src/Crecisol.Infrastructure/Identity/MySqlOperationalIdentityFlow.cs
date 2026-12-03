@@ -18,6 +18,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
     private readonly byte[] tokenKey, encryptionKey, loginKey, mailboxHmacKey;
     private readonly Crecisol.Infrastructure.Authorization.C06ProfileRectificationKeys? rectificationKeys;
     private readonly Crecisol.Infrastructure.Authorization.C06ProfilePhotoMinimizationKeys? photoMinimizationKeys;
+    private readonly Crecisol.Infrastructure.Authorization.C06ProfilePhotoRestrictionKeys? photoRestrictionKeys;
     private readonly IOperationalIdentityCrypto crypto;
     private readonly IOperationalPasskeyCrypto passkeys;
     private readonly string quotaDsn;
@@ -87,6 +88,29 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         byte[] mailboxHmacKey,Crecisol.Infrastructure.Authorization.C06ProfilePhotoMinimizationKeys photoKeys)=>
         new(trustedDsn,tokenKey,encryptionKey,loginKey,crypto,passkeys,mailboxHmacKey,photoKeys);
 
+    // Explicit disposable laboratory only. No default DI or HTTP mapping.
+    private MySqlOperationalIdentityFlow(string trustedDsn,byte[] tokenKey,byte[] encryptionKey,byte[] loginKey,
+        IOperationalIdentityCrypto crypto,IOperationalPasskeyCrypto passkeys,byte[] mailboxHmacKey,
+        Crecisol.Infrastructure.Authorization.C06ProfilePhotoRestrictionKeys restrictionKeys)
+        : this(trustedDsn,tokenKey,encryptionKey,loginKey,crypto,passkeys,mailboxHmacKey)
+    {
+        try
+        {
+            ArgumentNullException.ThrowIfNull(restrictionKeys);
+            var cfg=new MySqlConnectionStringBuilder(trustedDsn);
+            if(cfg.Server!="127.0.0.1"||cfg.Port is 0 or 3306||
+               cfg.UserID is not ("c06_privacy_notice_test" or "c06_privacy_notice_rollback_test"))
+                throw new InvalidOperationException("Disposable photo restriction laboratory principal required.");
+            photoRestrictionKeys=restrictionKeys.CloneFor(this.tokenKey,this.encryptionKey,this.loginKey,this.mailboxHmacKey);
+        }
+        catch{Dispose();throw;}
+    }
+
+    public static MySqlOperationalIdentityFlow CreatePhotoRestrictionLab(string trustedDsn,byte[] tokenKey,
+        byte[] encryptionKey,byte[] loginKey,IOperationalIdentityCrypto crypto,IOperationalPasskeyCrypto passkeys,
+        byte[] mailboxHmacKey,Crecisol.Infrastructure.Authorization.C06ProfilePhotoRestrictionKeys restrictionKeys)=>
+        new(trustedDsn,tokenKey,encryptionKey,loginKey,crypto,passkeys,mailboxHmacKey,restrictionKeys);
+
     public async Task<OperationalIdentityResult> ExecuteAsync(OperationalIdentityRequest request, CancellationToken ct)
     {
         if (Interlocked.Increment(ref queuedRequests) > 64)
@@ -114,6 +138,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
             or "privacy/profile-access/catalog" or "privacy/profile-access/inspect" or "privacy/profile-access/prepare" or "privacy/profile-access/confirm" or "privacy/profile-access/read"
             or "privacy/profile-rectification/catalog" or "privacy/profile-rectification/inspect" or "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm" or "privacy/profile-rectification/read"
             or "privacy/profile-photo-minimization/catalog" or "privacy/profile-photo-minimization/inspect" or "privacy/profile-photo-minimization/prepare" or "privacy/profile-photo-minimization/confirm" or "privacy/profile-photo-minimization/read"
+            or "privacy/profile-photo-restriction/prepare" or "privacy/profile-photo-restriction/confirm"
             or "owner/roles/prepare" or "owner/roles/confirm"
             or "owner/roles/catalog"
             or "owner/ceilings/prepare" or "owner/ceilings/confirm"
@@ -281,6 +306,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         CryptographicOperations.ZeroMemory(mailboxHmacKey);
         rectificationKeys?.Dispose();
         photoMinimizationKeys?.Dispose();
+        photoRestrictionKeys?.Dispose();
     }
     public override string ToString() => "MySqlOperationalIdentityFlow[redacted]";
     private sealed record ProofPayload(string Mailbox, string Binding);
@@ -312,6 +338,10 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         public Crecisol.Infrastructure.Authorization.MySqlC06ProfileRectificationTerminal RectificationTerminal(Func<byte[],string,byte[]> protect,Func<byte[],string,byte[]> unprotect) => new(db,tx,protect,unprotect);
         public Crecisol.Infrastructure.Authorization.MySqlC06ProfilePhotoMinimizationWriter PhotoMinimizationWriter()=>new(db,tx);
         public Crecisol.Infrastructure.Authorization.MySqlC06ProfilePhotoMinimizationTerminal PhotoMinimizationTerminal()=>new(db,tx);
+        public Crecisol.Infrastructure.Authorization.MySqlC06ProfilePhotoRestrictionTerminal PhotoRestrictionTerminal()=>new(db,tx);
+        public Task<Crecisol.Domain.Authorization.C06LockedProfilePhotoRestriction?> ReadPhotoRestrictionStateAsync(
+            Crecisol.Domain.Authorization.C06PrivacyReviewScope scope,DateTimeOffset now)=>
+            new Crecisol.Infrastructure.Authorization.MySqlC06ProfilePhotoRestrictionState(db,tx).ReadLockedAsync(scope.Tenant,scope.Subject,now,ct);
         public Crecisol.Infrastructure.Authorization.MySqlC06OwnerAuthoritySources OwnerAuthoritySources() => new(db, tx);
         public Crecisol.Infrastructure.Authorization.MySqlC06SubordinateCeilingSources EffectiveCeilingSources() => new(db, tx);
         public async Task<int> Run(string sql, params (string, object)[] parameters)

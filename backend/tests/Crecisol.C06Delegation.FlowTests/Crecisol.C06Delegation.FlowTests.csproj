@@ -10,6 +10,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs" Link="C06ProfileRectificationCommitment.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs" Link="C06ProfilePhotoMinimizationCommitment.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoRestrictionCommitment.cs" Link="C06ProfilePhotoRestrictionCommitment.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs" Link="C06ProfileRectificationReplacementEnvelope.cs" />
     <ProjectReference Include="../../src/Crecisol.Api/Crecisol.Api.csproj" />
     <ProjectReference Include="../../src/Crecisol.Infrastructure/Crecisol.Infrastructure.csproj" />

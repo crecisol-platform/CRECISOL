@@ -20,7 +20,7 @@ namespace Crecisol.C06Delegation.FlowTests;
 // the real server paths. Never treat this as legal disposition or live data.
 internal static class ProfileRectificationFlowFixture
 {
-    internal static async Task Run(bool photoMinimization=false)
+    internal static async Task Run(bool photoMinimization=false,bool photoRestriction=false)
     {
         static MySqlConnectionStringBuilder Isolated(string variable,string principal)
         {
@@ -52,8 +52,9 @@ internal static class ProfileRectificationFlowFixture
         }
         var accounts=FixtureIds("C06_RECT_ACCOUNTS");var members=FixtureIds("C06_RECT_MEMBERS");
         var rectKeys=Enumerable.Range(0,4).Select(_=>RandomNumberGenerator.GetBytes(32)).ToArray();
-        var rectFlag=photoMinimization?"CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED":"CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED";
-        var right=photoMinimization?"erase":"rectify";var effectCode=photoMinimization?4:3;
+        if(photoMinimization&&photoRestriction)throw new InvalidOperationException("One fixture effect required.");
+        var rectFlag=photoRestriction?"CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED":"CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED";
+        var right=photoRestriction?"object":photoMinimization?"erase":"rectify";var effectCode=photoRestriction?5:photoMinimization?4:3;
         var resolverHttp=photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED";
         var receiptHttp=photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RECEIPT_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED";
         var factorIds=Enumerable.Range(0,4).Select(_=>Key(Guid.NewGuid())).ToArray();
@@ -120,12 +121,17 @@ internal static class ProfileRectificationFlowFixture
             }
             var crypto=new OperationalIdentityCrypto(new Argon2idPasswordHasher(PasswordHashingPolicy.Default,
                 new KnownCompromisedPasswordScreen()));
-            using var keySet=photoMinimization?null:new C06ProfileRectificationKeys(1,rectKeys[0],1,rectKeys[1],rectKeys[2],rectKeys[3]);
+            using var keySet=photoMinimization||photoRestriction?null:new C06ProfileRectificationKeys(1,rectKeys[0],1,rectKeys[1],rectKeys[2],rectKeys[3]);
             using var photoKeys=photoMinimization?new C06ProfilePhotoMinimizationKeys(1,rectKeys[0],rectKeys[2],rectKeys[3]):null;
-            using var flow=photoMinimization
+            using var restrictionKeys=photoRestriction?new C06ProfilePhotoRestrictionKeys(1,rectKeys[0],rectKeys[2],rectKeys[3]):null;
+            using var flow=photoRestriction
+                ?MySqlOperationalIdentityFlow.CreatePhotoRestrictionLab(runtime.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox,restrictionKeys!)
+                :photoMinimization
                 ?MySqlOperationalIdentityFlow.CreatePhotoMinimizationLab(runtime.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox,photoKeys!)
                 :new MySqlOperationalIdentityFlow(runtime.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox,keySet!);
-            using var rollbackFlow=photoMinimization
+            using var rollbackFlow=photoRestriction
+                ?MySqlOperationalIdentityFlow.CreatePhotoRestrictionLab(rollback.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox,restrictionKeys!)
+                :photoMinimization
                 ?MySqlOperationalIdentityFlow.CreatePhotoMinimizationLab(rollback.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox,photoKeys!)
                 :new MySqlOperationalIdentityFlow(rollback.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox,keySet!);
             using var intakeFlow=new MySqlOperationalIdentityFlow(intake.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox);
@@ -161,7 +167,7 @@ internal static class ProfileRectificationFlowFixture
                 "actual subject photograph saved");
             CryptographicOperations.ZeroMemory(pixels);
             var intakeFields=new Dictionary<string,string>(StringComparer.Ordinal)
-                {["requestKey"]=Guid.NewGuid().ToString("D"),["right"]=right,["category"]="profile",["reason"]=photoMinimization?"Synthetic optional photo removal":"Synthetic name correction"};
+                {["requestKey"]=Guid.NewGuid().ToString("D"),["right"]=right,["category"]="profile",["reason"]=photoRestriction?"Synthetic optional photo processing objection":photoMinimization?"Synthetic optional photo removal":"Synthetic name correction"};
             var intakePrepared=await Call("privacy/requests/prepare",intakeFields,3,target:intakeFlow);
             Check(intakePrepared.Allowed&&intakePrepared.Value is C06PrivacyPreparation,"rectification genuine intake prepare");
             var received=await Call("privacy/requests/confirm",Confirm(intakeFields,(C06PrivacyPreparation)intakePrepared.Value!,Code(3)),3,target:intakeFlow);
@@ -178,16 +184,17 @@ internal static class ProfileRectificationFlowFixture
                  retention_rule_ref,valid_from_utc,valid_until_utc)
                 VALUES(@t,@id,@rev,@right,'profile',@ref,@ref,@ref,@ref,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 20 MINUTE)
                 """,("t",t),("id",policy),("rev",policyRev),("ref",policyRef),("right",right))==1,"rectification synthetic independent policy");
+            var restrictionPurpose=Guid.NewGuid();
             async Task<byte[]> AppendBasis(long revision)
             {
-                var basisId=Key(Guid.NewGuid());
+                var basisId=Key(Guid.NewGuid());var basisRef=Key(Guid.NewGuid());
                 Check(await Exec("""
                     INSERT INTO c06_privacy_review_basis
                     (tenant_id,request_id,basis_id,revision,policy_id,policy_revision,identity_ref,purpose_ref,legal_ref,
                      retention_ref,hold_ref,verification_ref,applicability,retention_state,retain_until_utc,hold_state,evaluated_at_utc)
-                    VALUES(@t,@q,@id,@rev,@policy,@pr,@ref,@ref,@ref,@ref,@ref,@ref,1,1,NULL,1,UTC_TIMESTAMP(6))
+                    VALUES(@t,@q,@id,@rev,@policy,@pr,@ref,@purpose,@ref,@ref,@ref,@ref,1,@retention,NULL,@hold,UTC_TIMESTAMP(6))
                     """,("t",t),("q",q),("id",basisId),("rev",revision),("policy",policy),("pr",policyRev),
-                    ("ref",Key(Guid.NewGuid())))==1,"rectification independent basis revision "+revision);
+                    ("ref",basisRef),("purpose",photoRestriction?Key(restrictionPurpose):basisRef),("retention",photoRestriction?3:1),("hold",photoRestriction?2:1))==1,"rectification independent basis revision "+revision);
                 return basisId;
             }
             var basis=await AppendBasis(1);
@@ -221,7 +228,7 @@ internal static class ProfileRectificationFlowFixture
             Check(attested.Allowed&&attested.Value is C06PrivacyReviewReceipt {Revision:2,Outcome:C06PrivacyReviewOutcome.FurtherReview},
                 "rectification independent attestation MFA");
             var attestation=Key(((C06PrivacyReviewReceipt)attested.Value!).EventId);
-            var handler=photoMinimization?C06ProfilePhotoMinimizationPolicy.Handler:C06ProfileRectificationPolicy.Handler;
+            var handler=photoRestriction?C06ProfilePhotoRestrictionPolicy.Handler:photoMinimization?C06ProfilePhotoMinimizationPolicy.Handler:C06ProfileRectificationPolicy.Handler;
             var plan=Guid.NewGuid();var targetId=Guid.NewGuid();var verified=Guid.NewGuid();
             var approved=Guid.NewGuid();var replacement=Guid.NewGuid();
             Check(await Exec("""
@@ -271,6 +278,122 @@ internal static class ProfileRectificationFlowFixture
                 previousTime=reader.GetDateTime(2);previousState=Convert.ToInt32(reader.GetValue(3));
             }
             Check(previousState==2&&previousPhoto.Length>0,"rectification original photo present");
+            if(photoRestriction)
+            {
+                var objectScope=new C06PrivacyReviewScope(TenantId.From(new Guid(t,true)),
+                    TenantActorId.From(new Guid(accounts[3],true)),request,"object","profile");
+                var recorded=new DateTimeOffset(DateTime.SpecifyKind((DateTime)(await Scalar("SELECT UTC_TIMESTAMP(6)"))!,DateTimeKind.Utc));
+                var absence=new C06ProfilePhotoRestrictionState(objectScope.Tenant,objectScope.Subject,0,null,null);
+                var source=new C06ProfilePhotoRestrictionSource(objectScope,new(plan,1),new(targetId,1),
+                    handler,approved,verified,new Guid(policyRef,true),restrictionPurpose,replacement,absence,recorded,true);
+                var sourceMac=C06ProfilePhotoRestrictionCommitment.Source(rectKeys[0],1,source,recorded)
+                    ??throw new InvalidOperationException("Synthetic restriction source denied.");
+                try
+                {
+                    const string prepare="privacy/profile-photo-restriction/prepare",confirm="privacy/profile-photo-restriction/confirm";
+                    var fields=new Dictionary<string,string>(StringComparer.Ordinal)
+                        {["requestId"]=request.ToString("D"),["expectedRevision"]="0",["planRevision"]="1",
+                         ["recipientRevision"]="1",["authorityRevision"]="1",["attestationRevision"]="2"};
+                    var readFields=new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=request.ToString("D")};
+                    async Task<long> Count(string sql)=>Convert.ToInt64(await Scalar(sql,("t",t),("q",q)));
+                    Task<long> Events()=>Count("SELECT COUNT(*) FROM c06_privacy_notice_event WHERE tenant_id=@t AND request_id=@q");
+                    Task<long> Executions()=>Count("SELECT COUNT(*) FROM c06_privacy_profile_photo_restriction_execution WHERE tenant_id=@t AND request_id=@q");
+                    Task<long> Consumed()=>Count("SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE tenant_id=@t AND request_id=@q AND consumed_at_utc IS NOT NULL");
+                    async Task<long> Effects()=>Convert.ToInt64(await Scalar("""
+                        SELECT COUNT(*) FROM c05_identity_audit WHERE tenant_id=@t AND subject_account_id=@a
+                          AND action_code='privacy/profile-photo-restriction/effect' AND outcome_code=1
+                        """,("t",t),("a",accounts[3])));
+                    Task<object?> Counter()=>Scalar("SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f",
+                        ("a",accounts[2]),("f",factorIds[2]));
+                    Task<object?> ProfileHash()=>Scalar("""
+                        SELECT SHA2(CONCAT(HEX(protected_profile),':',photo_state,':',HEX(photo_png),':',updated_at_utc),256)
+                        FROM c05_identity_scoped_profile WHERE tenant_id=@t AND account_id=@a
+                        """,("t",t),("a",accounts[3]));
+                    var before=await ProfileHash();var counter=await Counter();
+                    async Task Unchanged(string label)=>Check(await Events()==0&&await Executions()==0&&
+                        await Consumed()==0&&await Effects()==0&&Equals(counter,await Counter())&&Equals(before,await ProfileHash()),label);
+                    await Deny(prepare,fields,"restriction missing source denied");
+                    Check(await Exec("""
+                        INSERT INTO c06_privacy_profile_photo_restriction_source
+                        (tenant_id,request_id,plan_revision,plan_id,target_revision,target_id,subject_account_id,
+                         plan_approval_ref,target_verification_ref,restriction_approval_id,purpose_rule_ref,purpose_evidence_ref,
+                         commitment_key_version,source_commitment,recorded_at_utc)
+                        VALUES(@t,@q,1,@plan,1,@target,@a,@approval,@verified,@restriction,@rule,@purpose,1,@mac,@now)
+                        """,("t",t),("q",q),("plan",Key(plan)),("target",Key(targetId)),("a",accounts[3]),
+                        ("approval",Key(approved)),("verified",Key(verified)),("restriction",Key(replacement)),
+                        ("rule",policyRef),("purpose",Key(restrictionPurpose)),("mac",sourceMac),("now",recorded.UtcDateTime))==1,
+                        "restriction authentic source after real intake assessment and attestation");
+                    await Unchanged("restriction source alone has no applied state");
+                    Environment.SetEnvironmentVariable(rectFlag,null);
+                    await Deny(prepare,fields,"restriction disabled by default");
+                    Environment.SetEnvironmentVariable(rectFlag,"true");
+                    using(var unconfigured=new MySqlOperationalIdentityFlow(runtime.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox))
+                        Check(!(await Call(prepare,fields,target:unconfigured)).Allowed,"restriction keys required");
+                    var wrongMaterial=RandomNumberGenerator.GetBytes(32);
+                    try
+                    {
+                        using var wrongKeys=new C06ProfilePhotoRestrictionKeys(1,wrongMaterial,rectKeys[2],rectKeys[3]);
+                        using var wrongFlow=MySqlOperationalIdentityFlow.CreatePhotoRestrictionLab(runtime.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox,wrongKeys);
+                        Check(!(await Call(prepare,fields,target:wrongFlow)).Allowed,"restriction incorrect source key denied");
+                    }
+                    finally{CryptographicOperations.ZeroMemory(wrongMaterial);}
+                    bool restrictionKeyRejected=false;
+                    try
+                    {
+                        using var reused=new C06ProfilePhotoRestrictionKeys(1,tokenKey,rectKeys[2],rectKeys[3]);
+                        using var badFlow=MySqlOperationalIdentityFlow.CreatePhotoRestrictionLab(runtime.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox,reused);
+                    }
+                    catch(InvalidOperationException ex) when(ex.Message=="Photo restriction and identity key separation required.")
+                    {restrictionKeyRejected=true;}
+                    Check(restrictionKeyRejected,"restriction identity key reuse denied");
+                    await Deny(prepare,fields,"restriction subject cannot resolve",3);
+                    await Deny(prepare,fields,"restriction assessor cannot resolve",0);
+                    await Deny(prepare,fields,"restriction attester cannot resolve",1);
+                    await Deny(prepare,fields,"restriction foreign tenant denied",2,"delegation-b.example.test");
+                    await Deny(prepare,Change(fields,"planRevision","2"),"restriction stale plan denied");
+                    await Deny(prepare,Change(fields,"subjectAccountId",Guid.NewGuid().ToString("D")),"restriction untrusted subject denied");
+                    await Deny("privacy/notice/prepare",fields,"restriction cannot become ordinary notice");
+                    await Deny("privacy/profile-access/prepare",fields,"restriction cannot disclose");
+                    await using(var wire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+                    {
+                        using var response=await wire.Send(prepare,fields,tokens[2],browser:true);
+                        Check(response.StatusCode==HttpStatusCode.NotFound,"restriction deliberately no HTTP route");
+                    }
+                    var proof=await Prepare(prepare,fields,2);
+                    var step=TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow);
+                    var acceptedCodes=Enumerable.Range(-2,5).Select(offset=>TotpSha1Verifier.ComputeCode(seeds[2],step+offset)).ToHashSet(StringComparer.Ordinal);
+                    var bad=Enumerable.Range(0,1000000).Select(n=>n.ToString("D6",CultureInfo.InvariantCulture)).First(c=>!acceptedCodes.Contains(c));
+                    await Deny(confirm,Confirm(fields,proof,bad),"restriction incorrect TOTP denied");
+                    await Unchanged("restriction wrong TOTP preserves all state");
+                    var publicationDenied=false;
+                    try{await Call(confirm,Confirm(fields,proof,Code(2)),target:rollbackFlow);}
+                    catch(MySqlException ex) when(ex.Number==1142&&ex.Message.Contains("c06_privacy_notice_event",StringComparison.Ordinal))
+                    {publicationDenied=true;}
+                    Check(publicationDenied,"restriction exact final publication INSERT privilege denied");
+                    await Unchanged("restriction late failure rolls back MFA audit execution and publication");
+                    var command=Confirm(fields,proof,Code(2));
+                    async Task<OperationalIdentityResult> Compete()=>await Call(confirm,command);
+                    var attempts=await Task.WhenAll(Compete(),Compete());
+                    Check(attempts.Count(x=>x.Allowed)==1&&attempts.Count(x=>!x.Allowed)==1&&attempts.All(x=>x.Value is null),
+                        "restriction concurrent confirmation exactly one winner and no user receipt");
+                    Check(await Events()==1&&await Executions()==1&&await Consumed()==1&&await Effects()==1&&
+                        !Equals(counter,await Counter()),"restriction exactly one genuine committed MFA audit execution publication");
+                    Check(Equals(before,await ProfileHash())&&Convert.ToInt64(await Scalar("""
+                        SELECT COUNT(*) FROM c05_identity_scoped_profile WHERE tenant_id=@t AND account_id=@a
+                          AND protected_profile=@cipher AND photo_png=@photo AND photo_state=2 AND updated_at_utc=@time
+                        """,("t",t),("a",accounts[3]),("cipher",previousCipher),("photo",previousPhoto),("time",previousTime)))==1,
+                        "restriction preserves exact ciphertext photo and timestamp");
+                    await Deny(confirm,command,"restriction proof replay denied");
+                    await Deny("privacy/notice/read",readFields,"restriction no ordinary notice receipt",3);
+                    await Deny("privacy/profile-access/read",readFields,"restriction no subject access receipt",3);
+                    Check(Convert.ToInt64(await Scalar("""
+                        SELECT COUNT(*) FROM c06_privacy_request WHERE tenant_id=@t AND request_id=@q AND disposition_state='pending'
+                        """,("t",t),("q",q)))==1,"restriction no final legal disposition");
+                    Console.WriteLine($"PASS C06-11 PHOTO RESTRICTION FLOW MYSQL checks={checks}; genuine isolated MFA and durable register only; enforcement not active");
+                }
+                finally{foreach(var bytes in new[]{previousCipher,previousPhoto,sourceMac})CryptographicOperations.ZeroMemory(bytes);}
+                return;
+            }
             if(photoMinimization)
             {
                 // The shared setup above issued real intake and independent

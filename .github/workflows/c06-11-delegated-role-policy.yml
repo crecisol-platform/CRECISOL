@@ -35,6 +35,8 @@ on:
       - 'backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoRestrictionPolicy.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationKeys.cs'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoRestrictionKeys.cs'
+      - 'database/tests/c06_11_profile_photo_restriction_flow_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationKeys.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs'
@@ -351,6 +353,7 @@ jobs:
       - run: bash -n database/tests/c06_11_profile_photo_minimization_source_fixture.sh
       - run: bash -n database/tests/c06_11_profile_photo_restriction_source_fixture.sh
       - run: bash -n database/tests/c06_11_profile_photo_restriction_execution_fixture.sh
+      - run: bash -n database/tests/c06_11_profile_photo_restriction_flow_fixture.sh
       - run: C06_DELEGATION_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: C06_OWNER_ROLE_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: bash -n database/tests/c06_11_owner_ceiling_flow_fixture.sh
