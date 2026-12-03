@@ -195,17 +195,17 @@ run_rectification_sources current
 # The metadata-only principal remains unable to read the encrypted
 # replacement. A second disposable principal has SELECT-only envelope access.
 rect_replacement_password="$(openssl rand -hex 24)"
-sql "CREATE USER 'c06_rectification_replacement_test'@'%' IDENTIFIED BY '$rect_replacement_password';
+sql "CREATE USER 'c06_rect_replacement_test'@'%' IDENTIFIED BY '$rect_replacement_password';
  GRANT SELECT(tenant_id,request_id,account_id,right_code,category_code,identity_state)
-   ON crecisol_c05.c06_privacy_request TO 'c06_rectification_replacement_test'@'%';
+   ON crecisol_c05.c06_privacy_request TO 'c06_rect_replacement_test'@'%';
  GRANT SELECT(tenant_id,account_id,updated_at_utc,photo_state)
-   ON crecisol_c05.c05_identity_scoped_profile TO 'c06_rectification_replacement_test'@'%';"
+   ON crecisol_c05.c05_identity_scoped_profile TO 'c06_rect_replacement_test'@'%';"
 for table in c06_privacy_profile_rectification_source c06_privacy_resolution_plan c06_privacy_resolution_target c06_privacy_review_policy c06_privacy_review_basis c06_privacy_review_event c06_privacy_review_provenance "$rect_replacement_table"; do
-  sql "GRANT SELECT ON crecisol_c05.$table TO 'c06_rectification_replacement_test'@'%'"
+  sql "GRANT SELECT ON crecisol_c05.$table TO 'c06_rect_replacement_test'@'%'"
 done
 run_rectification_replacement() {
   C06_PROFILE_RECTIFICATION_SOURCE_PHASE="replacement-$1" \
-  C06_RECTIFICATION_SOURCE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_rectification_replacement_test;Password=$rect_replacement_password;SslMode=None;Pooling=False" \
+  C06_RECTIFICATION_SOURCE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_rect_replacement_test;Password=$rect_replacement_password;SslMode=None;Pooling=False" \
   C06_RECTIFICATION_VECTOR_KEY="$rect_key_hex" \
   C06_RECTIFICATION_VECTOR_PROFILE="$rect_profile_hex" \
   C06_RECTIFICATION_VECTOR_PHOTO="$rect_photo_hex" \
@@ -303,7 +303,7 @@ assert "SELECT COUNT(*) FROM $rect_replacement_table" "1" "withdrawn replacement
 if error="$(apply "$rect_replacement_down" 2>&1)"; then echo "FAIL populated replacement reversal" >&2; exit 1; fi
 [[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 rectification replacement history must be preserved"* ]]
 assert "SELECT COUNT(*) FROM $rect_replacement_table" "1" "replacement populated reversal preserves envelope"
-sql "DROP USER 'c06_rectification_source_test'@'%','c06_rectification_replacement_test'@'%'"
+sql "DROP USER 'c06_rectification_source_test'@'%','c06_rect_replacement_test'@'%'"
 unset rect_reader_password rect_replacement_password rect_key_hex rect_encryption_key_hex rect_profile_hex rect_photo_hex rect_replacement_hex
 assert "$rect_profile_hash_sql" "$rect_before" "rectification source never changes profile"
 

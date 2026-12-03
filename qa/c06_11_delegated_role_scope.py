@@ -1773,6 +1773,13 @@ def main():
     for invariant in ("replacement principal cannot append terminal evidence","rectification terminal weak isolation denied",
                       "rectification terminal missing consumed proof denied"):
         need(invariant in rectification_reader_test,"rectification terminal negative oracle missing "+invariant)
+    fixture_users=re.findall(r"CREATE USER '([^']+)'@",rectification_fixture)
+    need(len(fixture_users)==2 and all(1<=len(name)<=32 for name in fixture_users)
+         and "c06_rect_replacement_test" in fixture_users
+         and '"c06_rect_replacement_test"' in rectification_reader_test
+         and "c06_rectification_replacement_test" not in rectification_fixture
+         and "c06_rectification_replacement_test" not in rectification_reader_test,
+         "rectification disposable MySQL principals must obey identifier length and exact identity")
     need("run_rectification_replacement terminal" in rectification_fixture and "backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationTerminal.cs" in workflow and
          'Link="MySqlC06ProfileRectificationTerminal.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj").read_text(encoding="utf-8"),
          "rectification terminal exact source gate missing")

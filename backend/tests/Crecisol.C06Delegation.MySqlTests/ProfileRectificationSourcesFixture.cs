@@ -42,7 +42,7 @@ internal static class ProfileRectificationSourcesFixture
         var cfg=new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("C06_RECTIFICATION_SOURCE_DSN")??
             throw new InvalidOperationException("Disposable rectification source DSN required."));
         if(cfg.Server!="127.0.0.1"||cfg.Port is 0 or 3306||cfg.Database!="crecisol_c05"||
-           cfg.UserID!=(replacementPhase?"c06_rectification_replacement_test":"c06_rectification_source_test"))
+           cfg.UserID!=(replacementPhase?"c06_rect_replacement_test":"c06_rectification_source_test"))
             throw new InvalidOperationException("Only isolated rectification source fixture allowed.");
         await using var db=new MySqlConnection(cfg.ConnectionString);await db.OpenAsync();
         var ct=CancellationToken.None;int checks=0;
