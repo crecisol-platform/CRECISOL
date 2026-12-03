@@ -1582,7 +1582,7 @@ def main():
          "notice schema cannot execute category effects")
     for invariant in ("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",'r.Host.EndsWith(".example.test",StringComparison.Ordinal)',
                       "r.Fields.Count!=names.Length+(confirming?2:0)","q.account_id<>@a",
-                      "au.effect_code=1 AND au.revoked_at_utc IS NULL","ledger.ReadLatestAsync(scope,ct)",
+                      "au.effect_code=@effect AND au.revoked_at_utc IS NULL","ledger.ReadLatestAsync(scope,ct)",
                       "ledger.ReadExactAsync(scope,t.Revision-1,t.PreviousEventId,ct)","foreach(var e in new[]{a,t})",
                       "c.intent_hmac=ev.intent_hmac AND c.consumed_at_utc=ev.recorded_at_utc",
                       "C06PrivacyResolutionPolicy.CanPrepare(evidence)","PrivacyResolutionSources().MatchesCurrentAsync",
@@ -1593,6 +1593,12 @@ def main():
                       "var stored=await LoadPreviousNotice(u,i.Scope)","stored!=decision",
                       "n.subject_account_id=@a","newer.revision>rp.revision","rp.withdrawn_at_utc IS NULL"):
         need(invariant in notice_flow,"notice flow security guard missing "+invariant)
+    evidence_loader=notice_flow.split("private async Task<C06LockedPrivacyResolutionEvidence?> LoadNoticeEvidence",1)[1].split("if(receipt is null||u.VerifiedHost is null)return null;",1)[0]
+    for invariant in ("au.effect_code=@effect AND au.revoked_at_utc IS NULL",
+                      '("effect",restriction?5:minimization?4:rectification?3:profileAccess?2:1)',
+                      "if((profileAccess?1:0)+(rectification?1:0)+(minimization?1:0)+(restriction?1:0)>1)return null;",
+                      "au.revision=(SELECT latest.revision", "au.valid_from_utc<=UTC_TIMESTAMP(6) AND au.valid_until_utc>UTC_TIMESTAMP(6)"):
+        need(invariant in evidence_loader,"notice evidence exact effect, exclusivity or live authority guard missing "+invariant)
     ordered=("FixedTimeEquals","AcceptTotp(u,actor,stepFactor,selection.Code!,activate:false)",
              "UPDATE c06_privacy_notice_confirmation SET consumed_at_utc=@now,accepted_step=@step",
              "C06PrivacyResolutionPolicy.CanExecute(proved)","INSERT INTO c06_privacy_notice_event","stored!=decision")
