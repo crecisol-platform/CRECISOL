@@ -401,7 +401,7 @@ internal static class ProfileRectificationFlowFixture
                         "photo minimization discovery creates no proof");
                     await PhotoUnchanged("photo minimization HTTP discovery has no effect");
                     var photoProof=await Prepare(photoPrepare,photoFields,2);
-                    string photoWireProof;
+                    C06PrivacyPreparation photoWireProof;
                     using(var response=await photoWire.Send(photoPrepare,photoFields,tokens[2],browser:true))
                     {
                         Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},"photo minimization HTTP actual preparation");
@@ -409,7 +409,9 @@ internal static class ProfileRectificationFlowFixture
                         var item=json.RootElement;
                         Check(item.EnumerateObject().Select(p=>p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(new[]{"challenge","expiresAtUtc"})&&
                             item.GetProperty("expiresAtUtc").GetDateTimeOffset()>DateTimeOffset.UtcNow,"photo minimization HTTP challenge only");
-                        photoWireProof=item.GetProperty("challenge").GetString()??throw new InvalidOperationException("Missing photo wire challenge.");
+                        var challenge=item.GetProperty("challenge").GetString();
+                        Check(challenge is {Length:64}&&challenge.All(Uri.IsHexDigit),"photo minimization HTTP canonical challenge");
+                        photoWireProof=new(challenge!,item.GetProperty("expiresAtUtc").GetDateTimeOffset());
                     }
                     await PhotoWireDeny(photoPrepare,Change(photoFields,"expectedRevision","00"),HttpStatusCode.BadRequest,"photo minimization HTTP rejects noncanonical revision");
                     await PhotoWireDeny(photoConfirm,Confirm(photoFields,photoWireProof,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),HttpStatusCode.BadRequest,"photo minimization HTTP rejects recovery code");
