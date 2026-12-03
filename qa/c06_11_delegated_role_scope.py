@@ -21,6 +21,7 @@ PATHS=PATHS | {"database/migrations/040_c06_root_mfa_evidence.sql","database/mig
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootMfaProofLedger.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/RootMfaProofFixture.cs","database/tests/c06_11_root_mfa_proof_fixture.sh"}
 PATHS=PATHS | {"database/migrations/041_c06_root_governance_event.sql","database/migrations/041_c06_root_governance_event.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceWriter.cs"}
 PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","database/migrations/042_c06_privacy_profile_access.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs"}
+PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
 
 PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyProfileAccessHttpContract.cs","docs/c06/C06_11_CATALOGO_ACCESO_PERFIL_V1.json"}
 
@@ -1119,6 +1120,28 @@ def main():
     need("PrivacyResolutionContracts.Run(Check,review,attesting);" in resolution_runner and
          "PrivacyResolutionContracts.cs" in workflow and "C06PrivacyResolutionPolicy.cs" in workflow,
          "resolution domain contracts not wired into the real .NET gate")
+    rectification=(ROOT/"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs").read_text(encoding="utf-8")
+    for invariant in ("C06PrivacyResolutionPolicy.CanExecute(evidence)","C06PrivacyResolutionPolicy.CanPrepare(evidence)",
+                      'i.Scope.Right!="rectify"','i.Scope.Category!="profile"',
+                      "source.Target!=target.Version","source.PlanApprovalEvidenceId!=evidence.Plan.ApprovalEvidenceId",
+                      "source.TargetVerificationEvidenceId!=target.VerificationEvidenceId",
+                      "source.ApprovedBefore!=lockedBefore","lockedBefore.UpdatedAtUtc>=evidence.NowUtc",
+                      "basis.Hold!=C06PrivacyHold.Clear","PrivateDisplayName.Parse(value)",
+                      "DisplayName=name.Value,UpdatedAtUtc=evidence.NowUtc",
+                      "observedAfter==expected.After","not_a_receipt"):
+        need(invariant in rectification,"rectification exact source/handler invariant missing "+invariant)
+    for forbidden in ("MySqlConnector","Microsoft.AspNetCore","HttpClient","System.IO","System.Net",
+                      "Environment.GetEnvironmentVariable"):
+        need(forbidden not in rectification,"rectification domain dependency drift "+forbidden)
+    for invariant in ("rectification exact independently verified display name prepares",
+                      "rectification changes exactly display name and timestamp",
+                      "rectification exact readback matches approved effect",
+                      "active hold requires a preservation handler","stale or substituted exact profile snapshot",
+                      "unsafe, noncanonical or no-op replacement","rectification denies partial or substituted readback",
+                      "rectification logs redact profile and identifiers"):
+        need(invariant in resolution_tests,"rectification contract oracle missing "+invariant)
+    need("backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs" in workflow,"rectification gate missing")
+
     resolution_source=(ROOT/"database/migrations/032_c06_privacy_resolution_evidence.sql").read_text(encoding="utf-8")
     resolution_down=(ROOT/"database/migrations/032_c06_privacy_resolution_evidence.down.sql").read_text(encoding="utf-8")
     resolution_fixture=(ROOT/"database/tests/c06_11_privacy_resolution_sources_fixture.sh").read_text(encoding="utf-8")

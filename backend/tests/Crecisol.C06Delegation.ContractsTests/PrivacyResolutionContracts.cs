@@ -234,5 +234,113 @@ internal static class PrivacyResolutionContracts
         check(!first.ToString().Contains(s0.RequestId.ToString(),StringComparison.OrdinalIgnoreCase)&&
             !valid.Intent.ToString().Contains(i0.Recipient.Id.ToString(),StringComparison.OrdinalIgnoreCase),
             "resolution logging redacts identifiers");
+
+        // Specific rectification handler: a generic positive resolution
+        // decision is insufficient to overwrite any actual profile data.
+        var correction=Build("rectify","profile",C06PrivacyReviewOutcome.FurtherReview);
+        var correctionTarget=correction.Target??throw new InvalidOperationException("Missing rectification fixture target.");
+        var correctionIntent=correction.Intent with {Handler=C06ProfileRectificationPolicy.Handler};
+        correction=correction with {Intent=correctionIntent,
+            Plan=correction.Plan with {Handler=C06ProfileRectificationPolicy.Handler},
+            Target=correctionTarget with {Handler=C06ProfileRectificationPolicy.Handler},
+            Proof=Proof(correctionIntent)};
+        var before=new C06ProfileRectificationSnapshot(correctionIntent.Scope,now.AddMinutes(-10),
+            "Nombre anterior","es-HN","America/Tegucigalpa",2,new string('A',64));
+        var approved=new C06ProfileRectificationSource(correctionIntent.Scope,correctionIntent.Plan,
+            correctionTarget.Version,C06ProfileRectificationPolicy.Handler,correction.Plan.ApprovalEvidenceId,
+            correctionTarget.VerificationEvidenceId,before,"Nombre corregido",now,true);
+        check(C06ProfileRectificationPolicy.CanPrepare(correction with {Proof=null},approved,before),
+            "rectification exact independently verified display name prepares");
+        var mutation=C06ProfileRectificationPolicy.PlanAfterMfa(correction,approved,before)??
+            throw new InvalidOperationException("Rectification fixture unexpectedly denied.");
+        check(mutation.Before==before&&mutation.After==before with
+            {DisplayName="Nombre corregido",UpdatedAtUtc=now},"rectification changes exactly display name and timestamp");
+        check(C06ProfileRectificationPolicy.MatchesApplied(correction,approved,before,mutation,mutation.After),
+            "rectification exact readback matches approved effect");
+        var withoutPhoto=before with {PhotoState=0,PhotoCommitment=null,DisplayName=""};
+        var initialName=C06ProfileRectificationPolicy.PlanAfterMfa(correction,
+            approved with {ApprovedBefore=withoutPhoto},withoutPhoto);
+        check(initialName is not null&&initialName.After.PhotoState==0&&initialName.After.PhotoCommitment is null,
+            "rectification preserves legitimate absent photo and blank original name");
+
+        void DenyCorrection(C06LockedPrivacyResolutionEvidence? evidence,C06ProfileRectificationSource? source,
+            C06ProfileRectificationSnapshot? row,string label)=>
+            check(C06ProfileRectificationPolicy.PlanAfterMfa(evidence,source,row) is null,"rectification denies "+label);
+        DenyCorrection(null,approved,before,"missing resolution evidence");
+        DenyCorrection(correction,null,before,"missing approved source");
+        DenyCorrection(correction,approved,null,"missing locked profile");
+        DenyCorrection(correction with {Proof=null},approved,before,"missing consumed MFA");
+        DenyCorrection(correction with {Proof=correction.Proof! with {SessionId=Guid.NewGuid()}},approved,before,
+            "foreign MFA session");
+        DenyCorrection(correction with {Authority=correction.Authority with {RevokedAtUtc=now}},approved,before,
+            "revoked independent resolver");
+        DenyCorrection(Build("access","profile",C06PrivacyReviewOutcome.FurtherReview),approved,before,"access is not rectification");
+        DenyCorrection(Build("rectify","identity",C06PrivacyReviewOutcome.FurtherReview),approved,before,"identity is not profile");
+        DenyCorrection(correction with {Basis=correction.Basis with {Hold=C06PrivacyHold.Active}},approved,before,
+            "active hold requires a preservation handler");
+        DenyCorrection(correction with {Basis=correction.Basis with {Retention=C06PrivacyRetention.Indefinite}},
+            approved,before,"mandatory retention requires a preservation handler");
+        DenyCorrection(correction with {Basis=correction.Basis with {Retention=C06PrivacyRetention.RetainUntil,
+            RetainUntilUtc=now.AddHours(1)}},approved,before,"unelapsed retention");
+        check(C06ProfileRectificationPolicy.PlanAfterMfa(correction with {Basis=correction.Basis with
+            {Retention=C06PrivacyRetention.RetainUntil,RetainUntilUtc=now.AddHours(-1)}},approved,before) is not null,
+            "rectification allows elapsed verified retention");
+
+        foreach(var wrong in new[]{
+            approved with {Scope=approved.Scope with {Tenant=otherTenant}},
+            approved with {Scope=approved.Scope with {Subject=otherSubject}},
+            approved with {Scope=approved.Scope with {RequestId=Guid.NewGuid()}},
+            approved with {Plan=Ref()},approved with {Target=Ref()},approved with {Handler=Ref()},
+            approved with {PlanApprovalEvidenceId=Guid.NewGuid()},
+            approved with {TargetVerificationEvidenceId=Guid.NewGuid()},
+            approved with {CurrentVerified=false},approved with {VerifiedAtUtc=now.AddSeconds(-1)},
+            approved with {VerifiedAtUtc=now.ToOffset(TimeSpan.FromHours(1))}
+        })DenyCorrection(correction,wrong,before,"substituted or stale source");
+
+        foreach(var wrong in new[]{
+            before with {Scope=before.Scope with {Tenant=otherTenant}},
+            before with {Scope=before.Scope with {Subject=otherSubject}},
+            before with {UpdatedAtUtc=before.UpdatedAtUtc.AddTicks(10)},
+            before with {DisplayName="Otra versión"},before with {Language="en"},
+            before with {TimeZone="UTC"},before with {PhotoCommitment=new string('B',64)}
+        })DenyCorrection(correction,approved,wrong,"stale or substituted exact profile snapshot");
+
+        foreach(var invalid in new[]{
+            before with {PhotoState=1,PhotoCommitment=null},
+            before with {PhotoState=2,PhotoCommitment=null},
+            before with {PhotoCommitment=new string('0',64)},
+            before with {PhotoState=0},
+            before with {UpdatedAtUtc=now},
+            before with {UpdatedAtUtc=before.UpdatedAtUtc.AddTicks(1)},
+            before with {UpdatedAtUtc=before.UpdatedAtUtc.ToOffset(TimeSpan.FromHours(1))},
+            before with {Language="invalid"},before with {TimeZone=""},
+            before with {TimeZone="../bad"}
+        })DenyCorrection(correction,approved with {ApprovedBefore=invalid},invalid,"invalid approved profile shape");
+
+        foreach(var invalidName in new[]{"","A",new string('N',81)," Nombre válido","Nombre  válido",
+            "Nombre\u202Ealterado","Nombre\ncontrol","A\u0301lvaro","<script>","\u0301\u0302",before.DisplayName})
+            DenyCorrection(correction,approved with {ReplacementDisplayName=invalidName},before,
+                "unsafe, noncanonical or no-op replacement");
+
+        foreach(var wrongAfter in new[]{
+            mutation.After with {DisplayName=before.DisplayName},
+            mutation.After with {Language="en"},mutation.After with {TimeZone="UTC"},
+            mutation.After with {PhotoCommitment=new string('B',64)},
+            mutation.After with {PhotoState=0,PhotoCommitment=null},
+            mutation.After with {UpdatedAtUtc=now.AddTicks(10)},
+            mutation.After with {UpdatedAtUtc=now.ToOffset(TimeSpan.FromHours(1))},
+            mutation.After with {Scope=before.Scope with {Subject=otherSubject}}
+        })check(!C06ProfileRectificationPolicy.MatchesApplied(correction,approved,before,mutation,wrongAfter),
+            "rectification denies partial or substituted readback");
+        check(!C06ProfileRectificationPolicy.MatchesApplied(correction,approved,before,
+            mutation with {Intent=mutation.Intent with {Plan=Ref()}},mutation.After),
+            "rectification denies fabricated mutation");
+        check(!C06ProfileRectificationPolicy.MatchesApplied(correction with {Proof=null},approved,before,mutation,mutation.After),
+            "rectification cannot verify applied state without MFA");
+        check(new[]{before.ToString(),approved.ToString(),mutation.ToString()}.All(s=>
+            !s.Contains(before.DisplayName,StringComparison.Ordinal)&&!s.Contains(approved.ReplacementDisplayName,StringComparison.Ordinal)&&
+            !s.Contains(correctionIntent.Scope.RequestId.ToString(),StringComparison.OrdinalIgnoreCase)),
+            "rectification logs redact profile and identifiers");
+
     }
 }
