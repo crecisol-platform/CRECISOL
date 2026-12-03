@@ -27,8 +27,8 @@ internal static class C06ProfileRectificationCommitment
     private static bool Version(C06PrivacyVersionRef? value)=>
         value is not null&&value.Id!=Guid.Empty&&value.Revision>0;
 
-    private static bool Valid(C06ProfileRectificationBinding? b,
-        ReadOnlySpan<byte> profileEnvelope,ReadOnlySpan<byte> photo,ReadOnlySpan<byte> replacementEnvelope)
+    // Shared canonical metadata: preserve the original commitment v1 bytes.
+    internal static bool ValidBinding(C06ProfileRectificationBinding? b)
     {
         if(b?.Scope is not {Tenant:not null,Subject:not null} scope||
            scope.Tenant.Value==Guid.Empty||scope.Subject.Value==Guid.Empty||scope.RequestId==Guid.Empty||
@@ -36,9 +36,28 @@ internal static class C06ProfileRectificationCommitment
            b.Handler!=C06ProfileRectificationPolicy.Handler||
            b.PlanApprovalEvidenceId==Guid.Empty||b.TargetVerificationEvidenceId==Guid.Empty||
            b.ReplacementEvidenceId==Guid.Empty||b.ProfileUpdatedAtUtc.Offset!=TimeSpan.Zero||
-           b.ProfileUpdatedAtUtc<=DateTimeOffset.UnixEpoch||b.ProfileUpdatedAtUtc.UtcDateTime.Ticks%10!=0||
-           profileEnvelope.Length is <29 or >2048||replacementEnvelope.Length is <29 or >1024)return false;
-        return b.PhotoState==0?photo.IsEmpty:b.PhotoState==2&&photo.Length is >=1 and <=24576;
+           b.ProfileUpdatedAtUtc<=DateTimeOffset.UnixEpoch||b.ProfileUpdatedAtUtc.UtcDateTime.Ticks%10!=0)return false;
+        return b.PhotoState is 0 or 2;
+    }
+
+    private static bool Valid(C06ProfileRectificationBinding? b,
+        ReadOnlySpan<byte> profileEnvelope,ReadOnlySpan<byte> photo,ReadOnlySpan<byte> replacementEnvelope)
+    {
+        if(!ValidBinding(b)||profileEnvelope.Length is <29 or >2048||
+           replacementEnvelope.Length is <29 or >1024)return false;
+        return b!.PhotoState==0?photo.IsEmpty:photo.Length is >=1 and <=24576;
+    }
+
+    internal static void WriteBinding(BinaryWriter writer,C06ProfileRectificationBinding b)
+    {
+        void G(Guid value)=>writer.Write(value.ToByteArray(bigEndian:true));
+        void V(C06PrivacyVersionRef value){G(value.Id);writer.Write(value.Revision);}
+        G(b.Scope.Tenant.Value);G(b.Scope.Subject.Value);G(b.Scope.RequestId);
+        writer.Write("rectify"u8);writer.Write((byte)0);
+        writer.Write("profile"u8);writer.Write((byte)0);
+        V(b.Plan);V(b.Target);V(b.Handler);
+        G(b.PlanApprovalEvidenceId);G(b.TargetVerificationEvidenceId);G(b.ReplacementEvidenceId);
+        writer.Write(b.ProfileUpdatedAtUtc.UtcDateTime.Ticks);writer.Write((byte)b.PhotoState);
     }
 
     internal static byte[]? Compute(ReadOnlySpan<byte> key,C06ProfileRectificationBinding? binding,
@@ -55,16 +74,9 @@ internal static class C06ProfileRectificationCommitment
         {
             using(var writer=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true))
             {
-                void G(Guid value)=>writer.Write(value.ToByteArray(bigEndian:true));
-                void V(C06PrivacyVersionRef value){G(value.Id);writer.Write(value.Revision);}
                 void Blob(ReadOnlySpan<byte> value){writer.Write(value.Length);writer.Write(value);}
                 writer.Write("CRECISOL/C06/profile-rectification-source/v1"u8);writer.Write((byte)0);
-                G(b.Scope.Tenant.Value);G(b.Scope.Subject.Value);G(b.Scope.RequestId);
-                writer.Write("rectify"u8);writer.Write((byte)0);
-                writer.Write("profile"u8);writer.Write((byte)0);
-                V(b.Plan);V(b.Target);V(b.Handler);
-                G(b.PlanApprovalEvidenceId);G(b.TargetVerificationEvidenceId);G(b.ReplacementEvidenceId);
-                writer.Write(b.ProfileUpdatedAtUtc.UtcDateTime.Ticks);writer.Write((byte)b.PhotoState);
+                WriteBinding(writer,b);
                 Blob(profileEnvelope);Blob(photo);Blob(replacementEnvelope);
             }
             return HMACSHA256.HashData(key,stream.GetBuffer().AsSpan(0,checked((int)stream.Length)));

@@ -60,7 +60,7 @@ public static class C06ProfileRectificationPolicy
         row.TimeZone.All(c=>char.IsAsciiLetterOrDigit(c)||c is '/' or '_' or '+' or '-')&&
         PhotoMatchesShape(row);
 
-    private static PrivateDisplayName? CorrectedName(string? value)
+    public static PrivateDisplayName? ParseReplacement(string? value)
     {
         // The operational encrypted profile has an 80 UTF-16-unit limit.
         // Reuse the existing stricter private-display-name value object;
@@ -116,7 +116,7 @@ public static class C06ProfileRectificationPolicy
             !(basis.Retention==C06PrivacyRetention.RetainUntil&&
               basis.RetainUntilUtc is { } until&&until<=evidence.NowUtc)))return null;
 
-        var name=CorrectedName(source.ReplacementDisplayName);
+        var name=ParseReplacement(source.ReplacementDisplayName);
         if(name is null||name.Value==lockedBefore.DisplayName)return null;
         return new(i,lockedBefore,lockedBefore with
         {DisplayName=name.Value,UpdatedAtUtc=evidence.NowUtc});

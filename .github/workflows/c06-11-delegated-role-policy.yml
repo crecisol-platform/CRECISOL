@@ -30,6 +30,7 @@ on:
       - 'backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs'
       - 'backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs'
       - 'backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs'
       - 'backend/src/Crecisol.Application/Identity/C06PrivacyRequestContracts.cs'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyRequestHttpContract.cs'

@@ -11,5 +11,6 @@
     <!-- Execute exact internal pure commitment source; no infrastructure project or DB dependency. -->
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06RootIntentCommitment.cs" Link="C06RootIntentCommitment.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs" Link="C06ProfileRectificationCommitment.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs" Link="C06ProfileRectificationReplacementEnvelope.cs" />
   </ItemGroup>
 </Project>

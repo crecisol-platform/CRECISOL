@@ -23,6 +23,7 @@ PATHS=PATHS | {"database/migrations/041_c06_root_governance_event.sql","database
 PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","database/migrations/042_c06_privacy_profile_access.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs"}
 PATHS=PATHS | {"database/migrations/043_c06_profile_rectification_source.sql","database/migrations/043_c06_profile_rectification_source.down.sql","database/tests/c06_11_profile_rectification_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/ProfileRectificationSourcesFixture.cs"}
 
@@ -1158,6 +1159,23 @@ def main():
     need("backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs" in workflow and
          'Link="C06ProfileRectificationCommitment.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj").read_text(encoding="utf-8"),
          "rectification source commitment must execute its exact infrastructure source")
+    rectification_envelope=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs").read_text(encoding="utf-8")
+    for invariant in ("CRECISOL/C06/profile-rectification-replacement/v1",
+                      "C06ProfileRectificationCommitment.WriteBinding(writer,binding)",
+                      "C06ProfileRectificationPolicy.ParseReplacement","new AesGcm(key,TagLength)",
+                      "RandomNumberGenerator.Fill","PlainLength=256","envelope.Length!=EnvelopeLength",
+                      "CryptographicOperations.ZeroMemory(plain)","keyVersion"):
+        need(invariant in rectification_envelope,"rectification authenticated replacement invariant missing "+invariant)
+    for invariant in ("rectification replacement independent AES-GCM vector",
+                      "rectification replacement fixed size and random nonce",
+                      "rectification replacement foreign or stale AAD denied",
+                      "rectification replacement altered envelope denied",
+                      "rectification replacement new nonce cannot replace approved envelope"):
+        need(invariant in resolution_tests,"rectification replacement oracle missing "+invariant)
+    need("backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs" in workflow and
+         'Link="C06ProfileRectificationReplacementEnvelope.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj").read_text(encoding="utf-8"),
+         "rectification authenticated replacement must execute exact source")
+
 
 
     resolution_source=(ROOT/"database/migrations/032_c06_privacy_resolution_evidence.sql").read_text(encoding="utf-8")

@@ -414,6 +414,74 @@ internal static class PrivacyResolutionContracts
             check(deniedKey,"rectification source rejects zero key");
             check(!binding.ToString().Contains(binding.Scope.RequestId.ToString(),StringComparison.OrdinalIgnoreCase),
                 "rectification binding logging redacts references");
+
+            // Independent Python AES-GCM vector, synthetic key/name only.
+            var sealedVector=Convert.FromHexString("01000102030405060708090A0B4F97B7745F4CEF4736627ACCAFBA7A63C94A5F6BABE3B6F9B7ECDBB60FFF3385B43927E1F1B97E1BD80BAB31A462BA6A29837C3642BEBC0CC4A7A99511329769036748BFEAAB131102926BEEAB4B9FAB08299E98C735CC1ED98CB73C60B9D1AB7C6A48FE336060FA03229649E27B253AFCBFAC1A9EB295B2338624D1A526AD217AA094F00A40BCD09C6CB956BE57C25D001EB219F17B024F396A8940985D710DEBF33EAB44A4A93AEBD62035F88B66290697FF793A9F80C1044616ECC13ED199BB2C10DD12B3D0AEB971AD855B371DFD92BB6A351053BDBA7AEAC698788BC8B10486D961FC75C5DED08AB4111751D1AF5D982CC56D01A8619A2B9A1CF95F0655BA7C579EC7AF58B82C3890A7B4F8DAF6");
+            check(C06ProfileRectificationReplacementEnvelope.Open(secondKey,4,binding,sealedVector)?.Value=="Nombre corregido",
+                "rectification replacement independent AES-GCM vector");
+            var sealedName=C06ProfileRectificationReplacementEnvelope.Seal(secondKey,4,binding,"Nombre corregido")??
+                throw new InvalidOperationException("Synthetic replacement encryption denied.");
+            var secondSeal=C06ProfileRectificationReplacementEnvelope.Seal(secondKey,4,binding,"Nombre corregido")??
+                throw new InvalidOperationException("Synthetic replacement encryption denied.");
+            try
+            {
+                check(sealedName.Length==285&&secondSeal.Length==285&&!sealedName.SequenceEqual(secondSeal),
+                    "rectification replacement fixed size and random nonce");
+                check(C06ProfileRectificationReplacementEnvelope.Open(secondKey,4,binding,sealedName)?.Value=="Nombre corregido",
+                    "rectification replacement authenticated roundtrip");
+                check(C06ProfileRectificationReplacementEnvelope.Open(secondKey,5,binding,sealedName) is null,
+                    "rectification replacement wrong key version");
+                check(C06ProfileRectificationReplacementEnvelope.Open(bindingKey,4,binding,sealedName) is null,
+                    "rectification replacement wrong encryption key");
+                foreach(var offset in new[]{0,1,12,13,28,29,284})
+                {
+                    var changed=(byte[])sealedName.Clone();changed[offset]^=1;
+                    check(C06ProfileRectificationReplacementEnvelope.Open(secondKey,4,binding,changed) is null,
+                        "rectification replacement altered envelope denied");
+                }
+                foreach(var changed in new[]{
+                    binding with {Scope=binding.Scope with {Tenant=otherTenant}},
+                    binding with {Scope=binding.Scope with {Subject=otherSubject}},
+                    binding with {Scope=binding.Scope with {RequestId=Guid.NewGuid()}},
+                    binding with {Plan=binding.Plan with {Revision=8}},
+                    binding with {Target=binding.Target with {Revision=4}},
+                    binding with {Handler=Ref()},
+                    binding with {PlanApprovalEvidenceId=Guid.NewGuid()},
+                    binding with {TargetVerificationEvidenceId=Guid.NewGuid()},
+                    binding with {ReplacementEvidenceId=Guid.NewGuid()},
+                    binding with {PhotoState=0},
+                    binding with {ProfileUpdatedAtUtc=binding.ProfileUpdatedAtUtc.AddTicks(10)}
+                })check(C06ProfileRectificationReplacementEnvelope.Open(secondKey,4,changed,sealedName) is null,
+                    "rectification replacement foreign or stale AAD denied");
+                foreach(var invalid in new[]{"","A"," Nombre","Nombre  corregido","<script>","A\u0301lvaro","Nombre\u202Ealterado",new string('A',81)})
+                    check(C06ProfileRectificationReplacementEnvelope.Seal(secondKey,4,binding,invalid) is null,
+                        "rectification replacement noncanonical name denied");
+                check(C06ProfileRectificationReplacementEnvelope.Open(secondKey,4,binding,sealedName[..^1]) is null,
+                    "rectification replacement truncated envelope denied");
+                check(C06ProfileRectificationReplacementEnvelope.Open(new byte[32],4,binding,sealedName) is null,
+                    "rectification replacement zero key denied");
+                check(C06ProfileRectificationReplacementEnvelope.Seal(secondKey,0,binding,"Nombre corregido") is null,
+                    "rectification replacement zero key version denied");
+                check(C06ProfileRectificationReplacementEnvelope.Open(secondKey,4,null,sealedName) is null,
+                    "rectification replacement missing binding denied");
+                check(C06ProfileRectificationReplacementEnvelope.Open(secondKey,4,binding,sealedName)?.ToString()=="PrivateDisplayName[redacted]",
+                    "rectification replacement name diagnostic redacted");
+                // Commitment and ciphertext are both indispensable.
+                var sealedCommitment=C06ProfileRectificationCommitment.Compute(bindingKey,binding,oldEnvelope,photoBytes,sealedName)!;
+                try
+                {
+                    check(C06ProfileRectificationCommitment.Matches(bindingKey,binding,oldEnvelope,photoBytes,sealedName,sealedCommitment),
+                        "rectification replacement exact sealed payload committed");
+                    check(!C06ProfileRectificationCommitment.Matches(bindingKey,binding,oldEnvelope,photoBytes,secondSeal,sealedCommitment),
+                        "rectification replacement new nonce cannot replace approved envelope");
+                }
+                finally{CryptographicOperations.ZeroMemory(sealedCommitment);}
+            }
+            finally
+            {
+                foreach(var data in new[]{sealedVector,sealedName,secondSeal})CryptographicOperations.ZeroMemory(data);
+            }
+
         }
         finally
         {
