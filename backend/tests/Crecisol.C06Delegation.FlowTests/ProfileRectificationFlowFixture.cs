@@ -60,7 +60,7 @@ internal static class ProfileRectificationFlowFixture
         void Check(bool ok,string label)
         {
             if(!ok)throw new InvalidOperationException("C06-11 RECTIFICATION FLOW FAIL "+label);
-            checks++;Console.WriteLine("PASS C06-11 NOTICE "+label);
+            checks++;Console.WriteLine("PASS C06-11 RECTIFICATION FLOW "+label);
         }
         async Task<int> Exec(string sql,params (string,object)[] ps)
         {
@@ -142,6 +142,7 @@ internal static class ProfileRectificationFlowFixture
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED","true");
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","true");
             Environment.SetEnvironmentVariable(rectFlag,"true");
+            Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED","true");
             var profile=new Dictionary<string,string>(StringComparer.Ordinal)
                 {["displayName"]="Synthetic Original",["language"]="es-HN",["timeZone"]="America/Tegucigalpa"};
             Check((await Call("profile/save",profile,3)).Allowed,"actual subject profile saved");
@@ -211,14 +212,14 @@ internal static class ProfileRectificationFlowFixture
                 "rectification independent attestation MFA");
             var attestation=Key(((C06PrivacyReviewReceipt)attested.Value!).EventId);
             var handler=C06ProfileRectificationPolicy.Handler;
-            var plan=Guid.NewGuid();var target=Guid.NewGuid();var verified=Guid.NewGuid();
+            var plan=Guid.NewGuid();var targetId=Guid.NewGuid();var verified=Guid.NewGuid();
             var approved=Guid.NewGuid();var replacement=Guid.NewGuid();
             Check(await Exec("""
                 INSERT INTO c06_privacy_resolution_target
                 (tenant_id,request_id,target_id,revision,subject_account_id,handler_id,handler_revision,
                  verification_ref,protected_records_excluded,verified_at_utc)
                 VALUES(@t,@q,@id,1,@subject,@handler,1,@ref,1,UTC_TIMESTAMP(6))
-                """,("t",t),("q",q),("id",Key(target)),("subject",accounts[3]),("handler",Key(handler.Id)),("ref",Key(verified)))==1,
+                """,("t",t),("q",q),("id",Key(targetId)),("subject",accounts[3]),("handler",Key(handler.Id)),("ref",Key(verified)))==1,
                 "rectification exact independently verified target");
             Check(await Exec("""
                 INSERT INTO c06_privacy_resolution_plan
@@ -228,7 +229,7 @@ internal static class ProfileRectificationFlowFixture
                 VALUES(@t,@q,@id,1,@att,2,@policy,@pr,@basis,1,@template,1,@handler,1,@target,1,3,@ref,1,
                  UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE)
                 """,("t",t),("q",q),("id",Key(plan)),("att",attestation),("policy",policy),("pr",policyRev),
-                ("basis",basis),("template",Key(Guid.NewGuid())),("handler",Key(handler.Id)),("target",Key(target)),("ref",Key(approved)))==1,
+                ("basis",basis),("template",Key(Guid.NewGuid())),("handler",Key(handler.Id)),("target",Key(targetId)),("ref",Key(approved)))==1,
                 "rectification independently approved plan");
             Check(await Exec("""
                 INSERT INTO c06_privacy_resolution_recipient
@@ -261,7 +262,7 @@ internal static class ProfileRectificationFlowFixture
             }
             Check(previousState==2&&previousPhoto.Length>0,"rectification original photo present");
             var scope=new C06PrivacyReviewScope(TenantId.From(new Guid(t,true)),TenantActorId.From(new Guid(accounts[3],true)),request,"rectify","profile");
-            var binding=new C06ProfileRectificationBinding(scope,new(plan,1),new(target,1),handler,approved,verified,replacement,
+            var binding=new C06ProfileRectificationBinding(scope,new(plan,1),new(targetId,1),handler,approved,verified,replacement,
                 new DateTimeOffset(DateTime.SpecifyKind(previousTime,DateTimeKind.Utc)),previousState);
             const string corrected="Synthetic Corrected";
             var envelope=C06ProfileRectificationReplacementEnvelope.Seal(rectKeys[1],1,binding,corrected)
@@ -276,7 +277,7 @@ internal static class ProfileRectificationFlowFixture
                      plan_approval_ref,target_verification_ref,replacement_evidence_id,profile_updated_at_utc,photo_state,
                      commitment_key_version,source_commitment,recorded_at_utc)
                     VALUES(@t,@q,1,@plan,1,@target,@a,@approval,@verified,@replacement,@time,@photo,1,@commitment,UTC_TIMESTAMP(6))
-                    """,("t",t),("q",q),("plan",Key(plan)),("target",Key(target)),("a",accounts[3]),
+                    """,("t",t),("q",q),("plan",Key(plan)),("target",Key(targetId)),("a",accounts[3]),
                     ("approval",Key(approved)),("verified",Key(verified)),("replacement",Key(replacement)),
                     ("time",previousTime),("photo",previousState),("commitment",commitment))==1,"rectification exact source staged");
                 Check(await Exec("""
@@ -356,7 +357,7 @@ internal static class ProfileRectificationFlowFixture
         }
         finally
         {
-            foreach(var flag in new[]{rectFlag,"CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED","CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED","CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED"})
+            foreach(var flag in new[]{rectFlag,"CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED","CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED","CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED"})
                 Environment.SetEnvironmentVariable(flag,null);
             foreach(var value in seeds.Concat(rectKeys).Concat(new[]{tokenKey,encryption,login,mailbox}))CryptographicOperations.ZeroMemory(value);
         }
