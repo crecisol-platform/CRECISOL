@@ -1,7 +1,7 @@
 /** Synthetic browser presentation only, not legal fulfilment or live authority. */
 import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import {decodePrivacyNotice,decodeRectificationReceipt} from '../src/app/identity/privacy-notice-client.model';
+import {decodePrivacyNotice,decodeRectificationReceipt,decodePhotoMinimizationReceipt} from '../src/app/identity/privacy-notice-client.model';
 import {decodePrivacyProfileAccess} from '../src/app/identity/privacy-profile-access-client.model';
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const requestId='11111111-2222-4333-8444-555555555555';
@@ -347,7 +347,7 @@ for(const viewport of sizes)test('C06 subject rectification receipt responsive '
   const button=section.getByRole('button',{name:'Consultar recibo de rectificación',exact:true});
   await button.focus();await button.press('Enter');
   const panel=section.getByRole('region',{name:'Recibo de rectificación del perfil'});
-  await expect(panel.getByText('Rectificación registrada',{exact:true})).toBeVisible();
+  await expect(panel.getByText('Cambio autorizado aplicado',{exact:true})).toBeVisible();
   await expect(panel.getByText(/no el cierre de tu solicitud/)).toBeVisible();
   await capture(page,info,'privacy-rectification-receipt-'+viewport.width);
   await panel.getByText('Ver referencia de rectificación').click();
@@ -368,7 +368,7 @@ test('C06 rectification receipt denial or malformed effect is neutral',async({pa
       route.fulfill({json:{...rectificationReceipt,effect:'profile-access'}}):route.fulfill({status:mode==='denied'?401:404,body:''}));
     await section.getByRole('button',{name:'Consultar recibo de rectificación',exact:true}).click();
     await expect(section.getByText(/No hay un recibo de rectificación disponible/)).toBeVisible();
-    await expect(section.getByText('Rectificación registrada',{exact:true})).toHaveCount(0);
+    await expect(section.getByText('Cambio autorizado aplicado',{exact:true})).toHaveCount(0);
     await capture(page,info,'privacy-rectification-'+mode+'-390');
     await section.getByRole('button',{name:'Cerrar recibo de rectificación',exact:true}).click();
     await page.unroute('**/api/v1/identity/privacy/profile-rectification/read');
@@ -388,6 +388,87 @@ test('C06 late rectification response cannot reopen refreshed panel',async({page
   await section.getByRole('button',{name:'Actualizar solicitudes'}).click();
   await expect(section.getByRole('listitem').filter({hasText:'Eliminación'})).toBeVisible();
   release();await served;
-  await expect(section.getByText('Rectificación registrada',{exact:true})).toHaveCount(0);
+  await expect(section.getByText('Cambio autorizado aplicado',{exact:true})).toHaveCount(0);
   await expect(section.getByRole('button',{name:'Consultar recibo de rectificación',exact:true})).toHaveCount(0);
+});
+
+const photoMinimizationReceipt={requestId,publicationId,revision:'9007199254740994',recordedAtUtc:new Date().toISOString(),
+  status:'category-action-recorded',disposition:'pending',effect:'profile-photo-minimization'};
+test('C06 photo minimization receipt decoder rejects cross-effect and invalid metadata',()=>{
+  expect(decodePhotoMinimizationReceipt(photoMinimizationReceipt,requestId)).toEqual(photoMinimizationReceipt);
+  expect(decodePhotoMinimizationReceipt(photoMinimizationReceipt,requestId,'9007199254740993').revision).toBe('9007199254740994');
+  for(const change of [{effect:'profile-access'},{requestId:publicationId},{publicationId:requestId},
+    {revision:'01'},{revision:'9223372036854775808'},{recordedAtUtc:'2026-02-30T00:00:00Z'},
+    {recordedAtUtc:new Date(Date.now()+60000).toISOString()},{disposition:'closed'},{replacement:'private'}])
+    expect(()=>decodePhotoMinimizationReceipt({...photoMinimizationReceipt,...change},requestId)).toThrow();
+  expect(()=>decodePhotoMinimizationReceipt(photoMinimizationReceipt,requestId,'0')).toThrow();
+  const {effect,...withoutEffect}=photoMinimizationReceipt;expect(effect).toBe('profile-photo-minimization');
+  expect(()=>decodePhotoMinimizationReceipt(withoutEffect,requestId)).toThrow();
+  expect(()=>decodeRectificationReceipt(photoMinimizationReceipt,requestId)).toThrow();
+  expect(()=>decodePhotoMinimizationReceipt({...photoMinimizationReceipt,effect:'profile-rectification'},requestId)).toThrow();
+});
+async function setupPhotoMinimizationReceipt(page:Page){
+  await setup(page);
+  await page.route('**/api/v1/identity/privacy/requests/list',route=>route.fulfill({json:{
+    items:[{...receipt,right:'erase',category:'profile'}],nextCursor:null}}));
+  const section=page.getByRole('region',{name:'Derechos de privacidad'});
+  await section.getByRole('button',{name:'Gestionar mi privacidad'}).click();
+  await expect(section.getByRole('button',{name:'Consultar recibo de supresión de fotografía',exact:true})).toBeVisible();
+  return section;
+}
+for(const viewport of sizes)test('C06 subject photo minimization receipt responsive '+viewport.width,async({page},info)=>{
+  await page.setViewportSize(viewport);const section=await setupPhotoMinimizationReceipt(page);let reads=0;
+  await page.route('**/api/v1/identity/privacy/profile-photo-minimization/read',route=>{
+    reads++;expect(route.request().postDataJSON()).toEqual({requestId});
+    expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
+    return route.fulfill({json:photoMinimizationReceipt});
+  });
+  expect(reads).toBe(0);
+  const button=section.getByRole('button',{name:'Consultar recibo de supresión de fotografía',exact:true});
+  await button.focus();await button.press('Enter');
+  const panel=section.getByRole('region',{name:'Recibo de supresión de fotografía'});
+  await expect(panel.getByText('Fotografía retirada del perfil',{exact:true})).toBeVisible();
+  await expect(panel.getByText(/ni el cierre de tu solicitud/)).toBeVisible();
+  await expect(panel.getByText(/No acredita una purga de respaldos/)).toBeVisible();
+  await capture(page,info,'privacy-photo-minimization-receipt-'+viewport.width);
+  await panel.getByText('Ver referencia de supresión').click();
+  await expect(panel.getByText(publicationId,{exact:true})).toBeVisible();
+  await expect(panel.getByText(photoMinimizationReceipt.revision,{exact:true})).toBeVisible();
+  expect(reads).toBe(1);
+  const persisted=await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}));
+  expect(persisted).not.toContain(publicationId);
+  await capture(page,info,'privacy-photo-minimization-receipt-details-'+viewport.width);
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));
+  await expect(panel).toHaveCount(0);
+  await expect(section.getByRole('button',{name:'Consultar datos del perfil',exact:true})).toHaveCount(0);
+});
+test('C06 photo minimization receipt denial or malformed effect is neutral',async({page},info)=>{
+  await page.setViewportSize(sizes[1]);const section=await setupPhotoMinimizationReceipt(page);
+  for(const mode of ['denied','absent','malformed']){
+    await page.route('**/api/v1/identity/privacy/profile-photo-minimization/read',route=>mode==='malformed'?
+      route.fulfill({json:{...photoMinimizationReceipt,effect:'profile-access'}}):route.fulfill({status:mode==='denied'?401:404,body:''}));
+    await section.getByRole('button',{name:'Consultar recibo de supresión de fotografía',exact:true}).click();
+    await expect(section.getByText(/No hay un recibo de supresión de fotografía disponible/)).toBeVisible();
+    await expect(section.getByText('Fotografía retirada del perfil',{exact:true})).toHaveCount(0);
+    await capture(page,info,'privacy-photo-minimization-'+mode+'-390');
+    await section.getByRole('button',{name:'Cerrar recibo de supresión de fotografía',exact:true}).click();
+    await page.unroute('**/api/v1/identity/privacy/profile-photo-minimization/read');
+  }
+});
+test('C06 late photo minimization response cannot reopen refreshed panel',async({page})=>{
+  const section=await setupPhotoMinimizationReceipt(page);
+  let release!:()=>void,finished!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  const served=new Promise<void>(resolve=>{finished=resolve;});
+  await page.route('**/api/v1/identity/privacy/profile-photo-minimization/read',async route=>{
+    await wait;await route.fulfill({json:photoMinimizationReceipt});finished();
+  });
+  await section.getByRole('button',{name:'Consultar recibo de supresión de fotografía',exact:true}).click();
+  await expect(section.getByText('Verificando el recibo protegido…')).toBeVisible();
+  await page.route('**/api/v1/identity/privacy/requests/list',route=>route.fulfill({json:{items:[{...receipt,category:'identity'}],nextCursor:null}}));
+  await section.getByRole('button',{name:'Actualizar solicitudes'}).click();
+  await expect(section.getByRole('listitem').filter({hasText:'Eliminación'})).toBeVisible();
+  release();await served;
+  await expect(section.getByText('Fotografía retirada del perfil',{exact:true})).toHaveCount(0);
+  await expect(section.getByRole('button',{name:'Consultar recibo de supresión de fotografía',exact:true})).toHaveCount(0);
 });

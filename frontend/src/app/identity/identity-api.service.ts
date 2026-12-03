@@ -9,7 +9,9 @@ import { decodePrivacyNotice, decodeNoticePage, decodeNoticeCandidate, decodeNot
   decodeProfileResolverCandidate, decodeProfileResolverPage, decodeProfileResolverReceipt,
   type ProfileResolverCandidate, type ProfileResolverPage, type ProfileResolverReceipt,
   decodeRectificationCandidate, decodeRectificationPage, decodeRectificationReceipt,
-  type RectificationCandidate, type RectificationPage, type RectificationReceipt } from './privacy-notice-client.model';
+  type RectificationCandidate, type RectificationPage, type RectificationReceipt,
+  decodePhotoMinimizationCandidate, decodePhotoMinimizationPage, decodePhotoMinimizationReceipt,
+  type PhotoMinimizationCandidate, type PhotoMinimizationPage, type PhotoMinimizationReceipt } from './privacy-notice-client.model';
 import { decodeReviewPage, decodeReviewCandidate, decodeReviewReceipt, type ReviewIntent, type ReviewCandidate,
   type ReviewPage, type ReviewReceipt } from './privacy-review-client.model';
 import { decodePrivacyProfileAccess, type PrivacyProfileAccess } from './privacy-profile-access-client.model';
@@ -574,7 +576,7 @@ export class IdentityApiService {
 
   // The review and notice resolver share transport/session lifecycle only.
   // Their API contracts and independent backend authority remain separate.
-  private async privacyDecisionPost(scope:'review'|'notice'|'profile-access'|'profile-rectification',operation:'catalog'|'inspect'|'prepare'|'confirm'|'read',body:object):Promise<unknown>{
+  private async privacyDecisionPost(scope:'review'|'notice'|'profile-access'|'profile-rectification'|'profile-photo-minimization',operation:'catalog'|'inspect'|'prepare'|'confirm'|'read',body:object):Promise<unknown>{
     const revision=this.sessionRevision,context=this.delegationContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('privacy/'+scope+'/'+operation,body);
@@ -626,6 +628,24 @@ export class IdentityApiService {
   }
   async privacyRectificationReceipt(requestId:string):Promise<RectificationReceipt>{
     return decodeRectificationReceipt(await this.privacyDecisionPost('profile-rectification','read',{requestId}),requestId);
+  }
+
+  async privacyPhotoMinimizationCatalog(cursor:string):Promise<PhotoMinimizationPage>{
+    return decodePhotoMinimizationPage(await this.privacyDecisionPost('profile-photo-minimization','catalog',{cursor}),cursor);
+  }
+  async privacyPhotoMinimizationInspect(requestId:string):Promise<PhotoMinimizationCandidate>{
+    const result=decodePhotoMinimizationCandidate(await this.privacyDecisionPost('profile-photo-minimization','inspect',{requestId}));
+    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('photo_minimization_invalid');
+    return result;
+  }
+  async privacyPhotoMinimizationPrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyDecisionPost('profile-photo-minimization','prepare',intent));
+  }
+  async privacyPhotoMinimizationConfirm(intent:NoticePublicationIntent,challenge:string,code:string):Promise<PhotoMinimizationReceipt>{
+    return decodePhotoMinimizationReceipt(await this.privacyDecisionPost('profile-photo-minimization','confirm',{...intent,challenge,code}),intent.requestId,intent.expectedRevision);
+  }
+  async privacyPhotoMinimizationReceipt(requestId:string):Promise<PhotoMinimizationReceipt>{
+    return decodePhotoMinimizationReceipt(await this.privacyDecisionPost('profile-photo-minimization','read',{requestId}),requestId);
   }
 
   async privacyProfileResolverCatalog(cursor:string):Promise<ProfileResolverPage>{

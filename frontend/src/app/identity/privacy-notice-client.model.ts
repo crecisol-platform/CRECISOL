@@ -80,17 +80,24 @@ export interface RectificationCandidate extends NoticePublicationIntent{
 }
 export interface RectificationPage{readonly items:readonly RectificationCandidate[];readonly nextCursor:string|null}
 export interface RectificationReceipt extends ProfileResolverReceipt{readonly effect:'profile-rectification'}
-function decodeResolutionCandidate(value:unknown,profile:boolean,rectification=false):NoticeCandidate|ProfileResolverCandidate|RectificationCandidate{
+export interface PhotoMinimizationCandidate extends NoticePublicationIntent{
+  readonly right:'erase';readonly category:'profile';readonly submittedAtUtc:string;
+  readonly outcome:'further-review';readonly disposition:'pending';
+}
+export interface PhotoMinimizationPage{readonly items:readonly PhotoMinimizationCandidate[];readonly nextCursor:string|null}
+export interface PhotoMinimizationReceipt extends ProfileResolverReceipt{readonly effect:'profile-photo-minimization'}
+function decodeResolutionCandidate(value:unknown,profile:boolean,rectification=false,minimization=false):NoticeCandidate|ProfileResolverCandidate|RectificationCandidate|PhotoMinimizationCandidate{
+  if((rectification&&minimization)||(!profile&&(rectification||minimization)))return invalid();
   const r=exact(value,['requestId','right','category','submittedAtUtc','expectedRevision','planRevision',
     'recipientRevision','authorityRevision','attestationRevision','outcome','disposition']);
   const outcome=r['outcome'];
   if(!validId(r['requestId'])||!isPrivacyRight(r['right'])||!isPrivacyCategory(r['category'])||
      !utc(r['submittedAtUtc'])||!revision(r['expectedRevision'],0n,maximum-1n)||!revision(r['planRevision'])||
      !revision(r['recipientRevision'])||!revision(r['authorityRevision'])||!revision(r['attestationRevision'],2n)||
-     (profile?((rectification?r['right']!=='rectify':r['right']!=='access')||r['category']!=='profile'||outcome!=='further-review'):
+     (profile?((minimization?r['right']!=='erase':rectification?r['right']!=='rectify':r['right']!=='access')||r['category']!=='profile'||outcome!=='further-review'):
        (outcome!=='needs-evidence'&&outcome!=='deferred'&&outcome!=='not-applicable'))||r['disposition']!=='pending')
     return invalid();
-  return Object.freeze({...r}) as unknown as NoticeCandidate|ProfileResolverCandidate|RectificationCandidate;
+  return Object.freeze({...r}) as unknown as NoticeCandidate|ProfileResolverCandidate|RectificationCandidate|PhotoMinimizationCandidate;
 }
 export function decodeNoticeCandidate(value:unknown):NoticeCandidate{
   return decodeResolutionCandidate(value,false) as NoticeCandidate;
@@ -161,13 +168,40 @@ export function rectificationIntent(row:RectificationCandidate):NoticePublicatio
   return Object.freeze({requestId:c.requestId,expectedRevision:c.expectedRevision,planRevision:c.planRevision,
     recipientRevision:c.recipientRevision,authorityRevision:c.authorityRevision,attestationRevision:c.attestationRevision});
 }
-export function decodeRectificationReceipt(value:unknown,requestId:string,expectedRevision?:string):RectificationReceipt{
+function decodeExactCategoryReceipt(value:unknown,requestId:string,expectedRevision?:string):Record<string,unknown>{
   const r=exact(value,['requestId','publicationId','revision','recordedAtUtc','status','disposition','effect']);
   if(!validId(requestId)||!validId(r['requestId'])||r['requestId'].toLowerCase()!==requestId.toLowerCase()||
      !validId(r['publicationId'])||r['publicationId'].toLowerCase()===r['requestId'].toLowerCase()||
      !revision(r['revision'])||(expectedRevision!==undefined&&
        (!revision(expectedRevision,0n,maximum-1n)||BigInt(r['revision'])!==BigInt(expectedRevision)+1n))||
-     !utc(r['recordedAtUtc'])||r['status']!=='category-action-recorded'||r['disposition']!=='pending'||
-     r['effect']!=='profile-rectification')return invalid();
+     !utc(r['recordedAtUtc'])||r['status']!=='category-action-recorded'||r['disposition']!=='pending')return invalid();
+  return r;
+}
+
+export function decodeRectificationReceipt(value:unknown,requestId:string,expectedRevision?:string):RectificationReceipt{
+  const r=decodeExactCategoryReceipt(value,requestId,expectedRevision);
+  if(r['effect']!=='profile-rectification')return invalid();
   return Object.freeze({...r}) as unknown as RectificationReceipt;
+}
+/** The optional photo is the only effect; no payload or arbitrary deletion selector. */
+export function decodePhotoMinimizationCandidate(value:unknown):PhotoMinimizationCandidate{
+  return decodeResolutionCandidate(value,true,false,true) as PhotoMinimizationCandidate;
+}
+export function decodePhotoMinimizationPage(value:unknown,requestedCursor:string):PhotoMinimizationPage{
+  const r=exact(value,['items','nextCursor']);
+  if(!Array.isArray(r['items'])||r['items'].length>3||
+     (r['nextCursor']!==null&&(!cursor(r['nextCursor'])||r['items'].length!==3||r['nextCursor']===requestedCursor)))return invalid();
+  const items=r['items'].map(decodePhotoMinimizationCandidate);
+  if(new Set(items.map(row=>row.requestId.toLowerCase())).size!==items.length)return invalid();
+  return Object.freeze({items:Object.freeze(items),nextCursor:r['nextCursor'] as string|null});
+}
+export function photoMinimizationIntent(row:PhotoMinimizationCandidate):NoticePublicationIntent{
+  const c=decodePhotoMinimizationCandidate(row);
+  return Object.freeze({requestId:c.requestId,expectedRevision:c.expectedRevision,planRevision:c.planRevision,
+    recipientRevision:c.recipientRevision,authorityRevision:c.authorityRevision,attestationRevision:c.attestationRevision});
+}
+export function decodePhotoMinimizationReceipt(value:unknown,requestId:string,expectedRevision?:string):PhotoMinimizationReceipt{
+  const r=decodeExactCategoryReceipt(value,requestId,expectedRevision);
+  if(r['effect']!=='profile-photo-minimization')return invalid();
+  return Object.freeze({...r}) as unknown as PhotoMinimizationReceipt;
 }
