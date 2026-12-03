@@ -23,6 +23,7 @@ PATHS=PATHS | {"database/migrations/041_c06_root_governance_event.sql","database
 PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","database/migrations/042_c06_privacy_profile_access.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoMinimizationPolicy.cs"}
+PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoRestrictionPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs"}
 PATHS=PATHS | {"database/migrations/046_c06_profile_photo_minimization_source.sql","database/migrations/046_c06_profile_photo_minimization_source.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationSources.cs","database/tests/c06_11_profile_photo_minimization_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs"}
@@ -1226,6 +1227,21 @@ def main():
                       "photo minimization rejects partial or substituted readback","photo minimization redacts references and commitments"):
         need(invariant in resolution_tests,"photo minimization contract oracle missing "+invariant)
     need("backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoMinimizationPolicy.cs" in workflow,"photo minimization gate missing")
+    photo_restriction=(ROOT/"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoRestrictionPolicy.cs").read_text(encoding="utf-8")
+    need("backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoRestrictionPolicy.cs" in workflow and
+         "photo restriction exact readback" in resolution_tests and
+         "photo restriction unknown purpose denied" in resolution_tests and
+         "photo restriction preserves retained data under hold" in resolution_tests and
+         "photo restriction unavailable state denies" in resolution_tests and
+         'DenyRestriction(restriction,restrictionSource,restrictionAfter,"replay already restricted")' in resolution_tests,
+         "photo restriction domain gate or negative evidence missing")
+    for invariant in ('i.Scope.Right!="object"','i.Scope.Category!="profile"',
+                      'C06PrivacyResolutionEffect.ProcessingRestriction',
+                      'C06PrivacyResolutionPolicy.CanExecute(evidence)',
+                      'source.ApprovedBefore!=locked.State','source.PurposeRuleId!=evidence.Policy.PurposeRuleId',
+                      'source.PurposeEvidenceId!=evidence.Basis.PurposeEvidenceId','locked!.State.Revision==0'):
+        need(invariant in photo_restriction,"photo restriction scope invariant missing: "+invariant)
+
     rectification=(ROOT/"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs").read_text(encoding="utf-8")
     for invariant in ("C06PrivacyResolutionPolicy.CanExecute(evidence)","C06PrivacyResolutionPolicy.CanPrepare(evidence)",
                       'i.Scope.Right!="rectify"','i.Scope.Category!="profile"',

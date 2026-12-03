@@ -282,6 +282,114 @@ internal static class PrivacyResolutionContracts
             !valid.Intent.ToString().Contains(i0.Recipient.Id.ToString(),StringComparison.OrdinalIgnoreCase),
             "resolution logging redacts identifiers");
 
+
+        // Narrow object/profile effect: deny optional photo projection and
+        // upload without deleting data or deriving authority from a request.
+        var restriction=Build("object","profile",C06PrivacyReviewOutcome.FurtherReview);
+        var restrictionTarget=restriction.Target??throw new InvalidOperationException("Missing restriction target.");
+        var restrictionIntent=restriction.Intent with {Handler=C06ProfilePhotoRestrictionPolicy.Handler};
+        restriction=restriction with {Intent=restrictionIntent,
+            Plan=restriction.Plan with {Handler=C06ProfilePhotoRestrictionPolicy.Handler},
+            Target=restrictionTarget with {Handler=C06ProfilePhotoRestrictionPolicy.Handler},
+            Proof=Proof(restrictionIntent)};
+        var restrictionBefore=new C06ProfilePhotoRestrictionState(restrictionIntent.Scope.Tenant,
+            restrictionIntent.Scope.Subject,0,null,null);
+        var restrictionLocked=new C06LockedProfilePhotoRestriction(restrictionBefore,now);
+        var restrictionSource=new C06ProfilePhotoRestrictionSource(restrictionIntent.Scope,restrictionIntent.Plan,
+            restrictionTarget.Version,C06ProfilePhotoRestrictionPolicy.Handler,restriction.Plan.ApprovalEvidenceId,
+            restrictionTarget.VerificationEvidenceId,restriction.Policy.PurposeRuleId,
+            restriction.Basis.PurposeEvidenceId,Guid.NewGuid(),restrictionBefore,now,true);
+        check(C06ProfilePhotoRestrictionPolicy.CanPrepare(restriction with {Proof=null},restrictionSource,restrictionLocked),
+            "photo restriction prepares exact independent source");
+        check(!C06ProfilePhotoRestrictionPolicy.CanPrepare(restriction,restrictionSource,restrictionLocked),
+            "photo restriction preparation rejects consumed proof");
+        var restrictionMutation=C06ProfilePhotoRestrictionPolicy.PlanAfterMfa(restriction,restrictionSource,restrictionLocked)??
+            throw new InvalidOperationException("Photo restriction fixture unexpectedly denied.");
+        var restrictionAfter=new C06LockedProfilePhotoRestriction(restrictionMutation.After,now);
+        check(restrictionMutation.Before==restrictionBefore&&restrictionMutation.After==(restrictionBefore with
+            {Revision=1,RequestId=restrictionIntent.Scope.RequestId,RestrictedAtUtc=now}),
+            "photo restriction transitions only the tenant subject restriction state");
+        check(C06ProfilePhotoRestrictionPolicy.MatchesApplied(restriction,restrictionSource,restrictionLocked,
+            restrictionMutation,restrictionAfter),"photo restriction exact readback");
+        foreach(var treatment in Enum.GetValues<C06OptionalProfilePhotoTreatment>())
+        {
+            bool Allows(C06LockedProfilePhotoRestriction? row,DateTimeOffset checkedAt)=>
+                C06ProfilePhotoRestrictionPolicy.MayProcess(treatment,restrictionBefore.Tenant,
+                    restrictionBefore.Subject,row,checkedAt);
+            check(Allows(restrictionLocked,now),"photo restriction verified absence permits "+treatment);
+            check(!Allows(restrictionAfter,now),"photo restriction active blocks "+treatment);
+            check(!Allows(restrictionAfter with {VerifiedAtUtc=now.AddDays(1)},now.AddDays(1)),
+                "photo restriction persists independently of resolution expiry "+treatment);
+            check(!Allows(null,now),"photo restriction unavailable state denies "+treatment);
+            check(!Allows(restrictionLocked with {VerifiedAtUtc=now.AddSeconds(-1)},now),
+                "photo restriction stale lookup denies "+treatment);
+            foreach(var badState in new[]{
+                restrictionBefore with {Tenant=otherTenant},restrictionBefore with {Subject=otherSubject},
+                restrictionBefore with {Revision=-1},restrictionBefore with {Revision=2},
+                restrictionBefore with {RequestId=Guid.NewGuid()},restrictionBefore with {RestrictedAtUtc=now},
+                restrictionBefore with {Revision=1},restrictionMutation.After with {RequestId=Guid.Empty},
+                restrictionMutation.After with {RestrictedAtUtc=now.AddSeconds(1)}
+            })check(!Allows(new(badState,now),now),"photo restriction malformed or foreign state denies "+treatment);
+        }
+        check(!C06ProfilePhotoRestrictionPolicy.MayProcess((C06OptionalProfilePhotoTreatment)99,
+            restrictionBefore.Tenant,restrictionBefore.Subject,restrictionLocked,now),
+            "photo restriction unknown purpose denied");
+        void DenyRestriction(C06LockedPrivacyResolutionEvidence? e,C06ProfilePhotoRestrictionSource? src,
+            C06LockedProfilePhotoRestriction? row,string label)=>
+            check(C06ProfilePhotoRestrictionPolicy.PlanAfterMfa(e,src,row) is null,"photo restriction denies "+label);
+        DenyRestriction(null,restrictionSource,restrictionLocked,"missing evidence");
+        DenyRestriction(restriction,null,restrictionLocked,"missing source");
+        DenyRestriction(restriction,restrictionSource,null,"unknown state");
+        DenyRestriction(restriction with {Proof=null},restrictionSource,restrictionLocked,"missing MFA");
+        DenyRestriction(restriction with {Proof=restriction.Proof! with {SessionId=Guid.NewGuid()}},
+            restrictionSource,restrictionLocked,"foreign MFA");
+        DenyRestriction(restriction with {Authority=restriction.Authority with {RevokedAtUtc=now}},
+            restrictionSource,restrictionLocked,"revoked authority");
+        DenyRestriction(restriction with {Plan=restriction.Plan with {ProtectedRecordsExcluded=false}},
+            restrictionSource,restrictionLocked,"mandatory records not protected");
+        DenyRestriction(restriction with {Basis=restriction.Basis with {Retention=C06PrivacyRetention.Unknown}},
+            restrictionSource,restrictionLocked,"unknown retention");
+        DenyRestriction(Build("object","identity",C06PrivacyReviewOutcome.FurtherReview),
+            restrictionSource,restrictionLocked,"cross category");
+        DenyRestriction(Build("erase","profile",C06PrivacyReviewOutcome.FurtherReview),
+            restrictionSource,restrictionLocked,"cross effect");
+        DenyRestriction(restriction,restrictionSource,restrictionAfter,"replay already restricted");
+        DenyRestriction(restriction,restrictionSource with {ApprovedBefore=restrictionMutation.After},
+            restrictionAfter,"no second effect even with new source");
+        foreach(var wrongRestrictionSource in new[]{
+            restrictionSource with {Scope=restrictionSource.Scope with {Tenant=otherTenant}},
+            restrictionSource with {Scope=restrictionSource.Scope with {Subject=otherSubject}},
+            restrictionSource with {Scope=restrictionSource.Scope with {RequestId=Guid.NewGuid()}},
+            restrictionSource with {Plan=Ref()},restrictionSource with {Target=Ref()},restrictionSource with {Handler=Ref()},
+            restrictionSource with {PlanApprovalEvidenceId=Guid.NewGuid()},
+            restrictionSource with {TargetVerificationEvidenceId=Guid.NewGuid()},
+            restrictionSource with {PurposeRuleId=Guid.NewGuid()},restrictionSource with {PurposeEvidenceId=Guid.NewGuid()},
+            restrictionSource with {RestrictionApprovalEvidenceId=Guid.Empty},
+            restrictionSource with {RestrictionApprovalEvidenceId=restrictionSource.PlanApprovalEvidenceId},
+            restrictionSource with {RestrictionApprovalEvidenceId=restrictionSource.TargetVerificationEvidenceId},
+            restrictionSource with {RestrictionApprovalEvidenceId=restrictionSource.PurposeEvidenceId},
+            restrictionSource with {CurrentVerified=false},restrictionSource with {VerifiedAtUtc=now.AddSeconds(-1)}
+        })DenyRestriction(restriction,wrongRestrictionSource,restrictionLocked,"substituted source");
+        foreach(var incorrectAfter in new[]{
+            restrictionBefore,restrictionMutation.After with {Tenant=otherTenant},
+            restrictionMutation.After with {Subject=otherSubject},
+            restrictionMutation.After with {RequestId=Guid.NewGuid()},
+            restrictionMutation.After with {RestrictedAtUtc=now.AddTicks(-10)}
+        })check(!C06ProfilePhotoRestrictionPolicy.MatchesApplied(restriction,restrictionSource,restrictionLocked,
+            restrictionMutation,new(incorrectAfter,now)),"photo restriction rejects mismatched readback");
+        check(!C06ProfilePhotoRestrictionPolicy.MatchesApplied(restriction,restrictionSource,restrictionLocked,
+            restrictionMutation with {After=restrictionBefore},restrictionAfter),
+            "photo restriction rejects changed mutation");
+        // A restriction does not erase retained data. A verified active hold
+        // and indefinite retention do not force continued OPTIONAL processing.
+        check(C06ProfilePhotoRestrictionPolicy.PlanAfterMfa(restriction with {Basis=restriction.Basis with
+            {Hold=C06PrivacyHold.Active,Retention=C06PrivacyRetention.Indefinite,RetainUntilUtc=null}},
+            restrictionSource,restrictionLocked) is not null,"photo restriction preserves retained data under hold");
+        check(!restrictionMutation.ToString().Contains(restrictionIntent.Scope.RequestId.ToString(),StringComparison.OrdinalIgnoreCase)&&
+            !restrictionAfter.ToString().Contains(restrictionBefore.Tenant.Value.ToString(),StringComparison.OrdinalIgnoreCase)&&
+            !restrictionAfter.ToString().Contains(restrictionIntent.Scope.RequestId.ToString(),StringComparison.OrdinalIgnoreCase),
+            "photo restriction logging redacts identifiers");
+
         // First scoped minimization handler: only the optional photo, never a
         // deletion of account, encrypted profile envelope or protected history.
         var minimization=Build("erase","profile",C06PrivacyReviewOutcome.FurtherReview);
