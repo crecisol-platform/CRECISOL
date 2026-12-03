@@ -85,3 +85,10 @@ public sealed record C06ProfilePhotoMinimizationPublication(Guid RequestId,Guid 
 {
     public override string ToString()=>"C06ProfilePhotoMinimizationPublication[redacted;not_legal_fulfilment]";
 }
+
+/// <summary>Immutable optional-photo restriction receipt; no private data,
+/// authorization grant, deletion claim or final legal disposition.</summary>
+public sealed record C06ProfilePhotoRestrictionPublication(Guid RequestId,Guid PublicationId,long Revision,DateTimeOffset RecordedAtUtc)
+{
+    public override string ToString()=>"C06ProfilePhotoRestrictionPublication[redacted;not_legal_fulfilment]";
+}

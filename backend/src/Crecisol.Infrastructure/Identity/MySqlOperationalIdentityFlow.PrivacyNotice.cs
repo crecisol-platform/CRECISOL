@@ -341,7 +341,7 @@ public sealed partial class MySqlOperationalIdentityFlow
     // is an authority, challenge, subject disclosure or category action.
     private async Task<OperationalIdentityResult> C06InspectNotice(Unit u,byte[] tenant,byte[] actor,
         Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
-        Dictionary<string,object> factor,int idle,OperationalIdentityRequest r,CancellationToken ct,bool profileAccess=false,bool rectification=false,bool minimization=false)
+        Dictionary<string,object> factor,int idle,OperationalIdentityRequest r,CancellationToken ct,bool profileAccess=false,bool rectification=false,bool minimization=false,bool restriction=false)
     {
         if(r.Fields.Count!=1||!r.Fields.TryGetValue("requestId",out var selected)||
            !Guid.TryParseExact(selected,"D",out var request)||request==Guid.Empty)return new(false);
@@ -368,7 +368,7 @@ public sealed partial class MySqlOperationalIdentityFlow
               AND au.valid_from_utc<=UTC_TIMESTAMP(6) AND au.valid_until_utc>UTC_TIMESTAMP(6)
             LIMIT 1 FOR SHARE
             """,("t",tenant),("q",request.ToByteArray(true)),("a",actor),("m",Bytes(member,"membership_id")),
-            ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")),("effect",minimization?4:rectification?3:profileAccess?2:1));
+            ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")),("effect",restriction?5:minimization?4:rectification?3:profileAccess?2:1));
         if(row is null)return new(false);
         var selection=new NoticeSelection(request,Number(row,"expected_revision"),Number(row,"plan_revision"),
             Number(row,"recipient_revision"),Number(row,"authority_revision"),Number(row,"attestation_revision"),null,null);
@@ -381,7 +381,7 @@ public sealed partial class MySqlOperationalIdentityFlow
               AND factor_state=1 AND revoked_at_utc IS NULL FOR SHARE
             """,("a",actor));
         if(stepFactor is null)return new(false);
-        var evidence=await LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct,profileAccess,rectification,minimization);
+        var evidence=await LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct,profileAccess,rectification,minimization,restriction);
         if(evidence is null)return new(false);
         if(rectification)
         {
@@ -405,6 +405,15 @@ public sealed partial class MySqlOperationalIdentityFlow
             if(verified is null)return new(false);
             CryptographicOperations.ZeroMemory(verified);
         }
+        if(restriction)
+        {
+            var keys=photoRestrictionKeys;
+            if(keys is null)return new(false);
+            var verified=await u.PhotoRestrictionTerminal().PrepareIntentAsync(evidence,
+                keys.SourceVersion,keys.Source,keys.Intent,ct);
+            if(verified is null)return new(false);
+            CryptographicOperations.ZeroMemory(verified);
+        }
         var i=evidence.Intent;
         return new(true,new C06PrivacyNoticeInspection(i.Scope.RequestId,i.Scope.Right,i.Scope.Category,
             evidence.Request.SubmittedAtUtc,i.ExpectedResolutionRevision,i.Plan.Revision,i.Recipient.Revision,
@@ -416,7 +425,7 @@ public sealed partial class MySqlOperationalIdentityFlow
     // Exhaustion without a proven end is a neutral denial, not a partial page.
     private async Task<OperationalIdentityResult> C06NoticeCatalog(Unit u,byte[] tenant,byte[] actor,
         Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
-        Dictionary<string,object> factor,int idle,OperationalIdentityRequest r,CancellationToken ct,bool profileAccess=false,bool rectification=false,bool minimization=false)
+        Dictionary<string,object> factor,int idle,OperationalIdentityRequest r,CancellationToken ct,bool profileAccess=false,bool rectification=false,bool minimization=false,bool restriction=false)
     {
         if(r.Fields.Count!=1||!r.Fields.TryGetValue("cursor",out var cursor)||cursor is null||u.VerifiedHost is null)
             return new(false);
@@ -431,7 +440,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         if(stepFactor is null)return new(false);
         // Reuse the authenticated cursor envelope with a separate purpose.
         // Bind to the verified host and both session and step-up factor revisions.
-        var purpose=(minimization?"c06-profile-photo-minimization-catalog/v1:":rectification?"c06-profile-rectification-catalog/v1:":profileAccess?"c06-profile-access-catalog/v1:":"c06-notice-catalog/v1:")+r.Host+":"+PrivacyContext(u,tenant,actor,account,member,session,factor)+
+        var purpose=(restriction?"c06-profile-photo-restriction-catalog/v1:":minimization?"c06-profile-photo-minimization-catalog/v1:":rectification?"c06-profile-rectification-catalog/v1:":profileAccess?"c06-profile-access-catalog/v1:":"c06-notice-catalog/v1:")+r.Host+":"+PrivacyContext(u,tenant,actor,account,member,session,factor)+
             ":"+Hex(Bytes(stepFactor,"factor_id"))+":"+Number(stepFactor,"factor_revision").ToString(CultureInfo.InvariantCulture);
         if(!TryReviewCursor(cursor,purpose,now,out var last))return new(false);
         var items=new List<C06PrivacyNoticeInspection>(C06PrivacyNoticePage.PageSize);
@@ -450,7 +459,7 @@ public sealed partial class MySqlOperationalIdentityFlow
             ORDER BY h.request_id LIMIT 1 FOR SHARE
             """,("t",tenant),("a",actor),("m",Bytes(member,"membership_id")),
             ("ar",Number(account,"security_revision")),("mr",Number(member,"approval_revision")),
-            ("last",after),("now",now.UtcDateTime),("effect",minimization?4:rectification?3:profileAccess?2:1));
+            ("last",after),("now",now.UtcDateTime),("effect",restriction?5:minimization?4:rectification?3:profileAccess?2:1));
         for(int inspected=0;inspected<=maximumCandidates;inspected++)
         {
             ct.ThrowIfCancellationRequested();
@@ -461,7 +470,7 @@ public sealed partial class MySqlOperationalIdentityFlow
             var id=DbId(last);
             var fields=new Dictionary<string,string>(StringComparer.Ordinal){["requestId"]=id.ToString("D")};
             var result=await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,
-                r with {Operation=minimization?"privacy/profile-photo-minimization/inspect":rectification?"privacy/profile-rectification/inspect":profileAccess?"privacy/profile-access/inspect":"privacy/notice/inspect",Fields=fields},ct,profileAccess,rectification,minimization);
+                r with {Operation=restriction?"privacy/profile-photo-restriction/inspect":minimization?"privacy/profile-photo-minimization/inspect":rectification?"privacy/profile-rectification/inspect":profileAccess?"privacy/profile-access/inspect":"privacy/notice/inspect",Fields=fields},ct,profileAccess,rectification,minimization,restriction);
             if(!result.Allowed)continue;
             if(result.Value is not C06PrivacyNoticeInspection candidate||candidate.RequestId!=id)return new(false);
             if(items.Count==C06PrivacyNoticePage.PageSize)
@@ -514,7 +523,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         finally{CryptographicOperations.ZeroMemory(data);if(stream.TryGetBuffer(out var buffer))CryptographicOperations.ZeroMemory(buffer.AsSpan());}
     }
 
-    private async Task<OperationalIdentityResult> C06ReadOwnNotice(Unit u,byte[] tenant,byte[] actor,OperationalIdentityRequest r,bool rectification=false,bool minimization=false)
+    private async Task<OperationalIdentityResult> C06ReadOwnNotice(Unit u,byte[] tenant,byte[] actor,OperationalIdentityRequest r,bool rectification=false,bool minimization=false,bool restriction=false)
     {
         // Two closed selector shapes: own request alone discovers its latest
         // publication; own request plus publicationId reads that exact receipt.
@@ -552,6 +561,11 @@ public sealed partial class MySqlOperationalIdentityFlow
                 AND NOT EXISTS(SELECT 1 FROM c06_privacy_notice_event successor
                   WHERE successor.tenant_id=n.tenant_id AND successor.request_id=n.request_id
                     AND successor.revision>n.revision)))
+              AND (@restrict=0 OR (q.right_code='object' AND q.category_code='profile'
+                AND n.status_code=4 AND n.category_execution_id IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM c06_privacy_notice_event successor
+                  WHERE successor.tenant_id=n.tenant_id AND successor.request_id=n.request_id
+                    AND successor.revision>n.revision)))
               AND c.consumed_at_utc=n.recorded_at_utc AND c.accepted_step IS NOT NULL
               AND c.outcome_code=n.status_code AND c.expected_revision=n.revision-1
               AND rp.valid_from_utc<=UTC_TIMESTAMP(6) AND rp.valid_until_utc>UTC_TIMESTAMP(6)
@@ -559,7 +573,7 @@ public sealed partial class MySqlOperationalIdentityFlow
                 AND newer.request_id=rp.request_id AND newer.revision>rp.revision)
             LIMIT 1 FOR SHARE
             """,("t",tenant),("q",request.ToByteArray(true)),("p",publication.ToByteArray(true)),("a",actor),
-            ("latest",latest?1:0),("rectify",rectification?1:0),("minimize",minimization?1:0));
+            ("latest",latest?1:0),("rectify",rectification?1:0),("minimize",minimization?1:0),("restrict",restriction?1:0));
         if(row is null)return new(false);
         var status=(C06PrivacyResolutionStatus)Number(row,"status_code");
         if(rectification)
@@ -598,6 +612,23 @@ public sealed partial class MySqlOperationalIdentityFlow
             return new(true,new C06ProfilePhotoMinimizationPublication(request,recorded.ResponsePublicationId,
                 recorded.Revision,recorded.RecordedAtUtc));
         }
+        if(restriction)
+        {
+            // Exact committed history only, no current resolver keys or private photo.
+            var scope=new C06PrivacyReviewScope(DbTenant(tenant),DbActor(actor),request,"object","profile");
+            var recorded=await LoadPreviousNotice(u,scope);
+            if(recorded is null||recorded.Intent.Scope!=scope||
+               recorded.Intent.Effect!=C06PrivacyResolutionEffect.ProcessingRestriction||
+               recorded.Intent.Handler!=C06ProfilePhotoRestrictionPolicy.Handler||
+               recorded.Status!=C06PrivacyResolutionStatus.CategoryActionRecorded||recorded.Status!=status||
+               recorded.CategoryExecutionId is null||recorded.CategoryExecutionId==Guid.Empty||
+               recorded.ResponsePublicationId!=DbId(Bytes(row,"publication_id"))||
+               recorded.Revision!=Number(row,"revision")||recorded.RecordedAtUtc!=Utc(row,"recorded_at_utc"))
+                return new(false);
+            u.Subject=actor;
+            return new(true,new C06ProfilePhotoRestrictionPublication(request,recorded.ResponsePublicationId,
+                recorded.Revision,recorded.RecordedAtUtc));
+        }
         if(status is not (C06PrivacyResolutionStatus.EvidenceRequested or C06PrivacyResolutionStatus.Deferred or
             C06PrivacyResolutionStatus.NonApplicabilityResponseRecorded))return new(false);
         u.Subject=actor;
@@ -616,7 +647,15 @@ public sealed partial class MySqlOperationalIdentityFlow
             return new(false);
         bool rectification=r.Operation is "privacy/profile-rectification/catalog" or "privacy/profile-rectification/inspect" or "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm" or "privacy/profile-rectification/read";
         bool minimization=r.Operation is "privacy/profile-photo-minimization/catalog" or "privacy/profile-photo-minimization/inspect" or "privacy/profile-photo-minimization/prepare" or "privacy/profile-photo-minimization/confirm" or "privacy/profile-photo-minimization/read";
-        bool restriction=r.Operation is "privacy/profile-photo-restriction/prepare" or "privacy/profile-photo-restriction/confirm";
+        // Subject receipt is a distinct, read-only surface. A resolver flag
+        // or expired resolver keys cannot revoke the durable restriction.
+        if(r.Operation=="privacy/profile-photo-restriction/read")
+        {
+            if(Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RECEIPT_HTTP_LAB_ENABLED")!="true"||
+               r.Fields.Count!=1||!await u.PhotoRestrictionGateInstalledAsync())return new(false);
+            return await C06ReadOwnNotice(u,tenant,actor,r,restriction:true);
+        }
+        bool restriction=r.Operation is "privacy/profile-photo-restriction/catalog" or "privacy/profile-photo-restriction/inspect" or "privacy/profile-photo-restriction/prepare" or "privacy/profile-photo-restriction/confirm";
         var restrictionKeySet=photoRestrictionKeys;
         if(restriction&&(restrictionKeySet is null||
            Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED")!="true"||
@@ -631,8 +670,8 @@ public sealed partial class MySqlOperationalIdentityFlow
         if(r.Operation=="privacy/notice/read")return await C06ReadOwnNotice(u,tenant,actor,r);
         if(r.Operation=="privacy/profile-rectification/read")return await C06ReadOwnNotice(u,tenant,actor,r,rectification:true);
         if(r.Operation=="privacy/profile-photo-minimization/read")return await C06ReadOwnNotice(u,tenant,actor,r,minimization:true);
-        if(r.Operation is "privacy/notice/catalog" or "privacy/profile-access/catalog" or "privacy/profile-rectification/catalog" or "privacy/profile-photo-minimization/catalog")return await C06NoticeCatalog(u,tenant,actor,account,member,session,factor,idle,r,ct,profileAccess,rectification,minimization);
-        if(r.Operation is "privacy/notice/inspect" or "privacy/profile-access/inspect" or "privacy/profile-rectification/inspect" or "privacy/profile-photo-minimization/inspect")return await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,r,ct,profileAccess,rectification,minimization);
+        if(r.Operation is "privacy/notice/catalog" or "privacy/profile-access/catalog" or "privacy/profile-rectification/catalog" or "privacy/profile-photo-minimization/catalog" or "privacy/profile-photo-restriction/catalog")return await C06NoticeCatalog(u,tenant,actor,account,member,session,factor,idle,r,ct,profileAccess,rectification,minimization,restriction);
+        if(r.Operation is "privacy/notice/inspect" or "privacy/profile-access/inspect" or "privacy/profile-rectification/inspect" or "privacy/profile-photo-minimization/inspect" or "privacy/profile-photo-restriction/inspect")return await C06InspectNotice(u,tenant,actor,account,member,session,factor,idle,r,ct,profileAccess,rectification,minimization,restriction);
         if(!profileAccess&&!rectification&&!minimization&&!restriction&&r.Operation is not ("privacy/notice/prepare" or "privacy/notice/confirm"))return new(false);
         var selection=ParseNotice(r);if(selection is null)return new(false);
         var stepFactor=await u.One("""
@@ -726,14 +765,14 @@ public sealed partial class MySqlOperationalIdentityFlow
                 if(!C06PrivacyResolutionPolicy.CanExecute(proved))throw new InvalidOperationException("Notice proof denied.");
                 if(restriction)
                 {
-                    // Laboratory register only. Do not expose a user receipt
-                    // until ordinary treatment enforcement has been verified.
+                    // Atomic, typed receipt after exact durable restriction readback.
                     var applied=await u.PhotoRestrictionTerminal().StageAndPublishAsync(proved,h,digest,binding,
                         restrictionKeySet!.SourceVersion,restrictionKeySet.Source,restrictionKeySet.Intent,restrictionKeySet.Audit,ct);
                     var reread=await LoadPreviousNotice(u,i.Scope);
                     if(reread!=applied)throw new InvalidOperationException("Exact photo restriction history unavailable.");
                     u.Subject=i.Scope.Subject.Value.ToByteArray(true);
-                    return new(true);
+                    return new(true,new C06ProfilePhotoRestrictionPublication(i.Scope.RequestId,applied.ResponsePublicationId,
+                        applied.Revision,applied.RecordedAtUtc));
                 }
                 if(minimization)
                 {

@@ -11,7 +11,9 @@ import { decodePrivacyNotice, decodeNoticePage, decodeNoticeCandidate, decodeNot
   decodeRectificationCandidate, decodeRectificationPage, decodeRectificationReceipt,
   type RectificationCandidate, type RectificationPage, type RectificationReceipt,
   decodePhotoMinimizationCandidate, decodePhotoMinimizationPage, decodePhotoMinimizationReceipt,
-  type PhotoMinimizationCandidate, type PhotoMinimizationPage, type PhotoMinimizationReceipt } from './privacy-notice-client.model';
+  type PhotoMinimizationCandidate, type PhotoMinimizationPage, type PhotoMinimizationReceipt,
+  decodePhotoRestrictionCandidate, decodePhotoRestrictionPage, decodePhotoRestrictionReceipt,
+  type PhotoRestrictionCandidate, type PhotoRestrictionPage, type PhotoRestrictionReceipt } from './privacy-notice-client.model';
 import { decodeReviewPage, decodeReviewCandidate, decodeReviewReceipt, type ReviewIntent, type ReviewCandidate,
   type ReviewPage, type ReviewReceipt } from './privacy-review-client.model';
 import { decodePrivacyProfileAccess, type PrivacyProfileAccess } from './privacy-profile-access-client.model';
@@ -49,6 +51,7 @@ export class IdentityApiService {
   private csrfValue: string | null = null;
   // Invalidate responses created under an older session or MFA enrollment.
   private sessionRevision = 0;
+  private profilePhotoEpoch = 0;
   private readonly delegationContextValue = signal(0);
   readonly delegationContext = this.delegationContextValue.asReadonly();
   // A later denial or decision invalidates older pending-approval responses.
@@ -212,13 +215,13 @@ export class IdentityApiService {
     await this.post('factor/recover-passkey', { token, newPassword }); this.clear();
   }
   async loadProfile(): Promise<void> {
-    const revision = this.sessionRevision;
+    const revision = this.sessionRevision, epoch = ++this.profilePhotoEpoch;
     const result = await this.post<{ displayName: string; language: string; timeZone: string; hasPhoto: boolean }>('profile/read', {});
-    if (revision !== this.sessionRevision || this.state() !== 'authenticated') return;
+    if (revision !== this.sessionRevision || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch) return;
     this.profile.set(result); this.photo.set('');
     if (result.hasPhoto) {
       const image = await this.post<{ png: string; mime: string; width: number; height: number }>('profile/photo', {});
-      if (revision !== this.sessionRevision || this.state() !== 'authenticated') return;
+      if (revision !== this.sessionRevision || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch) return;
       if (image.mime !== 'image/png' || image.width !== 64 || image.height !== 64 || image.png.length > 32768 || !/^[A-Za-z0-9+/=]+$/.test(image.png))
         throw new Error('identity_unavailable');
       this.photo.set('data:image/png;base64,' + image.png);
@@ -231,7 +234,7 @@ export class IdentityApiService {
     await this.post('profile/photo-upload', { pixels: await canonicalPhotoPixels(file) }); await this.loadProfile();
   }
 
-  async removePhoto(): Promise<void> { await this.post('profile/photo-remove', {}); this.photo.set(''); }
+  async removePhoto(): Promise<void> { await this.post('profile/photo-remove', {}); ++this.profilePhotoEpoch; this.photo.set(''); }
 
   async acceptTerms(): Promise<void> {
     const terms = this.terms();
@@ -576,7 +579,7 @@ export class IdentityApiService {
 
   // The review and notice resolver share transport/session lifecycle only.
   // Their API contracts and independent backend authority remain separate.
-  private async privacyDecisionPost(scope:'review'|'notice'|'profile-access'|'profile-rectification'|'profile-photo-minimization',operation:'catalog'|'inspect'|'prepare'|'confirm'|'read',body:object):Promise<unknown>{
+  private async privacyDecisionPost(scope:'review'|'notice'|'profile-access'|'profile-rectification'|'profile-photo-minimization'|'profile-photo-restriction',operation:'catalog'|'inspect'|'prepare'|'confirm'|'read',body:object):Promise<unknown>{
     const revision=this.sessionRevision,context=this.delegationContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('privacy/'+scope+'/'+operation,body);
@@ -646,6 +649,27 @@ export class IdentityApiService {
   }
   async privacyPhotoMinimizationReceipt(requestId:string):Promise<PhotoMinimizationReceipt>{
     return decodePhotoMinimizationReceipt(await this.privacyDecisionPost('profile-photo-minimization','read',{requestId}),requestId);
+  }
+
+  async privacyPhotoRestrictionCatalog(cursor:string):Promise<PhotoRestrictionPage>{
+    return decodePhotoRestrictionPage(await this.privacyDecisionPost('profile-photo-restriction','catalog',{cursor}),cursor);
+  }
+  async privacyPhotoRestrictionInspect(requestId:string):Promise<PhotoRestrictionCandidate>{
+    const result=decodePhotoRestrictionCandidate(await this.privacyDecisionPost('profile-photo-restriction','inspect',{requestId}));
+    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('photo_restriction_invalid');
+    return result;
+  }
+  async privacyPhotoRestrictionPrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyDecisionPost('profile-photo-restriction','prepare',intent));
+  }
+  async privacyPhotoRestrictionConfirm(intent:NoticePublicationIntent,challenge:string,code:string):Promise<PhotoRestrictionReceipt>{
+    return decodePhotoRestrictionReceipt(await this.privacyDecisionPost('profile-photo-restriction','confirm',{...intent,challenge,code}),intent.requestId,intent.expectedRevision);
+  }
+  async privacyPhotoRestrictionReceipt(requestId:string):Promise<PhotoRestrictionReceipt>{
+    const receipt=decodePhotoRestrictionReceipt(await this.privacyDecisionPost('profile-photo-restriction','read',{requestId}),requestId);
+    // A verified own receipt invalidates the ordinary photo already held in this session.
+    ++this.profilePhotoEpoch;this.photo.set('');
+    return receipt;
   }
 
   async privacyProfileResolverCatalog(cursor:string):Promise<ProfileResolverPage>{

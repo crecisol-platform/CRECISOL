@@ -158,6 +158,35 @@
                         </section>
                       }
                     }
+                    @if(item.right==='object' && item.category==='profile') {
+                      <button class="privacy-secondary privacy-profile-toggle" type="button"
+                        [disabled]="busy()" (click)="togglePhotoRestriction(item.requestId)"
+                        [attr.aria-expanded]="photoRestrictionRequestId()===item.requestId"
+                        [attr.aria-controls]="photoRestrictionRequestId()===item.requestId?'privacy-photo-restriction-'+item.requestId:null">
+                        {{ photoRestrictionRequestId()===item.requestId?'Cerrar recibo de oposición al uso de la fotografía':'Consultar recibo de oposición al uso de la fotografía' }}
+                      </button>
+                      @if(photoRestrictionRequestId()===item.requestId) {
+                        <section class="privacy-profile-detail" [id]="'privacy-photo-restriction-'+item.requestId"
+                          [attr.aria-labelledby]="'privacy-photo-restriction-heading-'+item.requestId">
+                          <h6 [id]="'privacy-photo-restriction-heading-'+item.requestId">Recibo de oposición al uso de la fotografía</h6>
+                          @switch(photoRestrictionStatus()) {
+                            @case('loading') {<p role="status">Verificando el recibo protegido…</p>}
+                            @case('unavailable') {<p role="status">No hay un recibo de oposición al uso de la fotografía disponible en este momento. Esto no confirma el resultado de tu solicitud.</p>}
+                            @case('ready') {
+                              @if(photoRestrictionReceipt(); as ownPhotoRestriction) {
+                                <strong role="status">Uso ordinario de fotografía restringido</strong>
+                                <p>Fecha del registro: <time [attr.datetime]="ownPhotoRestriction.recordedAtUtc">{{ date(ownPhotoRestriction.recordedAtUtc) }}</time></p>
+                                <p>Este recibo acredita el bloqueo de la consulta y carga ordinarias de tu fotografía. La oposición no equivale a eliminar los datos conservados ni cerrar tu solicitud.</p>
+                                <details><summary>Ver referencia de oposición</summary><dl>
+                                  <div><dt>Publicación</dt><dd class="privacy-id">{{ ownPhotoRestriction.publicationId }}</dd></div>
+                                  <div><dt>Revisión técnica</dt><dd class="privacy-id">{{ ownPhotoRestriction.revision }}</dd></div>
+                                </dl></details>
+                              }
+                            }
+                          }
+                        </section>
+                      }
+                    }
                     @if(noticeRequestId()===item.requestId) {
                       <div class="privacy-notice-detail" [id]="'privacy-notice-'+item.requestId" role="status" aria-live="polite">
                         @switch(noticeStatus()) {

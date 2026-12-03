@@ -1,7 +1,7 @@
 /** Synthetic browser presentation only, not legal fulfilment or live authority. */
 import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import {decodePrivacyNotice,decodeRectificationReceipt,decodePhotoMinimizationReceipt} from '../src/app/identity/privacy-notice-client.model';
+import {decodePrivacyNotice,decodeRectificationReceipt,decodePhotoMinimizationReceipt,decodePhotoRestrictionReceipt} from '../src/app/identity/privacy-notice-client.model';
 import {decodePrivacyProfileAccess} from '../src/app/identity/privacy-profile-access-client.model';
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const requestId='11111111-2222-4333-8444-555555555555';
@@ -508,6 +508,127 @@ test('C06 photo minimization pagehide invalidates delayed receipt for the same r
     await expect(panel.getByText(fresh.revision,{exact:true})).toBeVisible();
     await expect(panel.getByText(photoMinimizationReceipt.publicationId,{exact:true})).toHaveCount(0);
     await expect(panel.getByText(photoMinimizationReceipt.revision,{exact:true})).toHaveCount(0);
+    expect(reads).toBe(2);
+  }finally{release();}
+});
+
+const photoRestrictionReceipt={requestId,publicationId,revision:'9007199254740994',recordedAtUtc:new Date().toISOString(),
+  status:'category-action-recorded',disposition:'pending',effect:'profile-photo-restriction'};
+test('C06 photo restriction receipt decoder rejects cross-effect and invalid metadata',()=>{
+  expect(decodePhotoRestrictionReceipt(photoRestrictionReceipt,requestId)).toEqual(photoRestrictionReceipt);
+  expect(decodePhotoRestrictionReceipt(photoRestrictionReceipt,requestId,'9007199254740993').revision).toBe('9007199254740994');
+  for(const change of [{effect:'profile-access'},{requestId:publicationId},{publicationId:requestId},
+    {revision:'01'},{revision:'9223372036854775808'},{recordedAtUtc:'2026-02-30T00:00:00Z'},
+    {recordedAtUtc:new Date(Date.now()+60000).toISOString()},{disposition:'closed'},{replacement:'private'}])
+    expect(()=>decodePhotoRestrictionReceipt({...photoRestrictionReceipt,...change},requestId)).toThrow();
+  expect(()=>decodePhotoRestrictionReceipt(photoRestrictionReceipt,requestId,'0')).toThrow();
+  const {effect,...withoutEffect}=photoRestrictionReceipt;expect(effect).toBe('profile-photo-restriction');
+  expect(()=>decodePhotoRestrictionReceipt(withoutEffect,requestId)).toThrow();
+  expect(()=>decodeRectificationReceipt(photoRestrictionReceipt,requestId)).toThrow();
+  expect(()=>decodePhotoMinimizationReceipt(photoRestrictionReceipt,requestId)).toThrow();
+  expect(()=>decodePhotoRestrictionReceipt({...photoRestrictionReceipt,effect:'profile-rectification'},requestId)).toThrow();
+});
+async function setupPhotoRestrictionReceipt(page:Page){
+  await setup(page);
+  await page.route('**/api/v1/identity/privacy/requests/list',route=>route.fulfill({json:{
+    items:[{...receipt,right:'object',category:'profile'}],nextCursor:null}}));
+  const section=page.getByRole('region',{name:'Derechos de privacidad'});
+  await section.getByRole('button',{name:'Gestionar mi privacidad'}).click();
+  await expect(section.getByRole('button',{name:'Consultar recibo de oposición al uso de la fotografía',exact:true})).toBeVisible();
+  return section;
+}
+for(const viewport of sizes)test('C06 subject photo restriction receipt responsive '+viewport.width,async({page},info)=>{
+  await page.setViewportSize(viewport);const section=await setupPhotoRestrictionReceipt(page);let reads=0;
+  await page.route('**/api/v1/identity/privacy/profile-photo-restriction/read',route=>{
+    reads++;expect(route.request().postDataJSON()).toEqual({requestId});
+    expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
+    return route.fulfill({json:photoRestrictionReceipt});
+  });
+  expect(reads).toBe(0);
+  const button=section.getByRole('button',{name:'Consultar recibo de oposición al uso de la fotografía',exact:true});
+  await button.focus();await button.press('Enter');
+  const panel=section.getByRole('region',{name:'Recibo de oposición al uso de la fotografía'});
+  await expect(panel.getByText('Uso ordinario de fotografía restringido',{exact:true})).toBeVisible();
+  await expect(panel.getByText(/ni cerrar tu solicitud/)).toBeVisible();
+  await expect(panel.getByText(/no equivale a eliminar los datos conservados/)).toBeVisible();
+  await capture(page,info,'privacy-photo-restriction-receipt-'+viewport.width);
+  await panel.getByText('Ver referencia de oposición').click();
+  await expect(panel.getByText(publicationId,{exact:true})).toBeVisible();
+  await expect(panel.getByText(photoRestrictionReceipt.revision,{exact:true})).toBeVisible();
+  expect(reads).toBe(1);
+  const persisted=await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}));
+  expect(persisted).not.toContain(publicationId);
+  await capture(page,info,'privacy-photo-restriction-receipt-details-'+viewport.width);
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));
+  await expect(panel).toHaveCount(0);
+  await expect(section.getByRole('button',{name:'Consultar datos del perfil',exact:true})).toHaveCount(0);
+});
+test('C06 photo restriction receipt denial or malformed effect is neutral',async({page},info)=>{
+  await page.setViewportSize(sizes[1]);const section=await setupPhotoRestrictionReceipt(page);
+  for(const mode of ['denied','absent','malformed']){
+    await page.route('**/api/v1/identity/privacy/profile-photo-restriction/read',route=>mode==='malformed'?
+      route.fulfill({json:{...photoRestrictionReceipt,effect:'profile-access'}}):route.fulfill({status:mode==='denied'?401:404,body:''}));
+    await section.getByRole('button',{name:'Consultar recibo de oposición al uso de la fotografía',exact:true}).click();
+    await expect(section.getByText(/No hay un recibo de oposición al uso de la fotografía disponible/)).toBeVisible();
+    await expect(section.getByText('Uso ordinario de fotografía restringido',{exact:true})).toHaveCount(0);
+    await capture(page,info,'privacy-photo-restriction-'+mode+'-390');
+    await section.getByRole('button',{name:'Cerrar recibo de oposición al uso de la fotografía',exact:true}).click();
+    await page.unroute('**/api/v1/identity/privacy/profile-photo-restriction/read');
+  }
+});
+test('C06 late photo restriction response cannot reopen refreshed panel',async({page})=>{
+  const section=await setupPhotoRestrictionReceipt(page);
+  let release!:()=>void,finished!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  const served=new Promise<void>(resolve=>{finished=resolve;});
+  await page.route('**/api/v1/identity/privacy/profile-photo-restriction/read',async route=>{
+    await wait;await route.fulfill({json:photoRestrictionReceipt});finished();
+  });
+  await section.getByRole('button',{name:'Consultar recibo de oposición al uso de la fotografía',exact:true}).click();
+  await expect(section.getByText('Verificando el recibo protegido…')).toBeVisible();
+  await page.route('**/api/v1/identity/privacy/requests/list',route=>route.fulfill({json:{items:[{...receipt,category:'identity'}],nextCursor:null}}));
+  await section.getByRole('button',{name:'Actualizar solicitudes'}).click();
+  await expect(section.getByRole('listitem').filter({hasText:'Eliminación'})).toBeVisible();
+  release();await served;
+  await expect(section.getByText('Uso ordinario de fotografía restringido',{exact:true})).toHaveCount(0);
+  await expect(section.getByRole('button',{name:'Consultar recibo de oposición al uso de la fotografía',exact:true})).toHaveCount(0);
+});
+
+test('C06 photo restriction pagehide invalidates delayed receipt for the same reopened request',async({page})=>{
+  const section=await setupPhotoRestrictionReceipt(page);
+  const endpoint='**/api/v1/identity/privacy/profile-photo-restriction/read';
+  const fresh={...photoRestrictionReceipt,publicationId:'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',revision:'9007199254740995'};
+  let release!:()=>void,reads=0;
+  const delayed=new Promise<void>(resolve=>{release=resolve;});
+  await page.route(endpoint,async route=>{
+    expect(route.request().postDataJSON()).toEqual({requestId});
+    if(++reads===1){await delayed;await route.fulfill({json:photoRestrictionReceipt});}
+    else await route.fulfill({json:fresh});
+  });
+  const button=section.getByRole('button',{name:'Consultar recibo de oposición al uso de la fotografía',exact:true});
+  const panel=section.getByRole('region',{name:'Recibo de oposición al uso de la fotografía'});
+  try{
+    await button.click();
+    await expect(panel.getByText('Verificando el recibo protegido…')).toBeVisible();
+    await expect.poll(()=>reads).toBe(1);
+    await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    await expect(panel).toHaveCount(0);
+    await button.click();
+    await expect(panel.getByText('Uso ordinario de fotografía restringido',{exact:true})).toBeVisible();
+    await panel.getByText('Ver referencia de oposición').click();
+    await expect(panel.getByText(fresh.publicationId,{exact:true})).toBeVisible();
+    await expect(panel.getByText(fresh.revision,{exact:true})).toBeVisible();
+    const response=page.waitForResponse(r=>r.url().endsWith('/privacy/profile-photo-restriction/read'));
+    release();
+    const old=await response;
+    expect(await old.finished()).toBeNull();
+    expect(await old.json()).toEqual(photoRestrictionReceipt);
+    // Let the delivered response and the following Angular render complete.
+    await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    await expect(panel.getByText(fresh.publicationId,{exact:true})).toBeVisible();
+    await expect(panel.getByText(fresh.revision,{exact:true})).toBeVisible();
+    await expect(panel.getByText(photoRestrictionReceipt.publicationId,{exact:true})).toHaveCount(0);
+    await expect(panel.getByText(photoRestrictionReceipt.revision,{exact:true})).toHaveCount(0);
     expect(reads).toBe(2);
   }finally{release();}
 });

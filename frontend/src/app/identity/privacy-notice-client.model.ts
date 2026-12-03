@@ -86,18 +86,24 @@ export interface PhotoMinimizationCandidate extends NoticePublicationIntent{
 }
 export interface PhotoMinimizationPage{readonly items:readonly PhotoMinimizationCandidate[];readonly nextCursor:string|null}
 export interface PhotoMinimizationReceipt extends ProfileResolverReceipt{readonly effect:'profile-photo-minimization'}
-function decodeResolutionCandidate(value:unknown,profile:boolean,rectification=false,minimization=false):NoticeCandidate|ProfileResolverCandidate|RectificationCandidate|PhotoMinimizationCandidate{
-  if((rectification&&minimization)||(!profile&&(rectification||minimization)))return invalid();
+export interface PhotoRestrictionCandidate extends NoticePublicationIntent{
+  readonly right:'object';readonly category:'profile';readonly submittedAtUtc:string;
+  readonly outcome:'further-review';readonly disposition:'pending';
+}
+export interface PhotoRestrictionPage{readonly items:readonly PhotoRestrictionCandidate[];readonly nextCursor:string|null}
+export interface PhotoRestrictionReceipt extends ProfileResolverReceipt{readonly effect:'profile-photo-restriction'}
+function decodeResolutionCandidate(value:unknown,profile:boolean,rectification=false,minimization=false,restriction=false):NoticeCandidate|ProfileResolverCandidate|RectificationCandidate|PhotoMinimizationCandidate|PhotoRestrictionCandidate{
+  if(Number(rectification)+Number(minimization)+Number(restriction)>1||(!profile&&(rectification||minimization||restriction)))return invalid();
   const r=exact(value,['requestId','right','category','submittedAtUtc','expectedRevision','planRevision',
     'recipientRevision','authorityRevision','attestationRevision','outcome','disposition']);
   const outcome=r['outcome'];
   if(!validId(r['requestId'])||!isPrivacyRight(r['right'])||!isPrivacyCategory(r['category'])||
      !utc(r['submittedAtUtc'])||!revision(r['expectedRevision'],0n,maximum-1n)||!revision(r['planRevision'])||
      !revision(r['recipientRevision'])||!revision(r['authorityRevision'])||!revision(r['attestationRevision'],2n)||
-     (profile?((minimization?r['right']!=='erase':rectification?r['right']!=='rectify':r['right']!=='access')||r['category']!=='profile'||outcome!=='further-review'):
+     (profile?((restriction?r['right']!=='object':minimization?r['right']!=='erase':rectification?r['right']!=='rectify':r['right']!=='access')||r['category']!=='profile'||outcome!=='further-review'):
        (outcome!=='needs-evidence'&&outcome!=='deferred'&&outcome!=='not-applicable'))||r['disposition']!=='pending')
     return invalid();
-  return Object.freeze({...r}) as unknown as NoticeCandidate|ProfileResolverCandidate|RectificationCandidate|PhotoMinimizationCandidate;
+  return Object.freeze({...r}) as unknown as NoticeCandidate|ProfileResolverCandidate|RectificationCandidate|PhotoMinimizationCandidate|PhotoRestrictionCandidate;
 }
 export function decodeNoticeCandidate(value:unknown):NoticeCandidate{
   return decodeResolutionCandidate(value,false) as NoticeCandidate;
@@ -204,4 +210,27 @@ export function decodePhotoMinimizationReceipt(value:unknown,requestId:string,ex
   const r=decodeExactCategoryReceipt(value,requestId,expectedRevision);
   if(r['effect']!=='profile-photo-minimization')return invalid();
   return Object.freeze({...r}) as unknown as PhotoMinimizationReceipt;
+}
+
+/** Closed optional-photo restriction metadata, never a private data payload. */
+export function decodePhotoRestrictionCandidate(value:unknown):PhotoRestrictionCandidate{
+  return decodeResolutionCandidate(value,true,false,false,true) as PhotoRestrictionCandidate;
+}
+export function decodePhotoRestrictionPage(value:unknown,requestedCursor:string):PhotoRestrictionPage{
+  const r=exact(value,['items','nextCursor']);
+  if(!Array.isArray(r['items'])||r['items'].length>3||
+     (r['nextCursor']!==null&&(!cursor(r['nextCursor'])||r['items'].length!==3||r['nextCursor']===requestedCursor)))return invalid();
+  const items=r['items'].map(decodePhotoRestrictionCandidate);
+  if(new Set(items.map(row=>row.requestId.toLowerCase())).size!==items.length)return invalid();
+  return Object.freeze({items:Object.freeze(items),nextCursor:r['nextCursor'] as string|null});
+}
+export function photoRestrictionIntent(row:PhotoRestrictionCandidate):NoticePublicationIntent{
+  const c=decodePhotoRestrictionCandidate(row);
+  return Object.freeze({requestId:c.requestId,expectedRevision:c.expectedRevision,planRevision:c.planRevision,
+    recipientRevision:c.recipientRevision,authorityRevision:c.authorityRevision,attestationRevision:c.attestationRevision});
+}
+export function decodePhotoRestrictionReceipt(value:unknown,requestId:string,expectedRevision?:string):PhotoRestrictionReceipt{
+  const r=decodeExactCategoryReceipt(value,requestId,expectedRevision);
+  if(r['effect']!=='profile-photo-restriction')return invalid();
+  return Object.freeze({...r}) as unknown as PhotoRestrictionReceipt;
 }

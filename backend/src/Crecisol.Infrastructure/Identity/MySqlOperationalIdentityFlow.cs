@@ -138,7 +138,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
             or "privacy/profile-access/catalog" or "privacy/profile-access/inspect" or "privacy/profile-access/prepare" or "privacy/profile-access/confirm" or "privacy/profile-access/read"
             or "privacy/profile-rectification/catalog" or "privacy/profile-rectification/inspect" or "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm" or "privacy/profile-rectification/read"
             or "privacy/profile-photo-minimization/catalog" or "privacy/profile-photo-minimization/inspect" or "privacy/profile-photo-minimization/prepare" or "privacy/profile-photo-minimization/confirm" or "privacy/profile-photo-minimization/read"
-            or "privacy/profile-photo-restriction/prepare" or "privacy/profile-photo-restriction/confirm"
+            or "privacy/profile-photo-restriction/catalog" or "privacy/profile-photo-restriction/inspect" or "privacy/profile-photo-restriction/prepare" or "privacy/profile-photo-restriction/confirm" or "privacy/profile-photo-restriction/read"
             or "profile/read" or "profile/photo" or "profile/photo-upload"
             or "owner/roles/prepare" or "owner/roles/confirm"
             or "owner/roles/catalog"

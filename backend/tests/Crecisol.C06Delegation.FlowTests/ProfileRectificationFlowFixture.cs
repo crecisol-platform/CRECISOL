@@ -55,8 +55,8 @@ internal static class ProfileRectificationFlowFixture
         if(photoMinimization&&photoRestriction)throw new InvalidOperationException("One fixture effect required.");
         var rectFlag=photoRestriction?"CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED":"CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED";
         var right=photoRestriction?"object":photoMinimization?"erase":"rectify";var effectCode=photoRestriction?5:photoMinimization?4:3;
-        var resolverHttp=photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED";
-        var receiptHttp=photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RECEIPT_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED";
+        var resolverHttp=photoRestriction?"CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED";
+        var receiptHttp=photoRestriction?"CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RECEIPT_HTTP_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RECEIPT_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED";
         var factorIds=Enumerable.Range(0,4).Select(_=>Key(Guid.NewGuid())).ToArray();
         var seeds=Enumerable.Range(0,4).Select(_=>TotpSha1Verifier.GenerateSeed()).ToArray();
         var tokens=Enumerable.Range(0,4).Select(_=>Hex(RandomNumberGenerator.GetBytes(32))).ToArray();
@@ -374,7 +374,47 @@ internal static class ProfileRectificationFlowFixture
                         using var response=await wire.Send(prepare,fields,tokens[2],browser:true);
                         Check(response.StatusCode==HttpStatusCode.NotFound,"restriction deliberately no HTTP route");
                     }
-                    var proof=await Prepare(prepare,fields,2);
+                    const string inspect="privacy/profile-photo-restriction/inspect",catalog="privacy/profile-photo-restriction/catalog",readReceipt="privacy/profile-photo-restriction/read";
+                    Environment.SetEnvironmentVariable(resolverHttp,"true");
+                    Environment.SetEnvironmentVariable(receiptHttp,"true");
+                    await using var resolutionWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
+                    using(var noReceipt=await resolutionWire.Send(readReceipt,readFields,tokens[3],browser:true))
+                        Check(noReceipt.StatusCode==HttpStatusCode.Unauthorized,"restriction no receipt before committed effect");
+                    using(var page=await resolutionWire.Send(catalog,new Dictionary<string,string>{{"cursor","start"}},tokens[2],browser:true))
+                    {
+                        Check(page.StatusCode==HttpStatusCode.OK,"restriction real HTTP authorized catalog");
+                        using var pageJson=JsonDocument.Parse(await page.Content.ReadAsStringAsync(ct));
+                        var items=pageJson.RootElement.GetProperty("items");
+                        Check(items.GetArrayLength()==1&&items[0].GetProperty("requestId").GetGuid()==request&&
+                            items[0].GetProperty("right").GetString()=="object"&&items[0].GetProperty("category").GetString()=="profile",
+                            "restriction catalog exact scope");
+                    }
+                    foreach(var who in new[]{0,1,3})
+                    {
+                        using var denied=await resolutionWire.Send(inspect,readFields,tokens[who],browser:true);
+                        Check(denied.StatusCode==HttpStatusCode.Unauthorized,"restriction HTTP independent resolver required "+who);
+                    }
+                    using(var denied=await resolutionWire.Send(inspect,readFields,tokens[2],host:"delegation-b.example.test"))
+                        Check(denied.StatusCode==HttpStatusCode.Unauthorized,"restriction HTTP foreign resolver host denied");
+                    using(var denied=await resolutionWire.Send(inspect,readFields,tokens[2],browser:true,csrf:false))
+                        Check(denied.StatusCode==HttpStatusCode.Unauthorized||denied.StatusCode==HttpStatusCode.BadRequest,"restriction HTTP CSRF required");
+                    using(var inspection=await resolutionWire.Send(inspect,readFields,tokens[2],browser:true))
+                    {
+                        Check(inspection.StatusCode==HttpStatusCode.OK,"restriction real HTTP exact inspection");
+                        using var json=JsonDocument.Parse(await inspection.Content.ReadAsStringAsync(ct));
+                        var row=json.RootElement;
+                        Check(row.EnumerateObject().Count()==11&&row.GetProperty("requestId").GetGuid()==request&&
+                            row.GetProperty("right").GetString()=="object"&&row.GetProperty("disposition").GetString()=="pending",
+                            "restriction inspection minimal metadata only");
+                    }
+                    await Unchanged("restriction discovery no effect or consumed MFA");
+                    C06PrivacyPreparation proof;
+                    using(var prepared=await resolutionWire.Send(prepare,fields,tokens[2],browser:true))
+                    {
+                        Check(prepared.StatusCode==HttpStatusCode.OK,"restriction real HTTP preparation");
+                        using var json=JsonDocument.Parse(await prepared.Content.ReadAsStringAsync(ct));
+                        proof=new(json.RootElement.GetProperty("challenge").GetString()!,json.RootElement.GetProperty("expiresAtUtc").GetDateTimeOffset());
+                    }
                     var step=TotpSha1Verifier.StepAt(DateTimeOffset.UtcNow);
                     var acceptedCodes=Enumerable.Range(-2,5).Select(offset=>TotpSha1Verifier.ComputeCode(seeds[2],step+offset)).ToHashSet(StringComparer.Ordinal);
                     var bad=Enumerable.Range(0,1000000).Select(n=>n.ToString("D6",CultureInfo.InvariantCulture)).First(c=>!acceptedCodes.Contains(c));
@@ -389,10 +429,29 @@ internal static class ProfileRectificationFlowFixture
                     await CheckOrdinaryProjection(true,"restriction rollback leaves ordinary projection available");
                     Check((await Call("profile/photo",emptyFields,3)).Allowed,"restriction rollback leaves raster available");
                     var command=Confirm(fields,proof,Code(2));
-                    async Task<OperationalIdentityResult> Compete()=>await Call(confirm,command);
-                    var attempts=await Task.WhenAll(Compete(),Compete());
-                    Check(attempts.Count(x=>x.Allowed)==1&&attempts.Count(x=>!x.Allowed)==1&&attempts.All(x=>x.Value is null),
-                        "restriction concurrent confirmation exactly one winner and no user receipt");
+                    var attempts=await Task.WhenAll(
+                        resolutionWire.Send(confirm,command,tokens[2],browser:true),
+                        resolutionWire.Send(confirm,command,tokens[2],browser:true));
+                    string committedReceipt;
+                    try
+                    {
+                        Check(attempts.Count(x=>x.StatusCode==HttpStatusCode.OK)==1&&
+                            attempts.Count(x=>x.StatusCode==HttpStatusCode.Unauthorized)==1,
+                            "restriction concurrent HTTP confirmation exactly one winner");
+                        var winner=attempts.Single(x=>x.StatusCode==HttpStatusCode.OK);
+                        committedReceipt=await winner.Content.ReadAsStringAsync(ct);
+                        using var json=JsonDocument.Parse(committedReceipt);
+                        var receipt=json.RootElement;
+                        Check(receipt.EnumerateObject().Count()==7&&receipt.GetProperty("requestId").GetGuid()==request&&
+                            receipt.GetProperty("publicationId").GetGuid()!=Guid.Empty&&
+                            receipt.GetProperty("revision").GetString()=="1"&&
+                            receipt.GetProperty("status").GetString()=="category-action-recorded"&&
+                            receipt.GetProperty("disposition").GetString()=="pending"&&
+                            receipt.GetProperty("effect").GetString()=="profile-photo-restriction"&&
+                            winner.Headers.CacheControl is {NoStore:true,Private:true},
+                            "restriction exact committed HTTP receipt without private content");
+                    }
+                    finally{foreach(var response in attempts)response.Dispose();}
                     Check(await Events()==1&&await Executions()==1&&await Consumed()==1&&await Effects()==1&&
                         !Equals(counter,await Counter()),"restriction exactly one genuine committed MFA audit execution publication");
                     Check(Equals(before,await ProfileHash())&&Convert.ToInt64(await Scalar("""
@@ -409,6 +468,27 @@ internal static class ProfileRectificationFlowFixture
                     // Gate survives resolver deactivation and an instance without resolver keys.
                     Environment.SetEnvironmentVariable(rectFlag,null);
                     using var plainFlow=new MySqlOperationalIdentityFlow(runtime.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox);
+                    Environment.SetEnvironmentVariable(resolverHttp,null);
+                    await using(var subjectWire=await DelegationWireFixture.Start(runtime.ConnectionString,plainFlow,tokenKey,encryption,login,mailbox))
+                    {
+                        using var noResolver=await subjectWire.Send(prepare,fields,tokens[2],browser:true);
+                        Check(noResolver.StatusCode==HttpStatusCode.NotFound,"restriction receipt flag cannot enable resolver");
+                        foreach(var who in new[]{0,1,2})
+                        {
+                            using var denied=await subjectWire.Send(readReceipt,readFields,tokens[who],browser:true);
+                            Check(denied.StatusCode==HttpStatusCode.Unauthorized,"restriction receipt other actor denied "+who);
+                        }
+                        using(var foreign=await subjectWire.Send(readReceipt,readFields,tokens[3],host:"delegation-b.example.test"))
+                            Check(foreign.StatusCode==HttpStatusCode.Unauthorized,"restriction receipt foreign tenant denied");
+                        using(var wrong=await subjectWire.Send(readReceipt,Change(readFields,"requestId",Guid.NewGuid().ToString("D")),tokens[3],browser:true))
+                            Check(wrong.StatusCode==HttpStatusCode.Unauthorized,"restriction receipt unknown request denied");
+                        using(var exact=await subjectWire.Send(readReceipt,readFields,tokens[3],browser:true))
+                            Check(exact.StatusCode==HttpStatusCode.OK&&exact.Headers.CacheControl is {NoStore:true,Private:true}&&
+                                await exact.Content.ReadAsStringAsync(ct)==committedReceipt,"restriction subject exact durable HTTP receipt without resolver keys");
+                        Environment.SetEnvironmentVariable(receiptHttp,null);
+                        using var disabled=await subjectWire.Send(readReceipt,readFields,tokens[3],browser:true);
+                        Check(disabled.StatusCode==HttpStatusCode.NotFound,"restriction receipt deactivation after mapping");
+                    }
                     await CheckOrdinaryProjection(false,"restriction flag off");
                     await CheckOrdinaryProjection(false,"restriction independent instance without keys",plainFlow);
                     foreach(var instance in new[]{flow,plainFlow,intakeFlow})
