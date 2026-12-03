@@ -101,7 +101,11 @@ async function capture(page:Page,info:TestInfo,name:string){
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(2);
   const axe=await new AxeBuilder({page}).analyze();
   expect(axe.violations.filter(v=>v.impact==='critical'||v.impact==='serious')).toEqual([]);
-  await page.screenshot({path:info.outputPath(name+'.png'),fullPage:true,animations:'disabled'});
+  const namedWidth=/-([0-9]+)$/.exec(name);
+  if(namedWidth)expect(page.viewportSize()?.width).toBe(Number(namedWidth[1]));
+  const png=await page.screenshot({path:info.outputPath(name+'.png'),fullPage:true,animations:'disabled'});
+  // PNG IHDR records the actual pixel width. Do not accept a mislabeled artifact.
+  if(namedWidth)expect(png.readUInt32BE(16)).toBe(Number(namedWidth[1]));
 }
 async function unclippedPrepare(page:Page){
   const d=dialog(page),region=d.getByRole('region',{name:'Contenido de la operación'});
@@ -557,8 +561,8 @@ for(const viewport of sizes)test('C06 profile resolver independent publication '
   await expect(s.getByRole('listitem')).toHaveCount(0);expect(writes).toHaveLength(2);
   await capture(page,info,'profile-resolver-receipt-'+viewport.width);
 });
-test('C06 profile resolver denied confirmation clears proof without retry',async({page},info)=>{
-  const writes=await setupProfileResolver(page,true);
+for(const viewport of sizes)test('C06 profile resolver denied confirmation clears proof without retry '+viewport.width,async({page},info)=>{
+  await page.setViewportSize(viewport);const writes=await setupProfileResolver(page,true);
   const s=page.getByRole('region',{name:'Publicación de acceso al perfil'});
   await s.getByRole('button',{name:'Abrir bandeja de accesos'}).click();
   await s.getByRole('button',{name:/Revisar acceso de/}).click();
@@ -569,5 +573,12 @@ test('C06 profile resolver denied confirmation clears proof without retry',async
   await expect(d.getByText(/No se pudo confirmar el resultado/)).toBeVisible();
   await expect(d.getByLabel('Código de seis dígitos')).toHaveCount(0);
   await expect(s.getByText('Acceso registrado',{exact:true})).toHaveCount(0);
-  expect(writes).toHaveLength(2);await capture(page,info,'profile-resolver-denied-390');
+  await expect(d.getByRole('button',{name:'Confirmar publicación'})).toHaveCount(0);
+  await expect(d.getByRole('button',{name:'Cerrar ventana'})).toBeVisible();
+  expect(writes).toHaveLength(2);
+  await capture(page,info,'profile-resolver-denied-'+viewport.width);
+  await d.getByRole('button',{name:'Cerrar ventana'}).click();
+  await expect(d).not.toBeVisible();
+  await expect(s.getByText('Acceso registrado',{exact:true})).toHaveCount(0);
+  expect(writes).toHaveLength(2);
 });

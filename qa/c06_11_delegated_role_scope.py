@@ -1630,7 +1630,9 @@ def main():
          "profile resolver must stay distinct without accessing subject data")
     for invariant in ("C06 profile resolver decoder rejects cross-effect, foreign and extra data",
                       "C06 profile resolver independent publication","C06 profile resolver denied confirmation clears proof without retry",
-                      "profile-resolver-catalog-","profile-resolver-inspect-","profile-resolver-mfa-","profile-resolver-receipt-"):
+                      "profile-resolver-catalog-","profile-resolver-inspect-","profile-resolver-mfa-","profile-resolver-receipt-",
+                      "profile-resolver-denied-","png.readUInt32BE(16)","page.viewportSize()?.width",
+                      "for(const viewport of sizes)test('C06 profile resolver denied confirmation clears proof without retry "):
         need(invariant in review_spec,"profile resolver UI oracle missing "+invariant)
     notice_portal=(ROOT/"frontend/src/app/pages/privacy-requests.component.ts").read_text(encoding="utf-8")
     notice_template=(ROOT/"frontend/src/app/pages/privacy-requests.component.html").read_text(encoding="utf-8")
