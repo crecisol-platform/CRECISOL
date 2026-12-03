@@ -26,6 +26,7 @@ PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRect
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs"}
 PATHS=PATHS | {"database/migrations/044_c06_profile_rectification_replacement.sql","database/migrations/044_c06_profile_rectification_replacement.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs"}
+PATHS=PATHS | {"database/migrations/045_c06_profile_rectification_execution.sql","database/migrations/045_c06_profile_rectification_execution.down.sql"}
 PATHS=PATHS | {"database/migrations/043_c06_profile_rectification_source.sql","database/migrations/043_c06_profile_rectification_source.down.sql","database/tests/c06_11_profile_rectification_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/ProfileRectificationSourcesFixture.cs"}
 
@@ -1712,6 +1713,41 @@ def main():
     need("backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs" in workflow and "backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs" in workflow and
          'Link="C06ProfileRectificationProfileCodec.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj").read_text(encoding="utf-8"),
          "rectification exact profile codec/writer gate missing")
+    execution_up=(ROOT/"database/migrations/045_c06_profile_rectification_execution.sql").read_text(encoding="utf-8")
+    execution_down=(ROOT/"database/migrations/045_c06_profile_rectification_execution.down.sql").read_text(encoding="utf-8")
+    execution_sql=cycle_executable(execution_up)
+    need(set(re.findall(r"\bCREATE\s+TABLE\s+(\w+)",execution_sql,re.I))=={"c06_privacy_profile_rectification_execution"}
+         and no_authority_change(execution_sql)
+         and not re.search(r"\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|TRUNCATE)\b",execution_sql,re.I),
+         "rectification execution migration cannot seed, mutate data or grant")
+    old_notice=(ROOT/"database/migrations/042_c06_privacy_profile_access.sql").read_text(encoding="utf-8")
+    old_notice=old_notice[old_notice.index("DELIMITER $$\nCREATE TRIGGER trg_c06_pnc_insert"):]
+    need(execution_down.endswith(old_notice),"rectification execution reversal must restore exact 042 guards")
+    new_notice=execution_up[execution_up.index("DELIMITER $$\nCREATE TRIGGER trg_c06_pnc_insert"):]
+    # Remove precisely the three added effect-3 branches and the final
+    # category marker extension; all prior predicates must remain byte-exact.
+    restored,count=re.subn(r"\n       OR \(p\.effect_code=3 AND au\.effect_code=3.*?AND newer_target\.request_id=rt\.request_id AND newer_target\.revision>rt\.revision\)\)\)\)",")",new_notice,flags=re.S)
+    restored=restored.replace("p.effect_code IN(2,3) AND NEW.category_execution_id IS NOT NULL","p.effect_code=2 AND NEW.category_execution_id IS NOT NULL")
+    need(count==3 and restored==old_notice,"rectification execution may only extend three exact effect alternatives")
+    for invariant in ("FOREIGN KEY(tenant_id,challenge_hmac)","UNIQUE KEY uq_c06_preffect_proof(tenant_id,challenge_hmac)",
+                      "c.consumed_at_utc=NEW.recorded_at_utc","f.last_accepted_step=c.accepted_step",
+                      "NEW.after_cipher_sha256=UNHEX(SHA2(pf.protected_profile,256))",
+                      "rr.recorded_at_utc<=c.issued_at_utc","rs.profile_updated_at_utc<NEW.recorded_at_utc",
+                      "rx.execution_id=NEW.category_execution_id AND rx.publication_id=NEW.publication_id",
+                      "rx.after_cipher_sha256=UNHEX(SHA2(pf.protected_profile,256))",
+                      "BEFORE UPDATE ON c06_privacy_profile_rectification_execution",
+                      "BEFORE DELETE ON c06_privacy_profile_rectification_execution"):
+        need(invariant in execution_up,"rectification execution invariant missing "+invariant)
+    need(execution_up.count("AND b.hold_state=1")==4 and "WHERE p.effect_code=3" in execution_down
+         and "C06 rectification execution history must be preserved" in execution_down,
+         "rectification execution must respect hold and preserve any prepared history")
+    for invariant in ("rectification execution empty reversal","rectification execution restores exact historical guards on reversal",
+                      "rectification execution missing proof","rectification execution unrelated consumed proof",
+                      "rectification execution no forged receipt","rectification execution no forged publication"):
+        need(invariant in rectification_fixture,"rectification execution SQL oracle missing "+invariant)
+    need("database/migrations/045_c06_profile_rectification_execution.sql" in workflow and "database/migrations/045_c06_profile_rectification_execution.down.sql" in workflow,
+         "rectification execution exact migration CI gate missing")
+
 
 
 
