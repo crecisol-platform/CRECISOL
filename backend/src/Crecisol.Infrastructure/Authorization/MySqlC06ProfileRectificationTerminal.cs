@@ -31,6 +31,10 @@ internal sealed class MySqlC06ProfileRectificationTerminal(MySqlConnection conne
     // Exact database receipt from the already consumed, version-bound
     // challenge. Independently reconstructed intent and factor bindings are
     // supplied by the trusted caller, never browser fields.
+    // The caller already holds exclusive locks on session/factor/confirmation
+    // and consumed the proof in this same transaction. A shared locking read
+    // keeps joined read-only plan evidence stable without requiring UPDATE or
+    // DELETE privileges on authority-owned tables (MySQL 8.4).
     private async Task<bool> HasConsumedProofAsync(C06LockedPrivacyResolutionEvidence e,
         ReadOnlyMemory<byte> challenge,ReadOnlyMemory<byte> intent,ReadOnlyMemory<byte> binding,CancellationToken ct)
     {
@@ -61,7 +65,7 @@ internal sealed class MySqlC06ProfileRectificationTerminal(MySqlConnection conne
               AND p.effect_code=3 AND p.withdrawn_at_utc IS NULL
               AND NOT EXISTS(SELECT 1 FROM c06_privacy_notice_event n
                 WHERE n.tenant_id=c.tenant_id AND n.challenge_hmac=c.challenge_hmac)
-            LIMIT 1 FOR UPDATE
+            LIMIT 1 FOR SHARE
             """,("t",Key(i.Scope.Tenant.Value)),("q",Key(i.Scope.RequestId)),("h",challenge.ToArray()),
             ("actor",Key(identity.ActorId.Value)),("member",Key(identity.MembershipId)),("session",Key(e.SessionId)),
             ("sr",identity.SessionRevision),("ar",identity.AccountRevision),("mr",identity.MembershipRevision),

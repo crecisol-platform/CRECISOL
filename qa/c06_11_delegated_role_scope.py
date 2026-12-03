@@ -1774,6 +1774,10 @@ def main():
          <terminal.index("INSERT INTO c06_privacy_profile_rectification_execution")<terminal.index("INSERT INTO c06_privacy_notice_event")
          <terminal.index("return C06PrivacyResolutionPolicy.Decide"),
          "rectification terminal must validate actual effect before audit/publication")
+    rectification_proof_query=terminal.split("private async Task<bool> HasConsumedProofAsync",1)[1].split("private static byte[] AuditCommitment",1)[0]
+    need("LIMIT 1 FOR SHARE" in rectification_proof_query and "FOR UPDATE" not in rectification_proof_query and
+         "JOIN c06_privacy_resolution_plan p" in rectification_proof_query,
+         "rectification proof recheck must retain shared plan locks under read-only privileges")
     need("CommitAsync(" not in terminal and "BeginTransaction" not in terminal,
          "rectification terminal must not independently commit or begin a transaction")
     for invariant in ("replacement principal cannot append terminal evidence","rectification terminal weak isolation denied",
