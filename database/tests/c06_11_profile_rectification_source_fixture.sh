@@ -251,6 +251,54 @@ assert "SELECT COUNT(*) FROM $rect_replacement_table" "1" "replacement populated
 sql "DROP USER 'c06_rectification_source_test'@'%','c06_rectification_replacement_test'@'%'"
 unset rect_reader_password rect_replacement_password rect_key_hex rect_encryption_key_hex rect_profile_hex rect_photo_hex rect_replacement_hex
 assert "$rect_profile_hash_sql" "$rect_before" "rectification source never changes profile"
+
+# Exercise the writer's exact parameterized CAS statement in the existing
+# disposable schema. No actual privacy right or MFA is consumed by this
+# low-level oracle; all successful SQL mutations are rolled back.
+rect_cas_sql="$(python3 - "$ROOT/backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs" <<'PY'
+import pathlib,re,sys
+text=pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+queries=re.findall(r'Command\("""\s*(UPDATE c05_identity_scoped_profile.*?)\s*""",',text,re.S)
+assert len(queries)==1, "exact rectification CAS extraction failed"
+query=queries[0]
+assert set(re.findall(r"@([a-zA-Z]+)",query))=={"new","now","t","a","oldtime","old","state","photo"}
+assert "photo_png <=> @photo" in query
+print(query)
+PY
+)"
+rect_cas_vars="SET @t=$T,@a=$A; SET @old=(SELECT protected_profile FROM c05_identity_scoped_profile WHERE tenant_id=@t AND account_id=@a),@oldtime=(SELECT updated_at_utc FROM c05_identity_scoped_profile WHERE tenant_id=@t AND account_id=@a),@state=(SELECT photo_state FROM c05_identity_scoped_profile WHERE tenant_id=@t AND account_id=@a),@photo=(SELECT photo_png FROM c05_identity_scoped_profile WHERE tenant_id=@t AND account_id=@a); SET @new=UNHEX(REPEAT('ac',64)),@now=DATE_ADD(@oldtime,INTERVAL 1 MICROSECOND);"
+for variant in stale_time stale_cipher stale_photo stale_state foreign_tenant foreign_subject; do
+  case "$variant" in
+    stale_time) substitution="SET @oldtime=DATE_SUB(@oldtime,INTERVAL 1 MICROSECOND);" ;;
+    stale_cipher) substitution="SET @old=CONCAT(@old,X'01');" ;;
+    stale_photo) substitution="SET @photo=IF(@photo IS NULL,X'01',NULL);" ;;
+    stale_state) substitution="SET @state=1;" ;;
+    foreign_tenant) substitution="SET @t=$U;" ;;
+    foreign_subject) substitution="SET @a=$B;" ;;
+  esac
+  result="$(sql "START TRANSACTION; $rect_cas_vars $substitution $rect_cas_sql; SELECT ROW_COUNT(); ROLLBACK;")"
+  [[ "$result" == 0 ]] || { echo "FAIL C06-11 exact rectification CAS $variant" >&2; exit 1; }
+  echo "PASS C06-11 exact rectification CAS $variant denied"
+done
+# A concurrent replay using the exact old version/ciphertext in the same
+# transaction must affect zero rows after the first write.
+result="$(sql "START TRANSACTION; $rect_cas_vars $rect_cas_sql; SELECT ROW_COUNT();
+ SELECT COUNT(*) FROM c05_identity_scoped_profile WHERE tenant_id=@t AND account_id=@a
+ AND protected_profile=@new AND updated_at_utc=@now AND photo_state=@state AND (photo_png <=> @photo);
+ $rect_cas_sql; SELECT ROW_COUNT(); ROLLBACK;")"
+[[ "$result" == 
+assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "2" "rectification source never publishes"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL" "2" "rectification source never consumes resolution MFA"
+assert "SELECT COUNT(*) FROM c06_privacy_request WHERE tenant_id=$T AND request_id=$Q2 AND disposition_state='pending'" "1" "rectification source is not legal disposition"
+if error="$(apply "$rect_down" 2>&1)"; then echo "FAIL populated rectification source reversal" >&2; exit 1; fi
+[[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 rectification source history must be preserved"* ]]
+assert "SELECT COUNT(*) FROM $rect_table" "1" "rectification populated reversal preserves source"
+[[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
+echo "PASS C06-11 RECTIFICATION SOURCE SQL: structural metadata only; no effect or grant"
+1\n1\n0' ]] || { echo "FAIL C06-11 exact rectification CAS write/readback/replay" >&2; exit 1; }
+assert "$rect_profile_hash_sql" "$rect_before" "rectification exact CAS rollback restores prior profile"
+echo "PASS C06-11 EXACT RECTIFICATION CAS SQL: six negative selectors, write/readback/replay and rollback; no authorized effect"
+
 assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "2" "rectification source never publishes"
 assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL" "2" "rectification source never consumes resolution MFA"
 assert "SELECT COUNT(*) FROM c06_privacy_request WHERE tenant_id=$T AND request_id=$Q2 AND disposition_state='pending'" "1" "rectification source is not legal disposition"

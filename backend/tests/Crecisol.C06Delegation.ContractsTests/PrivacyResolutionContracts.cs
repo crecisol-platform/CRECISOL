@@ -345,6 +345,101 @@ internal static class PrivacyResolutionContracts
             !s.Contains(correctionIntent.Scope.RequestId.ToString(),StringComparison.OrdinalIgnoreCase)),
             "rectification logs redact profile and identifiers");
 
+        // C05's actual envelope format (test implementation independent of
+        // the codec): AES-GCM, nonce/tag prefix and exact tenant/actor AAD.
+        // The codec receives the operational delegates in the future writer.
+        var profileCodecKey=RandomNumberGenerator.GetBytes(32);
+        var codecPhoto=Enumerable.Repeat((byte)0x5A,64).ToArray();
+        byte[] ProtectProfile(byte[] plain,string purpose)
+        {
+            var output=new byte[28+plain.Length];
+            RandomNumberGenerator.Fill(output.AsSpan(0,12));
+            using var aes=new AesGcm(profileCodecKey,16);
+            aes.Encrypt(output.AsSpan(0,12),plain,output.AsSpan(28),output.AsSpan(12,16),
+                System.Text.Encoding.UTF8.GetBytes("C05/operational/v1/"+purpose));
+            return output;
+        }
+        byte[] UnprotectProfile(byte[] encrypted,string purpose)
+        {
+            var plain=new byte[encrypted.Length-28];
+            try
+            {
+                using var aes=new AesGcm(profileCodecKey,16);
+                aes.Decrypt(encrypted.AsSpan(0,12),encrypted.AsSpan(28),encrypted.AsSpan(12,16),plain,
+                    System.Text.Encoding.UTF8.GetBytes("C05/operational/v1/"+purpose));
+                return plain;
+            }
+            catch{CryptographicOperations.ZeroMemory(plain);throw;}
+        }
+        var codecScope=correctionIntent.Scope;
+        string CodecPurpose(C06PrivacyReviewScope scope)=>"scoped-profile:"+
+            Convert.ToHexString(scope.Tenant.Value.ToByteArray(true))+Convert.ToHexString(scope.Subject.Value.ToByteArray(true));
+        byte[] SealProfileJson(string json)
+        {
+            var bytes=System.Text.Encoding.UTF8.GetBytes(json);
+            try{return ProtectProfile(bytes,CodecPurpose(codecScope));}
+            finally{CryptographicOperations.ZeroMemory(bytes);}
+        }
+        var oldProfileEnvelope=SealProfileJson("""{"DisplayName":"Nombre anterior","Language":"es-HN","TimeZone":"America/Tegucigalpa"}""");
+        try
+        {
+            var decodedBefore=C06ProfileRectificationProfileCodec.Decode(codecScope,before.UpdatedAtUtc,oldProfileEnvelope,2,codecPhoto,UnprotectProfile)??
+                throw new InvalidOperationException("Synthetic prior profile denied.");
+            check(decodedBefore.DisplayName==before.DisplayName&&decodedBefore.Language==before.Language&&decodedBefore.TimeZone==before.TimeZone&&
+                decodedBefore.PhotoCommitment==Convert.ToHexString(SHA256.HashData(codecPhoto)),"rectification codec authentic prior C05 envelope");
+            var exactSource=approved with {ApprovedBefore=decodedBefore};
+            var exactMutation=C06ProfileRectificationPolicy.PlanAfterMfa(correction,exactSource,decodedBefore)!;
+            var rewritten=C06ProfileRectificationProfileCodec.EncodeAfterMfa(correction,exactSource,decodedBefore,exactMutation,
+                codecPhoto,ProtectProfile,UnprotectProfile)??throw new InvalidOperationException("Synthetic rewrite denied.");
+            try
+            {
+                var decodedAfter=C06ProfileRectificationProfileCodec.Decode(codecScope,now,rewritten,2,codecPhoto,UnprotectProfile);
+                check(decodedAfter==exactMutation.After&&!oldProfileEnvelope.SequenceEqual(rewritten),
+                    "rectification codec changes only approved name and version");
+                check(C06ProfileRectificationProfileCodec.EncodeAfterMfa(correction with {Proof=null},exactSource,decodedBefore,exactMutation,
+                    codecPhoto,ProtectProfile,UnprotectProfile) is null,"rectification codec refuses missing MFA");
+                check(C06ProfileRectificationProfileCodec.EncodeAfterMfa(correction,exactSource,decodedBefore,
+                    exactMutation with {After=exactMutation.After with {Language="en"}},codecPhoto,ProtectProfile,UnprotectProfile) is null,
+                    "rectification codec refuses substituted language");
+                var alteredPhoto=(byte[])codecPhoto.Clone();alteredPhoto[0]^=1;
+                check(C06ProfileRectificationProfileCodec.EncodeAfterMfa(correction,exactSource,decodedBefore,exactMutation,
+                    alteredPhoto,ProtectProfile,UnprotectProfile) is null,"rectification codec refuses changed photo");
+                check(C06ProfileRectificationProfileCodec.Decode(codecScope with {Tenant=otherTenant},now,rewritten,2,codecPhoto,UnprotectProfile) is null,
+                    "rectification codec foreign tenant denied");
+                check(C06ProfileRectificationProfileCodec.Decode(codecScope with {Subject=otherSubject},now,rewritten,2,codecPhoto,UnprotectProfile) is null,
+                    "rectification codec foreign subject denied");
+                var tampered=(byte[])rewritten.Clone();tampered[15]^=1;
+                check(C06ProfileRectificationProfileCodec.Decode(codecScope,now,tampered,2,codecPhoto,UnprotectProfile) is null,
+                    "rectification codec tampered ciphertext denied");
+                check(C06ProfileRectificationProfileCodec.Decode(codecScope,now,rewritten,0,codecPhoto,UnprotectProfile) is null,
+                    "rectification codec absent photo cannot retain bytes");
+                check(C06ProfileRectificationProfileCodec.Decode(codecScope,now,rewritten,2,Array.Empty<byte>(),UnprotectProfile) is null,
+                    "rectification codec present photo requires bytes");
+            }
+            finally{CryptographicOperations.ZeroMemory(rewritten);}
+            foreach(var malformed in new[]{
+                """{"DisplayName":"Anterior","Language":"es-HN","TimeZone":"UTC","Extra":"private"}""",
+                """{"DisplayName":"Anterior","DisplayName":"Otro","Language":"es-HN","TimeZone":"UTC"}""",
+                """{"displayName":"Anterior","Language":"es-HN","TimeZone":"UTC"}""",
+                """{"DisplayName":"Anterior","Language":"es-HN"}""",
+                """{"DisplayName":null,"Language":"es-HN","TimeZone":"UTC"}""",
+                """{"DisplayName":"Anterior","Language":"invalid","TimeZone":"UTC"}""",
+                """{"DisplayName":"Anterior","Language":"es-HN","TimeZone":"Invalid/Zone"}""",
+                """["Anterior","es-HN","UTC"]"""
+            })
+            {
+                var invalid=SealProfileJson(malformed);
+                try{check(C06ProfileRectificationProfileCodec.Decode(codecScope,now,invalid,2,codecPhoto,UnprotectProfile) is null,
+                    "rectification codec refuses unknown or malformed private schema");}
+                finally{CryptographicOperations.ZeroMemory(invalid);}
+            }
+        }
+        finally
+        {
+            foreach(var bytes in new[]{profileCodecKey,codecPhoto,oldProfileEnvelope})CryptographicOperations.ZeroMemory(bytes);
+        }
+
+
         // Independent Python struct/HMAC vectors: fixed synthetic binary
         // envelopes only. These prove the canonical bytes, not decryption.
         Guid BindingId(byte n)=>new(Enumerable.Repeat(n,16).ToArray(),bigEndian:true);

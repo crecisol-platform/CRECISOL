@@ -24,6 +24,7 @@ PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","databas
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs"}
 PATHS=PATHS | {"database/migrations/044_c06_profile_rectification_replacement.sql","database/migrations/044_c06_profile_rectification_replacement.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs"}
 PATHS=PATHS | {"database/migrations/043_c06_profile_rectification_source.sql","database/migrations/043_c06_profile_rectification_source.down.sql","database/tests/c06_11_profile_rectification_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/ProfileRectificationSourcesFixture.cs"}
@@ -1665,6 +1666,42 @@ def main():
     need('backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs' in workflow and 'database/migrations/044_c06_profile_rectification_replacement.sql' in workflow and 'database/migrations/044_c06_profile_rectification_replacement.down.sql' in workflow and
          'Link="MySqlC06ProfileRectificationReplacementSources.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj").read_text(encoding="utf-8"),
          "replacement provider exact source gate missing")
+    rectification_codec=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs").read_text(encoding="utf-8")
+    rectification_writer=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs").read_text(encoding="utf-8")
+    for invariant in ("scoped-profile:","scope.Tenant.Value.ToByteArray(true)","scope.Subject.Value.ToByteArray(true)",
+                      "HashSet<string>(StringComparer.Ordinal)","!seen.Add(property.Name)","seen.Count!=3",
+                      "default:return null","TimeZoneInfo.TryFindSystemTimeZoneById",
+                      "C06ProfileRectificationPolicy.PlanAfterMfa","C06ProfileRectificationPolicy.MatchesApplied",
+                      "CryptographicOperations.ZeroMemory(plain)"):
+        need(invariant in rectification_codec,"rectification profile codec invariant missing "+invariant)
+    for invariant in ("IsolationLevel.Serializable","C06PrivacyResolutionPolicy.CanExecute(evidence)",
+                      "CanOverwriteWithoutPreservation(evidence.Basis,evidence.NowUtc)",
+                      "WHERE tenant_id=@t AND account_id=@a FOR UPDATE",
+                      "C06ProtectedContent.NormalizePhoto(photo)",".ReadVerifiedAsync(scope,evidence.Plan,evidence.Target",
+                      "verified.OpenAuthorized(connection,transaction,evidence,true",
+                      "C06ProfileRectificationPolicy.PlanAfterMfa(evidence,source,before)",
+                      "C06ProfileRectificationProfileCodec.EncodeAfterMfa",
+                      "SET protected_profile=@new,updated_at_utc=@now","AND updated_at_utc=@oldtime AND protected_profile=@old",
+                      "AND photo_state=@state AND (photo_png <=> @photo)",
+                      "command.ExecuteNonQueryAsync(ct)!=1","readback.Photo.AsSpan().SequenceEqual(old.Photo)",
+                      "CryptographicOperations.FixedTimeEquals(readback.Encrypted,encrypted)",
+                      "C06ProfileRectificationPolicy.MatchesApplied(evidence,source,before,mutation,observed)"):
+        need(invariant in rectification_writer,"rectification writer invariant missing "+invariant)
+    need("CommitAsync(" not in rectification_writer and "BeginTransaction" not in rectification_writer,
+         "rectification writer cannot own or commit a transaction")
+    for invariant in ("rectification codec authentic prior C05 envelope","rectification codec changes only approved name and version",
+                      "rectification codec refuses missing MFA","rectification codec refuses substituted language",
+                      "rectification codec refuses changed photo","rectification codec foreign tenant denied",
+                      "rectification codec foreign subject denied","rectification codec tampered ciphertext denied",
+                      "rectification codec refuses unknown or malformed private schema"):
+        need(invariant in resolution_tests,"rectification codec oracle missing "+invariant)
+    for invariant in ("exact rectification CAS extraction failed","stale_time stale_cipher stale_photo stale_state foreign_tenant foreign_subject",
+                      "rectification exact CAS rollback restores prior profile","PASS C06-11 EXACT RECTIFICATION CAS SQL"):
+        need(invariant in rectification_fixture,"rectification exact CAS SQL oracle missing "+invariant)
+    need("backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs" in workflow and "backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs" in workflow and
+         'Link="C06ProfileRectificationProfileCodec.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj").read_text(encoding="utf-8"),
+         "rectification exact profile codec/writer gate missing")
+
 
 
     profile_sql=(ROOT/"database/migrations/042_c06_privacy_profile_access.sql").read_text(encoding="utf-8")
