@@ -1641,6 +1641,8 @@ def main():
     for invariant in ("IsolationLevel.Serializable",".ReadExactAsync(scope,plan,target,now,ct)",
                       "s.replacement_evidence_id=r.replacement_evidence_id","r.replacement_evidence_id=@replacement",
                       "LIMIT 1 FOR SHARE","cmd.Parameters.AddWithValue","source.MatchesCiphertexts",
+                      "ReferenceEquals(transaction,callerTransaction)","ReferenceEquals(transaction.Connection,connection)",
+                      "connection.State==ConnectionState.Open","!IsActiveIn(callerConnection,callerTransaction)",
                       "CryptographicOperations.FixedTimeEquals(commitmentKey,replacementKey)",
                       "C06ProfileRectificationReplacementEnvelope.OpenAuthorized","not_a_grant"):
         need(invariant in replacement_provider,"replacement provider invariant missing "+invariant)
@@ -1653,7 +1655,9 @@ def main():
                       "replacement populated reversal preserves envelope"):
         need(invariant in rectification_fixture,"replacement fixture missing "+invariant)
     for invariant in ("metadata principal cannot read replacement envelope","replacement real persisted AES-GCM roundtrip",
-                      "replacement verified handle is not authorization","replacement changed profile denied","replacement withdrawn plan denied"):
+                      "replacement verified handle is not authorization","replacement changed profile denied","replacement withdrawn plan denied",
+                      "replacement handle bound to active source transaction","replacement handle cannot transfer transaction",
+                      "replacement handle invalid after rollback"):
         need(invariant in rectification_reader_test,"replacement provider oracle missing "+invariant)
     for invariant in ("rectification replacement authorized consumed MFA","rectification replacement missing consumed MFA denied",
                       "rectification replacement hold denies overwrite preparation","rectification replacement revoked resolver denied"):

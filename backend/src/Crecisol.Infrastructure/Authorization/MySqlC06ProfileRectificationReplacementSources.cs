@@ -14,26 +14,38 @@ internal sealed class C06VerifiedProfileReplacement
     private readonly byte[] envelope;
     private readonly long encryptionKeyVersion;
     private readonly DateTimeOffset checkedAtUtc;
+    private readonly MySqlConnection connection;
+    private readonly MySqlTransaction transaction;
 
     internal C06VerifiedProfileReplacement(C06ProfileRectificationStoredSource source,byte[] envelope,
-        long encryptionKeyVersion,DateTimeOffset checkedAtUtc)
+        long encryptionKeyVersion,DateTimeOffset checkedAtUtc,MySqlConnection connection,MySqlTransaction transaction)
     {
         this.source=source;this.envelope=(byte[])envelope.Clone();
         this.encryptionKeyVersion=encryptionKeyVersion;this.checkedAtUtc=checkedAtUtc;
+        this.connection=connection;this.transaction=transaction;
     }
 
     internal C06ProfileRectificationBinding Binding=>source.Binding;
+
+    // The handle cannot survive commit/rollback or be transferred to a
+    // different connection or transaction, even with identical evidence.
+    internal bool IsActiveIn(MySqlConnection callerConnection,MySqlTransaction callerTransaction)=>
+        ReferenceEquals(connection,callerConnection)&&ReferenceEquals(transaction,callerTransaction)&&
+        connection.State==ConnectionState.Open&&ReferenceEquals(transaction.Connection,connection)&&
+        transaction.IsolationLevel==IsolationLevel.Serializable;
 
     // Re-check the HMAC against the exact current locked ciphertext and
     // independently resolved keys; then authenticate AES-GCM and live domain
     // evidence. Prepare must have no consumed proof; confirm must have one.
     // The caller must still verify the old plaintext, apply CAS and commit
     // MFA, effect, audit and publication atomically. Never return to HTTP.
-    internal PrivateDisplayName? OpenAuthorized(C06LockedPrivacyResolutionEvidence? evidence,bool afterMfa,
-        long commitmentKeyVersion,ReadOnlySpan<byte> commitmentKey,ReadOnlySpan<byte> currentProfile,
+    internal PrivateDisplayName? OpenAuthorized(MySqlConnection callerConnection,MySqlTransaction callerTransaction,
+        C06LockedPrivacyResolutionEvidence? evidence,bool afterMfa,long commitmentKeyVersion,
+        ReadOnlySpan<byte> commitmentKey,ReadOnlySpan<byte> currentProfile,
         ReadOnlySpan<byte> currentPhoto,long replacementKeyVersion,ReadOnlySpan<byte> replacementKey)
     {
-        if(evidence is null||evidence.NowUtc!=checkedAtUtc||replacementKeyVersion!=encryptionKeyVersion||
+        if(!IsActiveIn(callerConnection,callerTransaction)||evidence is null||
+           evidence.NowUtc!=checkedAtUtc||replacementKeyVersion!=encryptionKeyVersion||
            commitmentKey.Length!=32||replacementKey.Length!=32||
            commitmentKey.IndexOfAnyExcept((byte)0)<0||replacementKey.IndexOfAnyExcept((byte)0)<0||
            CryptographicOperations.FixedTimeEquals(commitmentKey,replacementKey)||
@@ -89,6 +101,6 @@ internal sealed class MySqlC06ProfileRectificationReplacementSources(MySqlConnec
         if(keyVersion<=0||envelope.Length!=C06ProfileRectificationReplacementEnvelope.EnvelopeLength||envelope[0]!=1||
            recorded<source.RecordedAtUtc||recorded>now||await row.ReadAsync(ct)||
            !source.MatchesCiphertexts(commitmentKeyVersion,commitmentKey.Span,currentProfile.Span,currentPhoto.Span,envelope))return null;
-        return new(source,envelope,keyVersion,now);
+        return new(source,envelope,keyVersion,now,connection,transaction);
     }
 }

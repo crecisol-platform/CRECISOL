@@ -147,6 +147,7 @@ internal static class ProfileRectificationSourcesFixture
             var photo=FixtureBytes("C06_RECTIFICATION_VECTOR_PHOTO");
             var replacement=FixtureBytes("C06_RECTIFICATION_VECTOR_REPLACEMENT");
             var encryptionKey=FixtureBytes("C06_RECTIFICATION_VECTOR_ENCRYPTION_KEY");
+            C06VerifiedProfileReplacement? retained=null;
             byte[] Alter(byte[] data)=>data.Length==0?new byte[]{1}:data.Select((b,i)=>i==0?(byte)(b^1):b).ToArray();
             try
             {
@@ -158,7 +159,15 @@ internal static class ProfileRectificationSourcesFixture
                 if(phase=="replacement-current")
                 {
                     Check(found is not null&&found.Binding.ReplacementEvidenceId==Id("da"),"replacement exact database envelope committed");
-                    var stored=found!;
+                    var stored=found!;retained=stored;
+                    Check(stored.IsActiveIn(db,tx),"replacement handle bound to active source transaction");
+                    await using(var otherConnection=new MySqlConnection(cfg.ConnectionString))
+                    {
+                        await otherConnection.OpenAsync(ct);
+                        await using var otherTransaction=await otherConnection.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+                        Check(!stored.IsActiveIn(otherConnection,otherTransaction),"replacement handle cannot transfer transaction");
+                        await otherTransaction.RollbackAsync(ct);
+                    }
                     var actual=await Row("""
                         SELECT replacement_envelope,encryption_key_version FROM c06_privacy_profile_rectification_replacement
                         WHERE tenant_id=@t AND request_id=@q AND plan_revision=3
@@ -166,7 +175,7 @@ internal static class ProfileRectificationSourcesFixture
                     Check(((byte[])actual["replacement_envelope"]).SequenceEqual(replacement)&&L(actual,"encryption_key_version")==4&&
                         C06ProfileRectificationReplacementEnvelope.Open(encryptionKey,4,stored.Binding,(byte[])actual["replacement_envelope"])?.Value==
                             "Nombre corregido de prueba","replacement real persisted AES-GCM roundtrip");
-                    Check(stored.OpenAuthorized(null,true,1,key,profile,photo,4,encryptionKey) is null,
+                    Check(stored.OpenAuthorized(db,tx,null,true,1,key,profile,photo,4,encryptionKey) is null,
                         "replacement verified handle is not authorization");
                     Check(!stored.ToString().Contains(scope.RequestId.ToString(),StringComparison.OrdinalIgnoreCase),
                         "replacement handle diagnostic redacted");
@@ -189,6 +198,7 @@ internal static class ProfileRectificationSourcesFixture
                 foreach(var bytes in new[]{key,profile,photo,replacement,encryptionKey})CryptographicOperations.ZeroMemory(bytes);
             }
             await tx.RollbackAsync(ct);
+            if(retained is not null)Check(!retained.IsActiveIn(db,tx),"replacement handle invalid after rollback");
             Console.WriteLine($"PASS C06-11 PROFILE RECTIFICATION REPLACEMENT MYSQL phase={phase} checks={checks}; authenticated ciphertext only, no effect");
             return;
         }
