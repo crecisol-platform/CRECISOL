@@ -92,7 +92,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         var isolation=request.Operation is "privacy/review/catalog" or "privacy/review/inspect" or "privacy/review/prepare" or "privacy/review/confirm"
             or "privacy/notice/catalog" or "privacy/notice/inspect" or "privacy/notice/prepare" or "privacy/notice/confirm" or "privacy/notice/read"
             or "privacy/profile-access/catalog" or "privacy/profile-access/inspect" or "privacy/profile-access/prepare" or "privacy/profile-access/confirm" or "privacy/profile-access/read"
-            or "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm" or "privacy/profile-rectification/read"
+            or "privacy/profile-rectification/catalog" or "privacy/profile-rectification/inspect" or "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm" or "privacy/profile-rectification/read"
             or "owner/roles/prepare" or "owner/roles/confirm"
             or "owner/roles/catalog"
             or "owner/ceilings/prepare" or "owner/ceilings/confirm"

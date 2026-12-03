@@ -495,6 +495,11 @@ HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalI
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["\"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\"","\"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\" or \"privacy/profile-rectification/read\""])
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].append(["\"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\"","\"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\" or \"privacy/profile-rectification/read\""])
 
+PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyProfileRectificationHttpContract.cs","docs/c06/C06_11_CATALOGO_RECTIFICACION_PERFIL_V1.json"}
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].extend([["\"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\" or \"privacy/profile-rectification/read\"","\"privacy/profile-rectification/catalog\" or \"privacy/profile-rectification/inspect\" or \"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\" or \"privacy/profile-rectification/read\""]])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].extend([["\"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\" or \"privacy/profile-rectification/read\"","\"privacy/profile-rectification/catalog\" or \"privacy/profile-rectification/inspect\" or \"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\" or \"privacy/profile-rectification/read\""],["        // Internal-only exact rectification: no route or normative grant.","        // Isolated rectification, independently opt-in transport; no normative grant."]])
+HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].extend([["        // Notice discovery is a separate read-only laboratory surface.","        // Rectification resolver and subject receipt are independently opt-in.\n        if (C06PrivacyProfileRectificationHttpContract.Operations.Any(Operations.ContainsKey) ||\n            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||\n            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||\n            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||\n            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||\n            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||\n            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06PrivacyNoticeWriteHttpContract.Operations.Contains) ||\n            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains) ||\n            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06PrivacyProfileAccessHttpContract.Operations.Contains) ||\n            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06PrivacyProfileResolverHttpContract.Operations.Contains))\n            throw new InvalidOperationException(\"Privacy rectification route inventory collision.\");\n        foreach (var operation in C06PrivacyProfileRectificationHttpContract.Operations)\n        {\n            if(!C06PrivacyProfileRectificationHttpContract.EnabledFor(operation))continue;\n            var selected=operation;\n            endpoints.MapPost(\"/api/v1/identity/\" + selected,\n                (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));\n        }\n        // Notice discovery is a separate read-only laboratory surface."],["        var expectedFields = profileResolver ? profileResolverFields! :","        var rectification = C06PrivacyProfileRectificationHttpContract.TryFields(operation, out var rectificationFields);\n        var expectedFields = rectification ? rectificationFields! : profileResolver ? profileResolverFields! :"],["        if (profileResolver && !C06PrivacyProfileResolverHttpContract.Enabled) return Results.NotFound();","        if (profileResolver && !C06PrivacyProfileResolverHttpContract.Enabled) return Results.NotFound();\n        if (rectification && !C06PrivacyProfileRectificationHttpContract.EnabledFor(operation)) return Results.NotFound();"],["                    if (profileResolver && name == \"expectedRevision\") continue;","                    if (profileResolver && name == \"expectedRevision\") continue;\n                    if (rectification && name == \"expectedRevision\") continue;"],["                if (profileResolver && !C06PrivacyProfileResolverHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();","                if (profileResolver && !C06PrivacyProfileResolverHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();\n                if (rectification && !C06PrivacyProfileRectificationHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();"],["            if (profileResolver)\n            {","            if (rectification)\n            {\n                if (!C06PrivacyProfileRectificationHttpContract.TryApply(operation, fields, result, out var rectificationSafe))\n                    return Results.Unauthorized();\n                if (browser) return browserTransport.Receipt(context, operation, rectificationSafe, browserSession);\n                return rectificationSafe.Allowed ? Results.Ok(rectificationSafe.Value) : Results.Unauthorized();\n            }\n            if (profileResolver)\n            {"]])
+
 def main():
     historical_product_end()
     need(subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT).returncode==0,"missing verified base")
@@ -1084,10 +1089,35 @@ def main():
              row["normative_grantable"] is False and row["denied_payload"]=="empty" and row["cache_control"]=="no-store, private",
              "profile resolver transport drift")
     expected_routes.append(resolver_routes)
-    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,3,4,1,4] and
-         len(set().union(*expected_routes))==107,"reviewed identity route inventory collision")
+    rectification_overlay=load_catalog("docs/c06/C06_11_CATALOGO_RECTIFICACION_PERFIL_V1.json")
+    rectification_commands=("catalog","inspect","prepare","confirm","read")
+    rectification_resolver_routes={"/api/v1/identity/privacy/profile-rectification/"+cmd for cmd in rectification_commands[:-1]}
+    rectification_receipt_routes={"/api/v1/identity/privacy/profile-rectification/read"}
+    need(rectification_overlay["schema_version"]==1 and rectification_overlay["authority"]=="LAB_ONLY_NOT_GRANTABLE" and
+         rectification_overlay["scope"]=="independent_exact_profile_rectification_only" and
+         rectification_overlay["default_enabled"] is False and rectification_overlay["activated_normative"]==[] and
+         rectification_overlay["required_server_keys"] is True and rectification_overlay["page_size"]==3 and
+         rectification_overlay["maximum_candidate_rows"]==32 and len(rectification_overlay["actions"])==5 and
+         rectification_overlay["required_flags"]==["CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED"] and
+         {r["http_route"] for r in rectification_overlay["actions"]}==rectification_resolver_routes|rectification_receipt_routes,
+         "rectification HTTP isolated overlay drift")
+    for row in rectification_overlay["actions"]:
+        cmd=row["operation_code"].split("/")[-1]
+        need(row["operation_code"]=="privacy/profile-rectification/"+cmd and cmd in rectification_commands and
+             row["http_route"]=="/api/v1/identity/"+row["operation_code"] and row["method"]=="POST" and
+             row["required_http_flag"]==("CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED" if cmd=="read" else "CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED") and
+             row["requires_independent_resolver"]==(cmd!="read") and row["requires_subject"]==(cmd=="read") and
+             row["requires_fresh_mfa"]==(cmd=="confirm") and row["normative_grantable"] is False and
+             row["cache_control"]=="no-store, private" and row["denied_payload"]=="empty",
+             "rectification HTTP operation drift")
+        if cmd in ("read","confirm"):
+            need(row["response_fields"]==["requestId","publicationId","revision","recordedAtUtc","status","disposition","effect"],
+                 "rectification HTTP receipt must discriminate category effect")
+    expected_routes.extend([rectification_resolver_routes,rectification_receipt_routes])
+    need([len(group) for group in expected_routes]==[75,4,5,3,4,1,3,3,4,1,4,4,1] and
+         len(set().union(*expected_routes))==112,"reviewed identity route inventory collision")
     wire_fixture=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs").read_text(encoding="utf-8")
-    for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice","OwnerRole","OwnerCeiling","NoticeWrite","ProfileAccess","ProfileResolver"),expected_routes):
+    for label,expected_group in zip(("Baseline","Exception","Delegation","Intake","Review","Notice","OwnerRole","OwnerCeiling","NoticeWrite","ProfileAccess","ProfileResolver","RectificationResolver","RectificationReceipt"),expected_routes):
         matches=re.findall(r"private static readonly string\[\] "+label+r"Routes\s*=\s*\[([\s\S]*?)\];",wire_fixture)
         need(len(matches)==1,"missing route oracle "+label)
         routes=re.findall(r'"([^"]+)"',matches[0])
@@ -1378,10 +1408,10 @@ def main():
                       'au.resolver_account_id=@a AND au.resolver_membership_id=@m',
                       'au.account_revision=@ar AND au.membership_revision=@mr',
                       'au.effect_code=@effect AND au.revoked_at_utc IS NULL',
-                      '("effect",profileAccess?2:1)',
+                      '("effect",rectification?3:profileAccess?2:1)',
                       'au.revision=(', 'latest.tenant_id=@t AND latest.request_id=@q AND latest.resolver_account_id=@a',
                       'ORDER BY latest.revision DESC LIMIT 1','ORDER BY rp.revision DESC LIMIT 1',
-                      'LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct,profileAccess)',
+                      'LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct,profileAccess,rectification)',
                       'new C06PrivacyNoticeInspection'):
         need(invariant in inspection,"notice inspection current scope guard missing "+invariant)
     need("await u.Run(" not in inspection and "await AcceptTotp(" not in inspection and "NoticeIntentDigest(" not in inspection and
@@ -1408,7 +1438,7 @@ def main():
                       'h.tenant_id=@t AND h.resolver_account_id=@a AND h.resolver_membership_id=@m',
                       'h.account_revision=@ar AND h.membership_revision=@mr',
                       'h.effect_code=@effect AND h.revoked_at_utc IS NULL AND h.request_id>@last',
-                      '("effect",profileAccess?2:1)','c06-profile-access-catalog/v1:',
+                      '("effect",rectification?3:profileAccess?2:1)','c06-profile-access-catalog/v1:',
                       'h.valid_from_utc<=@now AND h.valid_until_utc>@now',
                       'ORDER BY h.request_id LIMIT 1 FOR SHARE',
                       'inspected<=maximumCandidates','if(inspected==maximumCandidates)break;',
@@ -1851,7 +1881,7 @@ def main():
                       "rectification exact final publication INSERT privilege denied",
                       'ex.Message.Contains("INSERT command denied",StringComparison.OrdinalIgnoreCase)',
                       'ex.Message.Contains("c06_privacy_notice_event",StringComparison.Ordinal)',
-                      "ex.Number==1213","rectification Serializable deadlock victim; no retry",
+                      "rectification HTTP confirmation race cache and empty denial",
                       "rectification late failure rolls back CAS MFA audit execution and publication",
                       "rectification concurrent confirmation succeeds once","rectification only approved name changes",
                       "rectification exact photo bytes preserved","rectification replay preserves committed state"):
@@ -1860,7 +1890,9 @@ def main():
          "Check(publicationDenied," in rectification_flow_test and
          "denied=!(await Call(confirm" not in rectification_flow_test and
          "Task.WhenAll(Compete(),Compete())" in rectification_flow_test and
-         "attempts.Count(x=>x.Allowed)==1" in rectification_flow_test,
+         "attempts.Count(x=>x.StatusCode==HttpStatusCode.OK)==1" in rectification_flow_test and
+         "attempts.Count(x=>x.StatusCode==HttpStatusCode.Unauthorized)==1" in rectification_flow_test and
+         "Compete()=>wire.Send(confirm,command,tokens[2],browser:true)" in rectification_flow_test,
          "rectification rollback and concurrency must prove exact final failure and one commit")
     need('source "$ROOT/database/tests/c06_11_profile_rectification_flow_fixture.sh"' in notice_fixture and
          "await ProfileRectificationFlowFixture.Run();" in notice_runner and
@@ -1886,7 +1918,39 @@ def main():
     for before,after in (("RectificationWriter(Protect,Unprotect).PrepareIntentAsync","AcceptTotp(u,actor,stepFactor,selection.Code!,activate:false)"),
                          ("UPDATE c06_privacy_notice_confirmation SET consumed_at_utc=@now,accepted_step=@step","RectificationTerminal(Protect,Unprotect).StageAndPublishAsync")):
         need(notice_flow.index(before)<notice_flow.index(after),"rectification MFA/effect order drift")
-    need("privacy/profile-rectification/" not in transport,"rectification must remain without HTTP")
+    rect_http=(ROOT/"backend/src/Crecisol.Api/Contracts/C06PrivacyProfileRectificationHttpContract.cs").read_text(encoding="utf-8")
+    for invariant in ('row.Right!="rectify"','row.Category!="profile"','C06ProfileRectificationPublication receipt',
+                      'receipt.RequestId!=request','receipt.PublicationId==request','receipt.Revision<=0',
+                      'status="category-action-recorded"','disposition="pending"','effect="profile-rectification"',
+                      'CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED',
+                      'CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED',
+                      'C06PrivacyNoticeWriteHttpContract.IsValidIntent(syntax,fields)'):
+        need(invariant in rect_http,"rectification HTTP closed contract missing "+invariant)
+    need("C06ProfileAccessProjection" not in rect_http and "photoPngBase64" not in rect_http and
+         "C06PrivacyProfileRectificationHttpContract.EnabledFor(operation)" in transport and
+         "C06PrivacyProfileRectificationHttpContract.IsValidIntent(operation, fields)" in transport and
+         transport.index("C06PrivacyProfileRectificationHttpContract.IsValidIntent(operation, fields)")<transport.index("await flow.ExecuteAsync(") and
+         "C06PrivacyProfileRectificationHttpContract.TryApply(operation, fields, result, out var rectificationSafe)" in transport,
+         "rectification HTTP must use closed validation, projection and shared session transport")
+    need("c06-profile-rectification-catalog/v1:" in notice_catalog and
+         "RectificationWriter(Protect,Unprotect).PrepareIntentAsync" in inspection and
+         "CryptographicOperations.ZeroMemory(verified)" in inspection,
+         "rectification discovery must authenticate current source without proof or disclosure")
+    for invariant in ("rectification HTTP resolver default off","rectification resolver flag cannot register subject receipt",
+                      "rectification HTTP anonymous denied","rectification HTTP subject denied","rectification HTTP reviewer denied",
+                      "rectification HTTP foreign tenant denied","rectification HTTP CSRF required","rectification HTTP rejects client subject",
+                      "rectification HTTP exact authorized catalog","rectification HTTP catalog exact one eligible item",
+                      "rectification HTTP exact inspection","rectification HTTP inspection metadata only","rectification HTTP discovery has no effect",
+                      "rectification HTTP actual preparation","rectification HTTP challenge only",
+                      "rectification HTTP actual positive confirmation exact protected receipt",
+                      "rectification HTTP discovery issues no confirmation proof","rectification HTTP rejects noncanonical revision",
+                      "rectification HTTP rejects recovery code","rectification HTTP confirm requires CSRF",
+                      "rectification HTTP competing proof replay denied","rectification HTTP resolver deactivated after mapping",
+                      "rectification receipt flag cannot register resolver","rectification HTTP subject actual receipt",
+                      "rectification HTTP subject exact minimal receipt","rectification HTTP receipt resolver denied",
+                      "rectification HTTP receipt rejects extra selector","rectification HTTP withdrawn recipient denied",
+                      "rectification HTTP receipt deactivated after mapping"):
+        need(invariant in rectification_flow_test,"rectification HTTP real wire oracle missing "+invariant)
     for invariant in ("rectification receipt unavailable before effect","rectification only subject discovers exact receipt",
                       "rectification exact explicit receipt","rectification resolver cannot read subject receipt",
                       "rectification same tenant reviewer cannot read receipt","rectification receipt cross tenant denied",

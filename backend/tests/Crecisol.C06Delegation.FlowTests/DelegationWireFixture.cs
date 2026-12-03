@@ -152,6 +152,17 @@ internal sealed class DelegationWireFixture : IAsyncDisposable
         "/api/v1/identity/privacy/profile-access/prepare",
         "/api/v1/identity/privacy/profile-access/confirm"
     ];
+    private static readonly string[] RectificationResolverRoutes =
+    [
+        "/api/v1/identity/privacy/profile-rectification/catalog",
+        "/api/v1/identity/privacy/profile-rectification/inspect",
+        "/api/v1/identity/privacy/profile-rectification/prepare",
+        "/api/v1/identity/privacy/profile-rectification/confirm"
+    ];
+    private static readonly string[] RectificationReceiptRoutes =
+    [
+        "/api/v1/identity/privacy/profile-rectification/read"
+    ];
     private static readonly string[] ProfileAccessRoutes =
     [
         "/api/v1/identity/privacy/profile-access/read"
@@ -185,6 +196,11 @@ internal sealed class DelegationWireFixture : IAsyncDisposable
         {
             Include("CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED",NoticeRoutes);
             Include("CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",NoticeWriteRoutes);
+            if(Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED")=="true")
+            {
+                Include("CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED",RectificationResolverRoutes);
+                Include("CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED",RectificationReceiptRoutes);
+            }
             if(Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED")=="true")
             {
                 Include("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_HTTP_LAB_ENABLED",ProfileAccessRoutes);

@@ -73,6 +73,8 @@ on:
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyProfileAccessHttpContract.cs'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyProfileResolverHttpContract.cs'
+      - 'backend/src/Crecisol.Api/Contracts/C06PrivacyProfileRectificationHttpContract.cs'
+      - 'docs/c06/C06_11_CATALOGO_RECTIFICACION_PERFIL_V1.json'
       - 'docs/c06/C06_11_CATALOGO_RESOLUTOR_PERFIL_V1.json'
       - 'docs/c06/C06_11_CATALOGO_ACCESO_PERFIL_V1.json'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceWriter.cs'
