@@ -278,14 +278,16 @@ echo "PASS C06-11 rectification execution restores exact historical guards on re
 # manufacture an effect. Use real historical proof only for negative tests.
 rect_fake_execution="UNHEX(REPEAT('e7',16))"
 rect_fake_publication="UNHEX(REPEAT('e8',16))"
+rect_fake_audit="UNHEX(REPEAT('e6',16))"
 rect_existing_proof="$(sql "SELECT HEX(challenge_hmac) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL ORDER BY issued_at_utc LIMIT 1")"
 [[ "$rect_existing_proof" =~ ^[0-9A-F]{64}$ ]]
 rect_execution_attempt() {
-  printf "INSERT INTO %s(tenant_id,request_id,plan_revision,subject_account_id,replacement_evidence_id,challenge_hmac,execution_id,publication_id,after_cipher_sha256,recorded_at_utc) VALUES(%s,%s,3,%s,%s,%s,%s,%s,UNHEX(SHA2(UNHEX('%s'),256)),UTC_TIMESTAMP(6))" \
-    "$rect_execution_table" "$T" "$Q2" "$A" "$rect_replacement" "$1" "$rect_fake_execution" "$rect_fake_publication" "$rect_profile_hex"
+  printf "INSERT INTO %s(tenant_id,request_id,plan_revision,subject_account_id,replacement_evidence_id,challenge_hmac,execution_id,publication_id,audit_id,after_cipher_sha256,recorded_at_utc) VALUES(%s,%s,3,%s,%s,%s,%s,%s,%s,UNHEX(SHA2(UNHEX('%s'),256)),UTC_TIMESTAMP(6))" \
+    "$rect_execution_table" "$T" "$Q2" "$A" "$rect_replacement" "$1" "$rect_fake_execution" "$rect_fake_publication" "$rect_fake_audit" "$rect_profile_hex"
 }
 rdeny "$(rect_execution_attempt "UNHEX(REPEAT('e9',32))")" "rectification execution missing proof" "C06 rectification execution lacks exact consumed proof or readback"
 rdeny "$(rect_execution_attempt "UNHEX('$rect_existing_proof')")" "rectification execution unrelated consumed proof" "C06 rectification execution lacks exact consumed proof or readback"
+run_rectification_replacement terminal
 assert "SELECT COUNT(*) FROM $rect_execution_table" "0" "rectification execution no forged receipt"
 assert "$rect_profile_hash_sql" "$rect_before" "rectification execution guards preserve profile"
 assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "2" "rectification execution no forged publication"

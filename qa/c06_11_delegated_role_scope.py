@@ -27,6 +27,7 @@ PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRect
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs"}
 PATHS=PATHS | {"database/migrations/044_c06_profile_rectification_replacement.sql","database/migrations/044_c06_profile_rectification_replacement.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs"}
 PATHS=PATHS | {"database/migrations/045_c06_profile_rectification_execution.sql","database/migrations/045_c06_profile_rectification_execution.down.sql"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationTerminal.cs"}
 PATHS=PATHS | {"database/migrations/043_c06_profile_rectification_source.sql","database/migrations/043_c06_profile_rectification_source.down.sql","database/tests/c06_11_profile_rectification_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/ProfileRectificationSourcesFixture.cs"}
 
@@ -1747,6 +1748,35 @@ def main():
         need(invariant in rectification_fixture,"rectification execution SQL oracle missing "+invariant)
     need("database/migrations/045_c06_profile_rectification_execution.sql" in workflow and "database/migrations/045_c06_profile_rectification_execution.down.sql" in workflow,
          "rectification execution exact migration CI gate missing")
+    terminal=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationTerminal.cs").read_text(encoding="utf-8")
+    for invariant in ("FOREIGN KEY(tenant_id,audit_id)","uq_c06_preffect_audit",
+                      "aurow.actor_account_id=c.resolver_account_id","aurow.subject_account_id=q.account_id",
+                      "aurow.action_code='privacy/profile-rectification/effect'","aurow.created_at_utc=NEW.recorded_at_utc"):
+        need(invariant in execution_up,"rectification immutable audit link missing "+invariant)
+    for invariant in ("IsolationLevel.Serializable","C06PrivacyResolutionPolicy.CanExecute(evidence)",
+                      "HasConsumedProofAsync(evidence,challengeHmac,intentHmac,bindingHmac,ct)",
+                      "c.consumed_at_utc=@now AND c.accepted_step IS NOT NULL","f.last_accepted_step=c.accepted_step",
+                      "CryptographicOperations.FixedTimeEquals(storedIntent,intent.Span)",
+                      "CryptographicOperations.FixedTimeEquals(storedBinding,binding.Span)",
+                      ".MatchesCurrentAsync(scope,","StageAfterMfaAsync(evidence,commitmentKeyVersion",
+                      "INSERT INTO c05_identity_audit","CRECISOL/C06/profile-rectification/audit/v1",
+                      "INSERT INTO c06_privacy_profile_rectification_execution","INSERT INTO c06_privacy_notice_event",
+                      "JOIN c05_identity_audit au","x.after_cipher_sha256=UNHEX(SHA2(pf.protected_profile,256))",
+                      "C06PrivacyResolutionPolicy.Decide","throw Denied()"):
+        need(invariant in terminal,"rectification terminal invariant missing "+invariant)
+    need(terminal.index("StageAfterMfaAsync(evidence,commitmentKeyVersion")<terminal.index("INSERT INTO c05_identity_audit")
+         <terminal.index("INSERT INTO c06_privacy_profile_rectification_execution")<terminal.index("INSERT INTO c06_privacy_notice_event")
+         <terminal.index("return C06PrivacyResolutionPolicy.Decide"),
+         "rectification terminal must validate actual effect before audit/publication")
+    need("CommitAsync(" not in terminal and "BeginTransaction" not in terminal,
+         "rectification terminal must not independently commit or begin a transaction")
+    for invariant in ("replacement principal cannot append terminal evidence","rectification terminal weak isolation denied",
+                      "rectification terminal missing consumed proof denied"):
+        need(invariant in rectification_reader_test,"rectification terminal negative oracle missing "+invariant)
+    need("run_rectification_replacement terminal" in rectification_fixture and "backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationTerminal.cs" in workflow and
+         'Link="MySqlC06ProfileRectificationTerminal.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj").read_text(encoding="utf-8"),
+         "rectification terminal exact source gate missing")
+
 
 
 

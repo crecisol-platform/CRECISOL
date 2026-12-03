@@ -17,6 +17,9 @@
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs" Link="C06ProfileRectificationCommitment.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs" Link="C06ProfileRectificationReplacementEnvelope.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs" Link="MySqlC06ProfileRectificationReplacementSources.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs" Link="C06ProfileRectificationProfileCodec.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs" Link="MySqlC06ProfileRectificationWriter.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationTerminal.cs" Link="MySqlC06ProfileRectificationTerminal.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06OwnerAuthoritySources.cs" Link="MySqlC06OwnerAuthoritySources.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06SubordinateCeilingSources.cs" Link="MySqlC06SubordinateCeilingSources.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceSources.cs" Link="MySqlC06RootGovernanceSources.cs" />

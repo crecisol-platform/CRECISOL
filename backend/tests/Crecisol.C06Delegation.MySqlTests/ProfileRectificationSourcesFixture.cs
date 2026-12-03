@@ -36,7 +36,7 @@ internal static class ProfileRectificationSourcesFixture
 
     internal static async Task Run(string phase)
     {
-        if(phase is not ("current" or "withdrawn" or "replacement-missing" or "replacement-current" or "replacement-withdrawn"))
+        if(phase is not ("current" or "withdrawn" or "replacement-missing" or "replacement-current" or "replacement-withdrawn" or "replacement-terminal"))
             throw new InvalidOperationException("Unknown rectification source phase.");
         bool replacementPhase=phase.StartsWith("replacement-",StringComparison.Ordinal);
         var cfg=new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("C06_RECTIFICATION_SOURCE_DSN")??
@@ -68,6 +68,36 @@ internal static class ProfileRectificationSourcesFixture
         await NoPrivilege("UPDATE c06_privacy_profile_rectification_replacement SET encryption_key_version=2 WHERE 1=0","no replacement update privilege");
         if(!replacementPhase)await NoPrivilege("SELECT replacement_envelope FROM c06_privacy_profile_rectification_replacement LIMIT 1",
             "metadata principal cannot read replacement envelope");
+        if(phase=="replacement-terminal")
+        {
+            // Compile/run the exact terminal source with the established
+            // read-only fixture principal. No fake proof or content.
+            byte[] RejectProtector(byte[] data,string purpose)=>throw new InvalidOperationException("Protector must not be called.");
+            async Task DenyTerminal(IsolationLevel isolation,string expected,string label)
+            {
+                await using var terminalTx=await db.BeginTransactionAsync(isolation,ct);
+                try
+                {
+                    await new MySqlC06ProfileRectificationTerminal(db,terminalTx,RejectProtector,RejectProtector)
+                        .StageAndPublishAsync(null,ReadOnlyMemory<byte>.Empty,ReadOnlyMemory<byte>.Empty,
+                            ReadOnlyMemory<byte>.Empty,0,ReadOnlyMemory<byte>.Empty,0,
+                            ReadOnlyMemory<byte>.Empty,ReadOnlyMemory<byte>.Empty,ct);
+                    throw new InvalidOperationException("Unexpected terminal success.");
+                }
+                catch(InvalidOperationException ex) when(ex.Message==expected){Check(true,label);}
+                await terminalTx.RollbackAsync(ct);
+            }
+            await NoPrivilege("SELECT execution_id FROM c06_privacy_profile_rectification_execution LIMIT 1",
+                "replacement principal cannot read terminal evidence");
+            await NoPrivilege("INSERT INTO c06_privacy_profile_rectification_execution(tenant_id) SELECT tenant_id FROM c06_privacy_profile_rectification_source WHERE 1=0",
+                "replacement principal cannot append terminal evidence");
+            await DenyTerminal(IsolationLevel.ReadCommitted,"Serializable rectification terminal transaction required.",
+                "rectification terminal weak isolation denied");
+            await DenyTerminal(IsolationLevel.Serializable,"Exact rectification terminal denied.",
+                "rectification terminal missing consumed proof denied");
+            Console.WriteLine($"PASS C06-11 PROFILE RECTIFICATION TERMINAL NEGATIVE MYSQL checks={checks}; no effect");
+            return;
+        }
         await using(var weak=await db.BeginTransactionAsync(IsolationLevel.ReadCommitted,ct))
         {
             try

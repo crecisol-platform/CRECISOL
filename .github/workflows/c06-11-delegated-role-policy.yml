@@ -33,6 +33,7 @@ on:
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationTerminal.cs'
       - 'backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs'
       - 'backend/src/Crecisol.Application/Identity/C06PrivacyRequestContracts.cs'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyRequestHttpContract.cs'

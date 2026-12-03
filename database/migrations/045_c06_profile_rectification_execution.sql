@@ -13,12 +13,16 @@ CREATE TABLE c06_privacy_profile_rectification_execution (
  challenge_hmac BINARY(32) NOT NULL,
  execution_id BINARY(16) NOT NULL,
  publication_id BINARY(16) NOT NULL,
+ audit_id BINARY(16) NOT NULL,
  after_cipher_sha256 BINARY(32) NOT NULL,
  recorded_at_utc DATETIME(6) NOT NULL,
  PRIMARY KEY(tenant_id,request_id,plan_revision),
  UNIQUE KEY uq_c06_preffect_execution(tenant_id,execution_id),
  UNIQUE KEY uq_c06_preffect_publication(tenant_id,publication_id),
  UNIQUE KEY uq_c06_preffect_proof(tenant_id,challenge_hmac),
+ UNIQUE KEY uq_c06_preffect_audit(tenant_id,audit_id),
+ CONSTRAINT fk_c06_preffect_audit FOREIGN KEY(tenant_id,audit_id)
+   REFERENCES c05_identity_audit(tenant_id,audit_id),
  CONSTRAINT fk_c06_preffect_source FOREIGN KEY(tenant_id,request_id,plan_revision)
    REFERENCES c06_privacy_profile_rectification_source(tenant_id,request_id,plan_revision),
  CONSTRAINT fk_c06_preffect_replacement FOREIGN KEY(tenant_id,request_id,plan_revision)
@@ -29,6 +33,7 @@ CREATE TABLE c06_privacy_profile_rectification_execution (
    REFERENCES c05_identity_membership(tenant_id,account_id),
  CONSTRAINT ck_c06_preffect_refs CHECK(plan_revision>0 AND execution_id<>publication_id
    AND execution_id<>UNHEX(REPEAT('00',16)) AND publication_id<>UNHEX(REPEAT('00',16))
+   AND audit_id<>UNHEX(REPEAT('00',16)) AND audit_id<>execution_id AND audit_id<>publication_id
    AND after_cipher_sha256<>UNHEX(REPEAT('00',32)))
 ) ENGINE=InnoDB;
 
@@ -56,6 +61,10 @@ BEGIN
    JOIN c05_identity_session se ON se.tenant_id=c.tenant_id AND se.session_id=c.session_id
      AND se.account_id=c.resolver_account_id AND se.membership_id=c.resolver_membership_id
    JOIN c05_identity_mfa_factor f ON f.account_id=c.resolver_account_id AND f.factor_id=c.factor_id
+   JOIN c05_identity_audit aurow ON aurow.tenant_id=c.tenant_id AND aurow.audit_id=NEW.audit_id
+     AND aurow.actor_account_id=c.resolver_account_id AND aurow.subject_account_id=q.account_id
+     AND aurow.action_code='privacy/profile-rectification/effect' AND aurow.outcome_code=1
+     AND aurow.created_at_utc=NEW.recorded_at_utc AND aurow.context_hmac<>UNHEX(REPEAT('00',32))
    WHERE c.tenant_id=NEW.tenant_id AND c.request_id=NEW.request_id AND c.challenge_hmac=NEW.challenge_hmac
      AND c.plan_revision=NEW.plan_revision AND c.outcome_code=4 AND c.consumed_at_utc=NEW.recorded_at_utc
      AND c.accepted_step IS NOT NULL AND c.expires_at_utc>UTC_TIMESTAMP(6)
