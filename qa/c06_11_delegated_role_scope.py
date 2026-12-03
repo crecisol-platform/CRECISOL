@@ -1360,7 +1360,7 @@ def main():
          "photo restriction proof and execution history must survive reversal")
     previous_shared=(ROOT/"database/migrations/047_c06_profile_photo_minimization_execution.sql").read_text(encoding="utf-8").split("-- Extend only the closed effect alternatives; preserve all 045 guards.",1)[1].lstrip()
     current_shared=restriction_execution.split("-- Extend only the closed effect alternatives; preserve all 047 guards.",1)[1].lstrip()
-    new_alternatives=re.findall(r"\n       OR \(p\.effect_code=5[\s\S]*?newer_target\.request_id=rt\.request_id AND newer_target\.revision>rt\.revision\)\)\)\)",current_shared)
+    new_alternatives=re.findall(r"\n       OR \(p\.effect_code=5[\s\S]*?newer_target\.request_id=rt\.request_id AND newer_target\.revision>rt\.revision\)\)\)",current_shared)
     need(len(new_alternatives)==3,"photo restriction must add exactly three closed effect alternatives")
     for alternative in new_alternatives:
         need(not any(x in alternative for x in ("photo_png","protected_profile","profile_updated_at_utc","photo_state")),
