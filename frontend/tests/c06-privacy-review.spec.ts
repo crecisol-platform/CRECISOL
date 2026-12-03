@@ -724,3 +724,41 @@ for(const viewport of sizes)for(const denied of [false,true])test('C06 photo min
   }
   expect(writes).toHaveLength(2);
 });
+
+
+for(const allowed of [true,false])test('C06 photo minimization cached navigation discards MFA and '+(allowed?'reauthorizes':'denies')+' restoration',async({page})=>{
+  const writes=await setupProfileResolver(page,false,false,true);
+  const s=page.getByRole('region',{name:'Supresión de fotografía'});
+  const d=page.getByRole('dialog',{name:'Supresión autorizada'});
+  await s.getByRole('button',{name:'Abrir bandeja de supresiones'}).click();
+  await s.getByRole('button',{name:/Revisar supresión de/}).click();
+  await d.getByRole('button',{name:'Preparar verificación'}).click();
+  await d.getByLabel('Código de seis dígitos').fill('123456');
+  await expect(d.getByRole('button',{name:'Confirmar supresión'})).toBeVisible();
+  expect(writes).toHaveLength(1);
+
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+  await expect(s).toHaveCount(0);
+  await expect(d).toHaveCount(0);
+  await expect(page.getByLabel('Código de seis dígitos')).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+
+  const catalog='**/api/v1/identity/privacy/profile-photo-minimization/catalog';
+  if(!allowed)await page.route(catalog,route=>route.fulfill({status:403,body:''}));
+  const fresh=page.waitForResponse(r=>r.url().endsWith('/privacy/profile-photo-minimization/catalog'));
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  expect((await fresh).status()).toBe(allowed?200:403);
+  if(allowed){
+    await s.getByRole('button',{name:'Abrir bandeja de supresiones'}).click();
+    await s.getByRole('button',{name:/Revisar supresión de/}).click();
+    await expect(d.getByRole('button',{name:'Preparar verificación'})).toBeVisible();
+    await expect(d.getByRole('button',{name:'Confirmar supresión'})).toHaveCount(0);
+    await d.getByRole('button',{name:'Preparar verificación'}).click();
+    await expect(d.getByLabel('Código de seis dígitos')).toHaveValue('');
+    expect(writes).toHaveLength(2);
+  }else{
+    await expect(s).toHaveCount(0);
+    await expect(d).toHaveCount(0);
+    expect(writes).toHaveLength(1);
+  }
+});
