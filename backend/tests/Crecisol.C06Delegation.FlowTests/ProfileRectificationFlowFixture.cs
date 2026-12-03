@@ -324,6 +324,21 @@ internal static class ProfileRectificationFlowFixture
                         ("rule",policyRef),("purpose",Key(restrictionPurpose)),("mac",sourceMac),("now",recorded.UtcDateTime))==1,
                         "restriction authentic source after real intake assessment and attestation");
                     await Unchanged("restriction source alone has no applied state");
+                    var emptyFields=new Dictionary<string,string>(StringComparer.Ordinal);
+                    var uploadPixels=Enumerable.Repeat((byte)83,64*64*4).ToArray();
+                    var uploadFields=new Dictionary<string,string>(StringComparer.Ordinal)
+                        {["pixels"]=Convert.ToBase64String(uploadPixels)};
+                    CryptographicOperations.ZeroMemory(uploadPixels);
+                    async Task CheckOrdinaryProjection(bool hasPhoto,string label,MySqlOperationalIdentityFlow? target=null,int who=3)
+                    {
+                        var result=await Call("profile/read",emptyFields,who,target:target);
+                        Check(result.Allowed&&result.Value is not null,label+" non-photo fields available");
+                        using var json=JsonDocument.Parse(JsonSerializer.Serialize(result.Value,new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+                        Check(json.RootElement.GetProperty("hasPhoto").GetBoolean()==hasPhoto&&
+                            json.RootElement.GetProperty("displayName").GetString()=="Synthetic Original",label+" exact photo flag");
+                    }
+                    await CheckOrdinaryProjection(true,"restriction before execution");
+                    Check((await Call("profile/photo",emptyFields,3)).Allowed,"restriction source alone does not block raster");
                     Environment.SetEnvironmentVariable(rectFlag,null);
                     await Deny(prepare,fields,"restriction disabled by default");
                     Environment.SetEnvironmentVariable(rectFlag,"true");
@@ -371,6 +386,8 @@ internal static class ProfileRectificationFlowFixture
                     {publicationDenied=true;}
                     Check(publicationDenied,"restriction exact final publication INSERT privilege denied");
                     await Unchanged("restriction late failure rolls back MFA audit execution and publication");
+                    await CheckOrdinaryProjection(true,"restriction rollback leaves ordinary projection available");
+                    Check((await Call("profile/photo",emptyFields,3)).Allowed,"restriction rollback leaves raster available");
                     var command=Confirm(fields,proof,Code(2));
                     async Task<OperationalIdentityResult> Compete()=>await Call(confirm,command);
                     var attempts=await Task.WhenAll(Compete(),Compete());
@@ -389,7 +406,58 @@ internal static class ProfileRectificationFlowFixture
                     Check(Convert.ToInt64(await Scalar("""
                         SELECT COUNT(*) FROM c06_privacy_request WHERE tenant_id=@t AND request_id=@q AND disposition_state='pending'
                         """,("t",t),("q",q)))==1,"restriction no final legal disposition");
-                    Console.WriteLine($"PASS C06-11 PHOTO RESTRICTION FLOW MYSQL checks={checks}; genuine isolated MFA and durable register only; enforcement not active");
+                    // Gate survives resolver deactivation and an instance without resolver keys.
+                    Environment.SetEnvironmentVariable(rectFlag,null);
+                    using var plainFlow=new MySqlOperationalIdentityFlow(runtime.ConnectionString,tokenKey,encryption,login,crypto,new OperationalPasskeyCrypto(),mailbox);
+                    await CheckOrdinaryProjection(false,"restriction flag off");
+                    await CheckOrdinaryProjection(false,"restriction independent instance without keys",plainFlow);
+                    foreach(var instance in new[]{flow,plainFlow,intakeFlow})
+                    {
+                        var deniedPhoto=await Call("profile/photo",emptyFields,3,target:instance);
+                        var deniedUpload=await Call("profile/photo-upload",uploadFields,3,target:instance);
+                        Check(!deniedPhoto.Allowed&&deniedPhoto.Value is null&&
+                              !deniedUpload.Allowed&&deniedUpload.Value is null,
+                            "restriction raster and upload denied across instances or missing ledger SELECT");
+                    }
+                    await CheckOrdinaryProjection(false,"restriction missing ledger grant masks flag",intakeFlow);
+                    Check(Equals(before,await ProfileHash()),"restriction denied treatments preserve ciphertext raster and timestamp");
+                    await using(var ordinaryWire=await DelegationWireFixture.Start(runtime.ConnectionString,plainFlow,tokenKey,encryption,login,mailbox))
+                    {
+                        using var read=await ordinaryWire.Send("profile/read",emptyFields,tokens[3],browser:true);
+                        Check(read.StatusCode==HttpStatusCode.OK&&read.Headers.CacheControl is {NoStore:true,Private:true},
+                            "restriction real HTTP ordinary profile and private cache policy");
+                        using var readJson=JsonDocument.Parse(await read.Content.ReadAsStringAsync(ct));
+                        Check(!readJson.RootElement.GetProperty("hasPhoto").GetBoolean()&&
+                            readJson.RootElement.GetProperty("displayName").GetString()=="Synthetic Original",
+                            "restriction real HTTP hides flag but preserves ordinary name");
+                        foreach(var operation in new[]{"profile/photo","profile/photo-upload"})
+                        {
+                            using var denied=await ordinaryWire.Send(operation,operation=="profile/photo"?emptyFields:uploadFields,tokens[3],browser:true);
+                            Check(denied.StatusCode==HttpStatusCode.Unauthorized&&
+                                string.IsNullOrWhiteSpace(await denied.Content.ReadAsStringAsync(ct)),
+                                "restriction real HTTP neutral denial "+operation);
+                        }
+                        using var foreign=await ordinaryWire.Send("profile/photo",emptyFields,tokens[3],host:"delegation-b.example.test");
+                        Check(foreign.StatusCode==HttpStatusCode.Unauthorized,"restriction foreign host cannot bypass gate");
+                    }
+                    Check((await Call("profile/save",profile,0,target:plainFlow)).Allowed&&
+                        (await Call("profile/photo-upload",uploadFields,0,target:plainFlow)).Allowed&&
+                        (await Call("profile/photo",emptyFields,0,target:plainFlow)).Allowed,
+                        "restriction isolated to exact subject");
+                    await CheckOrdinaryProjection(true,"restriction other subject",plainFlow,0);
+                    Check((await Call("profile/save",profile,3,target:plainFlow)).Allowed,
+                        "restriction permits non-photo profile edit");
+                    Check(Convert.ToInt64(await Scalar("""
+                        SELECT COUNT(*) FROM c05_identity_scoped_profile
+                        WHERE tenant_id=@t AND account_id=@a AND photo_state=2 AND photo_png=@photo
+                        """,("t",t),("a",accounts[3]),("photo",previousPhoto)))==1,
+                        "restriction non-photo edit preserves retained raster");
+                    Check((await Call("profile/photo-remove",emptyFields,3,target:plainFlow)).Allowed,
+                        "restriction permits deliberate photo removal");
+                    Check(await Executions()==1&&!(await Call("profile/photo-upload",uploadFields,3,target:plainFlow)).Allowed,
+                        "restriction survives deliberate removal and prevents new upload");
+                    await CheckOrdinaryProjection(false,"restriction after deliberate removal",plainFlow);
+                    Console.WriteLine($"PASS C06-11 PHOTO RESTRICTION FLOW MYSQL checks={checks}; genuine isolated MFA, durable register and ordinary treatment enforcement");
                 }
                 finally{foreach(var bytes in new[]{previousCipher,previousPhoto,sourceMac})CryptographicOperations.ZeroMemory(bytes);}
                 return;
