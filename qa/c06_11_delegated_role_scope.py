@@ -502,6 +502,8 @@ HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityM
 
 HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].extend([["  type ProfileResolverCandidate, type ProfileResolverPage, type ProfileResolverReceipt } from './privacy-notice-client.model';","  type ProfileResolverCandidate, type ProfileResolverPage, type ProfileResolverReceipt,\n  decodeRectificationCandidate, decodeRectificationPage, decodeRectificationReceipt,\n  type RectificationCandidate, type RectificationPage, type RectificationReceipt } from './privacy-notice-client.model';"],["private async privacyDecisionPost(scope:'review'|'notice'|'profile-access',operation:'catalog'|'inspect'|'prepare'|'confirm',body:object)","private async privacyDecisionPost(scope:'review'|'notice'|'profile-access'|'profile-rectification',operation:'catalog'|'inspect'|'prepare'|'confirm'|'read',body:object)"],["  async privacyProfileResolverCatalog(cursor:string):Promise<ProfileResolverPage>{","  async privacyRectificationCatalog(cursor:string):Promise<RectificationPage>{\n    return decodeRectificationPage(await this.privacyDecisionPost('profile-rectification','catalog',{cursor}),cursor);\n  }\n  async privacyRectificationInspect(requestId:string):Promise<RectificationCandidate>{\n    const result=decodeRectificationCandidate(await this.privacyDecisionPost('profile-rectification','inspect',{requestId}));\n    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('rectification_invalid');\n    return result;\n  }\n  async privacyRectificationPrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{\n    return decodeDelegationChallenge(await this.privacyDecisionPost('profile-rectification','prepare',intent));\n  }\n  async privacyRectificationConfirm(intent:NoticePublicationIntent,challenge:string,code:string):Promise<RectificationReceipt>{\n    return decodeRectificationReceipt(await this.privacyDecisionPost('profile-rectification','confirm',{...intent,challenge,code}),intent.requestId,intent.expectedRevision);\n  }\n  async privacyRectificationReceipt(requestId:string):Promise<RectificationReceipt>{\n    return decodeRectificationReceipt(await this.privacyDecisionPost('profile-rectification','read',{requestId}),requestId);\n  }\n\n  async privacyProfileResolverCatalog(cursor:string):Promise<ProfileResolverPage>{"]])
 
+HISTORICAL_EDITS["frontend/src/app/pages/identity-workspace.component.html"].extend([["<cs-privacy-profile-resolver mode=\"profile\" />","<cs-privacy-profile-resolver mode=\"profile\" />\n  <cs-privacy-rectification-resolver mode=\"rectification\" />"]])
+
 def main():
     historical_product_end()
     need(subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT).returncode==0,"missing verified base")
@@ -2207,6 +2209,18 @@ def main():
                       "C06 rectification receipt denial or malformed effect is neutral",
                       "C06 late rectification response cannot reopen refreshed panel"):
         need(invariant in notice_browser,"rectification subject browser oracle missing "+invariant)
+    for invariant in ("privacyRectificationCatalog('start')","privacyRectificationInspect(row.requestId)",
+                      "rectificationIntent(selected)","privacyRectificationPrepare(intent)",
+                      "privacyRectificationConfirm(intent,proof.challenge,code)"):
+        need(invariant in review_ui,"rectification resolver lifecycle missing "+invariant)
+    need('<cs-privacy-rectification-resolver mode="rectification" />' in resolver_workspace and
+         "Confirmar rectificación" in review_template and "Rectificación registrada" in review_template and
+         "rectification-resolver" in review_ui and "row.right!=='rectify'" in review_ui,
+         "rectification independent resolver missing")
+    for invariant in ("C06 rectification client rejects cross-effect and private content",
+                      "rectification-resolver-catalog-","rectification-resolver-mfa-",
+                      "rectification-resolver-denied-","rectification-resolver-receipt-details-"):
+        need(invariant in review_spec,"rectification resolver browser oracle missing "+invariant)
     owner_policy=(ROOT/"backend/src/Crecisol.Domain/Authorization/C06OwnerAdministrationPolicy.cs").read_text(encoding="utf-8")
     owner_contracts=(ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/OwnerAdministrationContracts.cs").read_text(encoding="utf-8")
     owner_runner=(ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs").read_text(encoding="utf-8")
