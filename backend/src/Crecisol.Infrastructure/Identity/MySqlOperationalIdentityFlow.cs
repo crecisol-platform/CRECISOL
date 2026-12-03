@@ -139,6 +139,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
             or "privacy/profile-rectification/catalog" or "privacy/profile-rectification/inspect" or "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm" or "privacy/profile-rectification/read"
             or "privacy/profile-photo-minimization/catalog" or "privacy/profile-photo-minimization/inspect" or "privacy/profile-photo-minimization/prepare" or "privacy/profile-photo-minimization/confirm" or "privacy/profile-photo-minimization/read"
             or "privacy/profile-photo-restriction/prepare" or "privacy/profile-photo-restriction/confirm"
+            or "profile/read" or "profile/photo" or "profile/photo-upload"
             or "owner/roles/prepare" or "owner/roles/confirm"
             or "owner/roles/catalog"
             or "owner/ceilings/prepare" or "owner/ceilings/confirm"
@@ -342,6 +343,23 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         public Task<Crecisol.Domain.Authorization.C06LockedProfilePhotoRestriction?> ReadPhotoRestrictionStateAsync(
             Crecisol.Domain.Authorization.C06PrivacyReviewScope scope,DateTimeOffset now)=>
             new Crecisol.Infrastructure.Authorization.MySqlC06ProfilePhotoRestrictionState(db,tx).ReadLockedAsync(scope.Tenant,scope.Subject,now,ct);
+        // The visible generated column is a schema capability, not mutable state.
+        // SELECT * LIMIT 0 reads metadata only and requires all-column SELECT.
+        // Never catch a database failure and interpret it as legacy schema.
+        public async Task<bool> PhotoRestrictionGateInstalledAsync()
+        {
+            if(tx.IsolationLevel!=IsolationLevel.Serializable)
+                throw new InvalidOperationException("Serializable photo restriction gate required.");
+            await using var command=Command("SELECT * FROM c05_identity_scoped_profile LIMIT 0 FOR SHARE",[]);
+            await using var reader=await command.ExecuteReaderAsync(ct);
+            var names=Enumerable.Range(0,reader.FieldCount).Select(reader.GetName).ToHashSet(StringComparer.Ordinal);
+            if(!new[]{"tenant_id","account_id","protected_profile","photo_state","photo_png","updated_at_utc"}.All(names.Contains))
+                throw new InvalidOperationException("Photo profile schema unavailable.");
+            return names.Contains("c06_photo_restriction_gate_version");
+        }
+        public Task<Crecisol.Domain.Authorization.C06LockedProfilePhotoRestriction?> ReadPhotoRestrictionStateAsync(
+            Crecisol.Domain.Tenancy.TenantId tenant,Crecisol.Domain.Tenancy.TenantActorId subject,DateTimeOffset now)=>
+            new Crecisol.Infrastructure.Authorization.MySqlC06ProfilePhotoRestrictionState(db,tx).ReadLockedAsync(tenant,subject,now,ct);
         public Crecisol.Infrastructure.Authorization.MySqlC06OwnerAuthoritySources OwnerAuthoritySources() => new(db, tx);
         public Crecisol.Infrastructure.Authorization.MySqlC06SubordinateCeilingSources EffectiveCeilingSources() => new(db, tx);
         public async Task<int> Run(string sql, params (string, object)[] parameters)

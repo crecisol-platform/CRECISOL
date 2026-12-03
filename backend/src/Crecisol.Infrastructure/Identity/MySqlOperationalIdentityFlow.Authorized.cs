@@ -78,7 +78,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         // Isolated photo minimization, independently opt-in transport; no normative grant.
         if(r.Operation is "privacy/profile-photo-minimization/catalog" or "privacy/profile-photo-minimization/inspect" or "privacy/profile-photo-minimization/prepare" or "privacy/profile-photo-minimization/confirm" or "privacy/profile-photo-minimization/read")
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
-        // Restriction ledger laboratory: deliberately no HTTP mapping or ordinary-treatment effect.
+        // Restriction ledger laboratory: no HTTP mapping; ordinary profile operations enforce the schema gate.
         if(r.Operation is "privacy/profile-photo-restriction/prepare" or "privacy/profile-photo-restriction/confirm")
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         // Laboratory role administration: no normative grant.

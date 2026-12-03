@@ -619,7 +619,8 @@ public sealed partial class MySqlOperationalIdentityFlow
         bool restriction=r.Operation is "privacy/profile-photo-restriction/prepare" or "privacy/profile-photo-restriction/confirm";
         var restrictionKeySet=photoRestrictionKeys;
         if(restriction&&(restrictionKeySet is null||
-           Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED")!="true"))return new(false);
+           Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED")!="true"||
+           !await u.PhotoRestrictionGateInstalledAsync()))return new(false);
         var photoKeySet=photoMinimizationKeys;
         if(minimization&&(photoKeySet is null||Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED")!="true"))return new(false);
         var keySet=rectificationKeys;

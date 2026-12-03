@@ -2,6 +2,16 @@
 # Disposable laboratory only; source 048 and execution 049 already installed.
 [[ "${C06_DELEGATION_FLOW_TESTS:-0}" == 1 && "$NAME" == crecisol-c06-delegation-* ]]
 assert "SELECT COUNT(*) FROM c06_privacy_profile_photo_restriction_execution" "0" "restriction positive fixture starts empty"
+gate_up="$ROOT/database/migrations/050_c06_profile_photo_restriction_gate.sql"
+gate_down="$ROOT/database/migrations/050_c06_profile_photo_restriction_gate.down.sql"
+gate_column="SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='c05_identity_scoped_profile' AND column_name='c06_photo_restriction_gate_version' AND extra='VIRTUAL GENERATED'"
+assert "$gate_column" "0" "restriction gate absent before migration"
+apply "$gate_up"
+assert "$gate_column" "1" "restriction gate schema capability installed"
+apply "$gate_down"
+assert "$gate_column" "0" "empty restriction gate reversible"
+apply "$gate_up"
+assert "$gate_column" "1" "restriction gate restored before genuine proof"
 object_accounts=()
 object_members=()
 for i in 0 1 2 3; do
@@ -36,7 +46,11 @@ assert "SELECT COUNT(*) FROM c06_privacy_profile_photo_restriction_execution" "1
 assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "5" "one additional restriction publication"
 assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL" "5" "one additional restriction MFA proof"
 assert "SELECT COUNT(*) FROM c06_privacy_review_provenance" "20" "two additional genuine restriction reviews"
-assert "SELECT COUNT(*) FROM c06_privacy_profile_photo_restriction_execution x JOIN c06_privacy_profile_photo_restriction_source s ON s.tenant_id=x.tenant_id AND s.request_id=x.request_id AND s.plan_revision=x.plan_revision JOIN c05_identity_scoped_profile p ON p.tenant_id=x.tenant_id AND p.account_id=x.subject_account_id WHERE x.restriction_revision=1 AND p.photo_state=2 AND p.photo_png IS NOT NULL" "1" "restriction preserves photo under retained data"
+assert "SELECT COUNT(*) FROM c06_privacy_profile_photo_restriction_execution x JOIN c06_privacy_profile_photo_restriction_source s ON s.tenant_id=x.tenant_id AND s.request_id=x.request_id AND s.plan_revision=x.plan_revision JOIN c05_identity_scoped_profile p ON p.tenant_id=x.tenant_id AND p.account_id=x.subject_account_id WHERE x.restriction_revision=1 AND p.photo_state=0 AND p.photo_png IS NULL" "1" "restriction survives deliberate subject photo removal after exact retention check"
+if error="$(apply "$gate_down" 2>&1)"; then echo "FAIL populated restriction gate reversal" >&2; exit 1; fi
+[[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 photo restriction gate history must be preserved"* ]]
+assert "$gate_column" "1" "populated restriction gate reversal denied"
+sql "DROP PROCEDURE c06_photo_restriction_gate_assert_empty"
 reject "UPDATE c06_privacy_profile_photo_restriction_execution SET restriction_revision=restriction_revision" "restriction execution immutable" 1644
 reject "DELETE FROM c06_privacy_profile_photo_restriction_execution" "restriction execution deletion denied" 1644
 reject "UPDATE c06_privacy_profile_photo_restriction_source SET source_commitment=source_commitment" "restriction source immutable" 1644
@@ -53,4 +67,4 @@ sql "REVOKE INSERT ON crecisol_c05.c06_privacy_profile_photo_restriction_source 
      REVOKE SELECT ON crecisol_c05.c06_privacy_profile_photo_restriction_execution FROM 'c06_delegation_fixture_test'@'%';"
 [[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
 unset object_accounts object_members object_actor object_member object_login principal i
-echo "PASS C06-11 PHOTO RESTRICTION FLOW SQL real isolated MFA, rollback, replay, durable register and immutable history; no enforcement"
+echo "PASS C06-11 PHOTO RESTRICTION FLOW SQL real isolated MFA, rollback, replay, durable register, ordinary photo gate and immutable history"
