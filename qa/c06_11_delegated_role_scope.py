@@ -24,6 +24,7 @@ PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","databas
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs"}
 PATHS=PATHS | {"database/migrations/043_c06_profile_rectification_source.sql","database/migrations/043_c06_profile_rectification_source.down.sql","database/tests/c06_11_profile_rectification_source_fixture.sh"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/ProfileRectificationSourcesFixture.cs"}
 
 PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyProfileAccessHttpContract.cs","docs/c06/C06_11_CATALOGO_ACCESO_PERFIL_V1.json"}
 
@@ -1576,6 +1577,31 @@ def main():
     need('database/tests/c06_11_profile_rectification_source_fixture.sh' in notice_fixture and
          'database/migrations/043_c06_profile_rectification_source.sql' in workflow and 'database/migrations/043_c06_profile_rectification_source.down.sql' in workflow and 'database/tests/c06_11_profile_rectification_source_fixture.sh' in workflow,
          "rectification source real SQL gate missing")
+    rectification_reader=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationSources.cs").read_text(encoding="utf-8")
+    rectification_reader_test=(ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/ProfileRectificationSourcesFixture.cs").read_text(encoding="utf-8")
+    for invariant in ("IsolationLevel.Serializable","transaction.Connection!=connection",
+                      "q.right_code='rectify' AND q.category_code='profile'",
+                      "s.plan_approval_ref=@approval","s.target_verification_ref=@verification",
+                      "pf.updated_at_utc=s.profile_updated_at_utc","p.withdrawn_at_utc IS NULL",
+                      "np.revision>p.revision","nt.revision>rt.revision","ne.revision>att.revision",
+                      "ns.plan_revision>s.plan_revision","LIMIT 1 FOR SHARE","cmd.Parameters.AddWithValue",
+                      "keyVersion==CommitmentKeyVersion","C06ProfileRectificationCommitment.Matches"):
+        need(invariant in rectification_reader,"rectification reader invariant missing "+invariant)
+    rectification_query=rectification_reader.split('"""')[1]
+    need(not any(x in rectification_query for x in ("protected_profile","photo_png","protected_detail","mailbox_ciphertext")),
+         "rectification metadata reader must not read private payloads")
+    for invariant in ("no protected profile payload","no original photo payload","weak isolation denied",
+                      "exact independent source commitment","wrong commitment key version","changed prior encrypted row",
+                      "changed original photo","changed approved replacement","withdrawn source cannot revive"):
+        need(invariant in rectification_reader_test,"rectification reader oracle missing "+invariant)
+    for invariant in ("run_rectification_sources current","run_rectification_sources withdrawn",
+                      "GRANT SELECT(tenant_id,account_id,updated_at_utc,photo_state)","rect_commit_hex"):
+        need(invariant in rectification_fixture,"rectification isolated reader fixture missing "+invariant)
+    need('backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationSources.cs' in workflow and 'backend/tests/Crecisol.C06Delegation.MySqlTests/ProfileRectificationSourcesFixture.cs' in workflow and
+         'Link="MySqlC06ProfileRectificationSources.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj").read_text(encoding="utf-8") and
+         "await ProfileRectificationSourcesFixture.Run(rectificationPhase)" in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Program.cs").read_text(encoding="utf-8"),
+         "rectification reader must execute exact infrastructure source")
+
     profile_sql=(ROOT/"database/migrations/042_c06_privacy_profile_access.sql").read_text(encoding="utf-8")
     profile_down=(ROOT/"database/migrations/042_c06_privacy_profile_access.down.sql").read_text(encoding="utf-8")
     profile_flow=(ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs").read_text(encoding="utf-8")

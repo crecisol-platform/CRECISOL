@@ -35,6 +35,11 @@ if(Environment.GetEnvironmentVariable("C06_OWNER_AUTHORITY_READER_PHASE") is "cu
     await OwnerAuthoritySourcesFixture.Run();
     return;
 }
+if(Environment.GetEnvironmentVariable("C06_PROFILE_RECTIFICATION_SOURCE_PHASE") is { } rectificationPhase)
+{
+    await ProfileRectificationSourcesFixture.Run(rectificationPhase);
+    return;
+}
 if(Environment.GetEnvironmentVariable("C06_PRIVACY_RESOLUTION_SOURCE_TESTS") is "current" or "withdrawn")
 {
     await PrivacyResolutionSourcesFixture.Run();

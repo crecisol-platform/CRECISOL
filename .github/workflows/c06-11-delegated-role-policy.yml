@@ -114,6 +114,8 @@ on:
       - 'frontend/src/app/identity/privacy-notice-client.model.ts'
       - 'frontend/src/app/identity/privacy-profile-access-client.model.ts'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyResolutionSources.cs'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationSources.cs'
+      - 'backend/tests/Crecisol.C06Delegation.MySqlTests/ProfileRectificationSourcesFixture.cs'
       - 'backend/tests/Crecisol.C06Delegation.MySqlTests/PrivacyResolutionSourcesFixture.cs'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyReviewCatalog.cs'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyReviewHttpContract.cs'

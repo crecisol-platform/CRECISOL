@@ -38,8 +38,8 @@ DELIMITER $$
 CREATE TRIGGER trg_c06_prs_insert BEFORE INSERT ON c06_privacy_profile_rectification_source FOR EACH ROW
 BEGIN
  IF NEW.recorded_at_utc>UTC_TIMESTAMP(6)
- OR EXISTS(SELECT 1 FROM c06_privacy_profile_rectification_source old
-   WHERE old.tenant_id=NEW.tenant_id AND old.request_id=NEW.request_id AND old.plan_revision>=NEW.plan_revision)
+ OR EXISTS(SELECT 1 FROM c06_privacy_profile_rectification_source prior
+   WHERE prior.tenant_id=NEW.tenant_id AND prior.request_id=NEW.request_id AND prior.plan_revision>=NEW.plan_revision)
  OR NOT EXISTS(
    SELECT 1 FROM c06_privacy_request q
    JOIN c06_privacy_resolution_plan p ON p.tenant_id=q.tenant_id AND p.request_id=q.request_id

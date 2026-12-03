@@ -30,7 +30,40 @@ rect_plan="UNHEX(REPEAT('d7',16))"
 rect_approval="UNHEX(REPEAT('d8',16))"
 rect_verification="UNHEX(REPEAT('d9',16))"
 rect_replacement="UNHEX(REPEAT('da',16))"
-rect_commitment="UNHEX(REPEAT('db',32))"
+# Independent canonical Python HMAC over synthetic fixture bytes. The
+# separate reader gets only metadata privileges; test inputs are supplied
+# independently in its disposable process, never selected by that reader.
+rect_key_hex="$(openssl rand -hex 32)"
+rect_profile_hex="$(sql "SELECT HEX(protected_profile) FROM c05_identity_scoped_profile WHERE tenant_id=$T AND account_id=$A")"
+rect_photo_hex="$(sql "SELECT COALESCE(HEX(photo_png),'') FROM c05_identity_scoped_profile WHERE tenant_id=$T AND account_id=$A")"
+rect_photo_code="$(sql "SELECT photo_state FROM c05_identity_scoped_profile WHERE tenant_id=$T AND account_id=$A")"
+rect_updated_text="$(sql "SELECT DATE_FORMAT(updated_at_utc,'%Y-%m-%dT%H:%i:%s.%fZ') FROM c05_identity_scoped_profile WHERE tenant_id=$T AND account_id=$A")"
+rect_replacement_hex="$(printf '%096d' 0 | tr '0' '9')"
+rect_commit_hex="$(python3 - "$rect_key_hex" "$(sql "SELECT HEX($T)")" "$(sql "SELECT HEX($A)")" "$(sql "SELECT HEX($Q2)")" \
+  "$(sql "SELECT HEX($rect_plan)")" "$(sql "SELECT HEX($rect_target)")" "$(sql "SELECT HEX($rect_approval)")" \
+  "$(sql "SELECT HEX($rect_verification)")" "$(sql "SELECT HEX($rect_replacement)")" "$rect_updated_text" \
+  "$rect_photo_code" "$rect_profile_hex" "$rect_photo_hex" "$rect_replacement_hex" <<'PY'
+import datetime, hashlib, hmac, struct, sys, uuid
+key, tenant, subject, request, plan, target, approval, verification, replacement = map(bytes.fromhex, sys.argv[1:10])
+updated = datetime.datetime.strptime(sys.argv[10], "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=datetime.timezone.utc)
+delta = updated - datetime.datetime(1, 1, 1, tzinfo=datetime.timezone.utc)
+ticks = (delta.days * 86400 + delta.seconds) * 10**7 + delta.microseconds * 10
+photo_state = int(sys.argv[11])
+old, photo, new = map(bytes.fromhex, sys.argv[12:15])
+assert len(key) == 32 and len(old) in range(29, 2049) and photo_state in (0, 2)
+assert (photo_state == 0 and not photo) or (photo_state == 2 and 1 <= len(photo) <= 24576)
+def ver(identifier, revision): return identifier + struct.pack("<q", revision)
+def blob(value): return struct.pack("<i", len(value)) + value
+raw = (b"CRECISOL/C06/profile-rectification-source/v1\x00" + tenant + subject + request
+       + b"rectify\x00profile\x00" + ver(plan, 3) + ver(target, 3)
+       + ver(uuid.UUID("7f060011-a001-4000-8000-000000000002").bytes, 1)
+       + approval + verification + replacement + struct.pack("<qB", ticks, photo_state)
+       + blob(old) + blob(photo) + blob(new))
+print(hmac.new(key, raw, hashlib.sha256).hexdigest())
+PY
+)"
+[[ "$rect_commit_hex" =~ ^[0-9a-f]{64}$ ]]
+rect_commitment="UNHEX('$rect_commit_hex')"
 rect_updated="(SELECT updated_at_utc FROM c05_identity_scoped_profile WHERE tenant_id=$T AND account_id=$A)"
 rect_photo="(SELECT photo_state FROM c05_identity_scoped_profile WHERE tenant_id=$T AND account_id=$A)"
 
@@ -98,8 +131,32 @@ for pair in "c06_privacy_notice_test:$notice_runtime_password" "c06_privacy_noti
 done
 unset principal_password pair statement
 echo "PASS C06-11 rectification source denies all existing runtime access"
+# A separate disposable read-only principal exercises the exact C# reader
+# and commitment implementation. No content, grant, production or writer role.
+rect_reader_password="$(openssl rand -hex 24)"
+sql "CREATE USER 'c06_rectification_source_test'@'%' IDENTIFIED BY '$rect_reader_password';
+ GRANT SELECT(tenant_id,request_id,account_id,right_code,category_code,identity_state)
+   ON crecisol_c05.c06_privacy_request TO 'c06_rectification_source_test'@'%';
+ GRANT SELECT(tenant_id,account_id,updated_at_utc,photo_state)
+   ON crecisol_c05.c05_identity_scoped_profile TO 'c06_rectification_source_test'@'%';"
+for table in c06_privacy_profile_rectification_source c06_privacy_resolution_plan c06_privacy_resolution_target c06_privacy_review_policy c06_privacy_review_basis c06_privacy_review_event c06_privacy_review_provenance; do
+  sql "GRANT SELECT ON crecisol_c05.$table TO 'c06_rectification_source_test'@'%'"
+done
+run_rectification_sources() {
+  C06_PROFILE_RECTIFICATION_SOURCE_PHASE="$1" \
+  C06_RECTIFICATION_SOURCE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_rectification_source_test;Password=$rect_reader_password;SslMode=None;Pooling=False" \
+  C06_RECTIFICATION_VECTOR_KEY="$rect_key_hex" \
+  C06_RECTIFICATION_VECTOR_PROFILE="$rect_profile_hex" \
+  C06_RECTIFICATION_VECTOR_PHOTO="$rect_photo_hex" \
+  C06_RECTIFICATION_VECTOR_REPLACEMENT="$rect_replacement_hex" \
+    dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
+}
+run_rectification_sources current
 sql "UPDATE c06_privacy_resolution_plan SET withdrawn_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=$T AND request_id=$Q2 AND revision=3"
 assert "SELECT COUNT(*) FROM $rect_table" "1" "rectification source withdrawal preserves history"
+run_rectification_sources withdrawn
+sql "DROP USER 'c06_rectification_source_test'@'%'"
+unset rect_reader_password rect_key_hex rect_profile_hex rect_photo_hex rect_replacement_hex
 assert "$rect_profile_hash_sql" "$rect_before" "rectification source never changes profile"
 assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "2" "rectification source never publishes"
 assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL" "2" "rectification source never consumes resolution MFA"
