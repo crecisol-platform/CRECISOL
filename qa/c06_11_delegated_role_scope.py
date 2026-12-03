@@ -2064,6 +2064,25 @@ def main():
     need("backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationKeys.cs" in workflow and "profile-photo-minimization/" not in
          (ROOT/"backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs").read_text(encoding="utf-8"),
          "photo minimization remains explicit internal laboratory only")
+    photo_flow_test=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs").read_text(encoding="utf-8")
+    for invariant in ("photo minimization authentic source staged","photo minimization invalid TOTP preserves all state",
+                      "photo minimization exact final publication INSERT privilege denied",
+                      "photo minimization late failure rolls back CAS MFA audit execution and publication",
+                      "photo minimization concurrent confirmation exactly one winner",
+                      "photo minimization removes only photo preserves exact encrypted profile",
+                      "photo minimization other profile fields preserved","photo minimization subject exact receipt",
+                      "photo minimization withdrawn receipt denied","photo minimization replay and reads preserve committed state",
+                      "photo minimization no HTTP route even with internal flag","photo minimization key reuse denied"):
+        need(invariant in photo_flow_test,"photo minimization genuine flow oracle missing "+invariant)
+    need("Task.WhenAll(PhotoCompete(),PhotoCompete())" in photo_flow_test and "Check(photoPublicationDenied," in photo_flow_test
+         and 'ex.Message.Contains("c06_privacy_notice_event",StringComparison.Ordinal)' in photo_flow_test,
+         "photo minimization exact final privilege rollback and concurrent oracle required")
+    need("await ProfileRectificationFlowFixture.Run(photoMinimization:true);" in notice_runner and
+         'Link="C06ProfilePhotoMinimizationCommitment.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj").read_text(encoding="utf-8"),
+         "photo minimization positive flow must compile exact source")
+    need("C06_PROFILE_PHOTO_MINIMIZATION_FLOW_TESTS=1" in photo_fixture and "one real photo minimization effect" in photo_fixture
+         and "populated photo minimization execution reversal denied" in photo_fixture,
+         "photo minimization positive MySQL fixture must execute and preserve history")
     rect_http=(ROOT/"backend/src/Crecisol.Api/Contracts/C06PrivacyProfileRectificationHttpContract.cs").read_text(encoding="utf-8")
     for invariant in ('row.Right!="rectify"','row.Category!="profile"','C06ProfileRectificationPublication receipt',
                       'receipt.RequestId!=request','receipt.PublicationId==request','receipt.Revision<=0',

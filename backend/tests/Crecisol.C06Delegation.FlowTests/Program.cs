@@ -20,6 +20,11 @@ if(Environment.GetEnvironmentVariable("C06_OWNER_ROLE_FLOW_TESTS")=="1")
     await OwnerRoleFlowFixture.Run();
     return;
 }
+if(Environment.GetEnvironmentVariable("C06_PROFILE_PHOTO_MINIMIZATION_FLOW_TESTS")=="1")
+{
+    await ProfileRectificationFlowFixture.Run(photoMinimization:true);
+    return;
+}
 if(Environment.GetEnvironmentVariable("C06_PROFILE_RECTIFICATION_FLOW_TESTS")=="1")
 {
     await ProfileRectificationFlowFixture.Run();
