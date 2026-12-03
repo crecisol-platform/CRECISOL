@@ -17,6 +17,7 @@ public sealed record C06ProfileRectificationSnapshot(
 public sealed record C06ProfileRectificationSource(
     C06PrivacyReviewScope Scope,C06PrivacyVersionRef Plan,C06PrivacyVersionRef Target,
     C06PrivacyVersionRef Handler,Guid PlanApprovalEvidenceId,Guid TargetVerificationEvidenceId,
+    Guid ReplacementEvidenceId,
     C06ProfileRectificationSnapshot ApprovedBefore,string ReplacementDisplayName,
     DateTimeOffset VerifiedAtUtc,bool CurrentVerified)
 {
@@ -100,6 +101,7 @@ public static class C06ProfileRectificationPolicy
            source.Target!=i.Target||source.Target!=target.Version||
            source.PlanApprovalEvidenceId!=evidence.Plan.ApprovalEvidenceId||
            source.TargetVerificationEvidenceId!=target.VerificationEvidenceId||
+           source.ReplacementEvidenceId==Guid.Empty||
            !source.CurrentVerified||!UtcMicrosecond(source.VerifiedAtUtc)||
            source.VerifiedAtUtc!=evidence.NowUtc||!UtcMicrosecond(evidence.NowUtc)||
            !ValidSnapshot(lockedBefore)||!ValidSnapshot(source.ApprovedBefore)||

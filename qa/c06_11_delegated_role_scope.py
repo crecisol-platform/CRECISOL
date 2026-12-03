@@ -22,6 +22,7 @@ PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootMf
 PATHS=PATHS | {"database/migrations/041_c06_root_governance_event.sql","database/migrations/041_c06_root_governance_event.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceWriter.cs"}
 PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","database/migrations/042_c06_privacy_profile_access.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs"}
 
 PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyProfileAccessHttpContract.cs","docs/c06/C06_11_CATALOGO_ACCESO_PERFIL_V1.json"}
 
@@ -1141,6 +1142,21 @@ def main():
                       "rectification logs redact profile and identifiers"):
         need(invariant in resolution_tests,"rectification contract oracle missing "+invariant)
     need("backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs" in workflow,"rectification gate missing")
+    rectification_binding=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs").read_text(encoding="utf-8")
+    for invariant in ('"CRECISOL/C06/profile-rectification-source/v1"u8',
+                      "V(b.Plan);V(b.Target);V(b.Handler);","G(b.ReplacementEvidenceId)",
+                      "Blob(profileEnvelope);Blob(photo);Blob(replacementEnvelope);",
+                      "CryptographicOperations.FixedTimeEquals(actual,approvedCommitment)",
+                      "CryptographicOperations.ZeroMemory(stream.GetBuffer())","key.Length!=32"):
+        need(invariant in rectification_binding,"rectification source commitment invariant missing "+invariant)
+    for invariant in ("rectification source canonical HMAC vector","rectification source canonical absent-photo HMAC vector",
+                      "rectification source exact prior ciphertext","rectification source exact replacement ciphertext",
+                      "rectification source exact photo bytes","rectification source dedicated key"):
+        need(invariant in resolution_tests,"rectification source commitment oracle missing "+invariant)
+    need("backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs" in workflow and
+         'Link="C06ProfileRectificationCommitment.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj").read_text(encoding="utf-8"),
+         "rectification source commitment must execute its exact infrastructure source")
+
 
     resolution_source=(ROOT/"database/migrations/032_c06_privacy_resolution_evidence.sql").read_text(encoding="utf-8")
     resolution_down=(ROOT/"database/migrations/032_c06_privacy_resolution_evidence.down.sql").read_text(encoding="utf-8")

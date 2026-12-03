@@ -1,5 +1,7 @@
 using Crecisol.Domain.Authorization;
 using Crecisol.Domain.Tenancy;
+using Crecisol.Infrastructure.Authorization;
+using System.Security.Cryptography;
 
 internal static class PrivacyResolutionContracts
 {
@@ -248,13 +250,13 @@ internal static class PrivacyResolutionContracts
             "Nombre anterior","es-HN","America/Tegucigalpa",2,new string('A',64));
         var approved=new C06ProfileRectificationSource(correctionIntent.Scope,correctionIntent.Plan,
             correctionTarget.Version,C06ProfileRectificationPolicy.Handler,correction.Plan.ApprovalEvidenceId,
-            correctionTarget.VerificationEvidenceId,before,"Nombre corregido",now,true);
+            correctionTarget.VerificationEvidenceId,Guid.NewGuid(),before,"Nombre corregido",now,true);
         check(C06ProfileRectificationPolicy.CanPrepare(correction with {Proof=null},approved,before),
             "rectification exact independently verified display name prepares");
         var mutation=C06ProfileRectificationPolicy.PlanAfterMfa(correction,approved,before)??
             throw new InvalidOperationException("Rectification fixture unexpectedly denied.");
-        check(mutation.Before==before&&mutation.After==before with
-            {DisplayName="Nombre corregido",UpdatedAtUtc=now},"rectification changes exactly display name and timestamp");
+        check(mutation.Before==before&&mutation.After==(before with
+            {DisplayName="Nombre corregido",UpdatedAtUtc=now}),"rectification changes exactly display name and timestamp");
         check(C06ProfileRectificationPolicy.MatchesApplied(correction,approved,before,mutation,mutation.After),
             "rectification exact readback matches approved effect");
         var withoutPhoto=before with {PhotoState=0,PhotoCommitment=null,DisplayName=""};
@@ -293,6 +295,7 @@ internal static class PrivacyResolutionContracts
             approved with {Plan=Ref()},approved with {Target=Ref()},approved with {Handler=Ref()},
             approved with {PlanApprovalEvidenceId=Guid.NewGuid()},
             approved with {TargetVerificationEvidenceId=Guid.NewGuid()},
+            approved with {ReplacementEvidenceId=Guid.Empty},
             approved with {CurrentVerified=false},approved with {VerifiedAtUtc=now.AddSeconds(-1)},
             approved with {VerifiedAtUtc=now.ToOffset(TimeSpan.FromHours(1))}
         })DenyCorrection(correction,wrong,before,"substituted or stale source");
@@ -341,6 +344,83 @@ internal static class PrivacyResolutionContracts
             !s.Contains(before.DisplayName,StringComparison.Ordinal)&&!s.Contains(approved.ReplacementDisplayName,StringComparison.Ordinal)&&
             !s.Contains(correctionIntent.Scope.RequestId.ToString(),StringComparison.OrdinalIgnoreCase)),
             "rectification logs redact profile and identifiers");
+
+        // Independent Python struct/HMAC vectors: fixed synthetic binary
+        // envelopes only. These prove the canonical bytes, not decryption.
+        Guid BindingId(byte n)=>new(Enumerable.Repeat(n,16).ToArray(),bigEndian:true);
+        var bindingScope=new C06PrivacyReviewScope(TenantId.From(BindingId(0x11)),
+            TenantActorId.From(BindingId(0x22)),BindingId(0x33),"rectify","profile");
+        var binding=new C06ProfileRectificationBinding(bindingScope,new(BindingId(0x44),7),
+            new(BindingId(0x55),3),C06ProfileRectificationPolicy.Handler,BindingId(0x66),BindingId(0x77),
+            BindingId(0x88),new DateTimeOffset(2026,12,2,12,0,0,TimeSpan.Zero),2);
+        var bindingKey=Enumerable.Repeat((byte)0xab,32).ToArray();
+        var secondKey=Enumerable.Repeat((byte)0xac,32).ToArray();
+        var oldEnvelope=Enumerable.Repeat((byte)0x91,64).ToArray();
+        var photoBytes=Enumerable.Repeat((byte)0x92,96).ToArray();
+        var replacementEnvelope=Enumerable.Repeat((byte)0x93,48).ToArray();
+        var mac=C06ProfileRectificationCommitment.Compute(bindingKey,binding,oldEnvelope,photoBytes,replacementEnvelope)??
+            throw new InvalidOperationException("Rectification commitment vector denied.");
+        var noPhotoMac=C06ProfileRectificationCommitment.Compute(bindingKey,binding with {PhotoState=0},
+            oldEnvelope,Array.Empty<byte>(),replacementEnvelope)??
+            throw new InvalidOperationException("Rectification empty photo vector denied.");
+        try
+        {
+            check(Convert.ToHexString(mac)=="978D07AB80FD50F1CD8213C46A9FE8ADAC0C5D7E3B6ADA6D8F19963D9BE1AB5C",
+                "rectification source canonical HMAC vector");
+            check(Convert.ToHexString(noPhotoMac)=="C0F67641C228FDD43B3CBF9059E7F3C7B895A8152BE8536069B378E0419C8586",
+                "rectification source canonical absent-photo HMAC vector");
+            bool Match(C06ProfileRectificationBinding? value,byte[] profile,byte[] photo,byte[] replacement,
+                byte[]? key=null,byte[]? digest=null)=>C06ProfileRectificationCommitment.Matches(key??bindingKey,value,
+                    profile,photo,replacement,digest??mac);
+            check(Match(binding with {},oldEnvelope,photoBytes,replacementEnvelope),"rectification source exact commitment");
+            foreach(var altered in new[]{
+                binding with {Scope=binding.Scope with {Tenant=otherTenant}},
+                binding with {Scope=binding.Scope with {Subject=otherSubject}},
+                binding with {Scope=binding.Scope with {RequestId=Guid.NewGuid()}},
+                binding with {Plan=binding.Plan with {Revision=8}},
+                binding with {Target=binding.Target with {Id=Guid.NewGuid()}},
+                binding with {PlanApprovalEvidenceId=Guid.NewGuid()},
+                binding with {TargetVerificationEvidenceId=Guid.NewGuid()},
+                binding with {ReplacementEvidenceId=Guid.NewGuid()},
+                binding with {ProfileUpdatedAtUtc=binding.ProfileUpdatedAtUtc.AddTicks(10)}
+            })check(!Match(altered,oldEnvelope,photoBytes,replacementEnvelope),"rectification source metadata tamper");
+            foreach(var invalidBinding in new[]{
+                binding with {Scope=binding.Scope with {Right="access"}},
+                binding with {Scope=binding.Scope with {Category="identity"}},
+                binding with {Handler=Ref()},binding with {Plan=binding.Plan with {Revision=0}},
+                binding with {ReplacementEvidenceId=Guid.Empty},binding with {PhotoState=1},
+                binding with {ProfileUpdatedAtUtc=binding.ProfileUpdatedAtUtc.AddTicks(1)},
+                binding with {ProfileUpdatedAtUtc=binding.ProfileUpdatedAtUtc.ToOffset(TimeSpan.FromHours(1))}
+            })check(!Match(invalidBinding,oldEnvelope,photoBytes,replacementEnvelope),"rectification source invalid binding shape");
+            byte[] Alter(byte[] value){var copy=(byte[])value.Clone();copy[0]^=1;return copy;}
+            check(!Match(binding,Alter(oldEnvelope),photoBytes,replacementEnvelope),"rectification source exact prior ciphertext");
+            check(!Match(binding,oldEnvelope,Alter(photoBytes),replacementEnvelope),"rectification source exact photo bytes");
+            check(!Match(binding,oldEnvelope,photoBytes,Alter(replacementEnvelope)),"rectification source exact replacement ciphertext");
+            check(!Match(binding,oldEnvelope,photoBytes,replacementEnvelope,key:secondKey),"rectification source dedicated key");
+            check(!Match(binding,oldEnvelope,photoBytes,replacementEnvelope,digest:Alter(mac)),"rectification source tampered commitment");
+            check(!Match(binding,oldEnvelope,photoBytes,replacementEnvelope,digest:new byte[32]),"rectification source rejects empty commitment");
+            check(!Match(binding,oldEnvelope,photoBytes,replacementEnvelope,digest:new byte[31]),"rectification source rejects malformed commitment");
+            check(!Match(binding,new byte[28],photoBytes,replacementEnvelope),"rectification source rejects short prior envelope");
+            check(!Match(binding,new byte[2049],photoBytes,replacementEnvelope),"rectification source rejects oversized prior envelope");
+            check(!Match(binding,oldEnvelope,photoBytes,new byte[28]),"rectification source rejects short replacement");
+            check(!Match(binding,oldEnvelope,photoBytes,new byte[1025]),"rectification source rejects oversized replacement");
+            check(!Match(binding,oldEnvelope,Array.Empty<byte>(),replacementEnvelope),"rectification source photo state requires bytes");
+            check(!Match(binding with {PhotoState=0},oldEnvelope,photoBytes,replacementEnvelope),"rectification source absent photo forbids bytes");
+            check(!Match(binding,oldEnvelope,new byte[24577],replacementEnvelope),"rectification source rejects oversized photo");
+            check(!Match(null,oldEnvelope,photoBytes,replacementEnvelope),"rectification source rejects absent binding");
+            bool deniedKey=false;
+            try{_ = C06ProfileRectificationCommitment.Compute(new byte[32],binding,oldEnvelope,photoBytes,replacementEnvelope);}
+            catch(InvalidOperationException){deniedKey=true;}
+            check(deniedKey,"rectification source rejects zero key");
+            check(!binding.ToString().Contains(binding.Scope.RequestId.ToString(),StringComparison.OrdinalIgnoreCase),
+                "rectification binding logging redacts references");
+        }
+        finally
+        {
+            foreach(var data in new[]{bindingKey,secondKey,oldEnvelope,photoBytes,replacementEnvelope,mac,noPhotoMac})
+                CryptographicOperations.ZeroMemory(data);
+        }
+
 
     }
 }
