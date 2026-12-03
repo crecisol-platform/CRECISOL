@@ -25,6 +25,9 @@
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs" Link="MySqlC06ProfilePhotoMinimizationWriter.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationTerminal.cs" Link="MySqlC06ProfilePhotoMinimizationTerminal.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionState.cs" Link="MySqlC06ProfilePhotoRestrictionState.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoRestrictionCommitment.cs" Link="C06ProfilePhotoRestrictionCommitment.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionSources.cs" Link="MySqlC06ProfilePhotoRestrictionSources.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionTerminal.cs" Link="MySqlC06ProfilePhotoRestrictionTerminal.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06OwnerAuthoritySources.cs" Link="MySqlC06OwnerAuthoritySources.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06SubordinateCeilingSources.cs" Link="MySqlC06SubordinateCeilingSources.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceSources.cs" Link="MySqlC06RootGovernanceSources.cs" />

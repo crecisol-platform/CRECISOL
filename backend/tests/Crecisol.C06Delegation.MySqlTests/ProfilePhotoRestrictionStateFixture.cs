@@ -1,4 +1,5 @@
 using System.Data;
+using System.Security.Cryptography;
 using Crecisol.Domain.Authorization;
 using Crecisol.Domain.Tenancy;
 using Crecisol.Infrastructure.Authorization;
@@ -61,6 +62,21 @@ internal static class ProfilePhotoRestrictionStateFixture
             Check(await reader.ReadLockedAsync(tenant,subject,now.AddTicks(1),ct) is null&&
                 await reader.ReadLockedAsync(tenant,subject,now.ToOffset(TimeSpan.FromHours(-6)),ct) is null,
                 "noncanonical clock denied");
+            var terminal=new MySqlC06ProfilePhotoRestrictionTerminal(db,tx);
+            var keys=Enumerable.Range(0,6).Select(_=>RandomNumberGenerator.GetBytes(32)).ToArray();
+            try
+            {
+                Check(await terminal.PrepareIntentAsync(null,1,keys[0],keys[1],ct) is null,
+                    "terminal missing live evidence denied before preparation");
+                bool rejected=false;
+                try{await terminal.StageAndPublishAsync(null,keys[3],keys[4],keys[5],1,keys[0],keys[1],keys[2],ct);}
+                catch(InvalidOperationException){rejected=true;}
+                Check(rejected,"terminal missing MFA and evidence cannot stage effect");
+                await using var count=new MySqlCommand(
+                    "SELECT COUNT(*) FROM c06_privacy_profile_photo_restriction_execution",db,tx);
+                Check(Convert.ToInt64(await count.ExecuteScalarAsync(ct))==0,"denied terminal leaves ledger empty");
+            }
+            finally{foreach(var key in keys)CryptographicOperations.ZeroMemory(key);}
             await tx.RollbackAsync(ct);
         }
         await using(var tx=await db.BeginTransactionAsync(IsolationLevel.ReadCommitted,ct))

@@ -23,7 +23,7 @@ PATHS=PATHS | {"database/migrations/041_c06_root_governance_event.sql","database
 PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","database/migrations/042_c06_privacy_profile_access.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoMinimizationPolicy.cs"}
-PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoRestrictionPolicy.cs"}
+PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoRestrictionPolicy.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionTerminal.cs"}
 PATHS=PATHS | {"database/migrations/049_c06_profile_photo_restriction_execution.sql","database/migrations/049_c06_profile_photo_restriction_execution.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionState.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/ProfilePhotoRestrictionStateFixture.cs","database/tests/c06_11_profile_photo_restriction_execution_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoRestrictionCommitment.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionSources.cs","database/migrations/048_c06_profile_photo_restriction_source.sql","database/migrations/048_c06_profile_photo_restriction_source.down.sql","database/tests/c06_11_profile_photo_restriction_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs"}
@@ -1387,6 +1387,32 @@ def main():
          'Link="MySqlC06ProfilePhotoRestrictionState.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj").read_text(encoding="utf-8") and
          "C06_PROFILE_PHOTO_RESTRICTION_STATE_TESTS" in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Program.cs").read_text(encoding="utf-8") and
          all(p in workflow for p in ["database/migrations/049_c06_profile_photo_restriction_execution.sql","database/migrations/049_c06_profile_photo_restriction_execution.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionState.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/ProfilePhotoRestrictionStateFixture.cs","database/tests/c06_11_profile_photo_restriction_execution_fixture.sh"]),"photo restriction state real gate missing")
+    restriction_terminal=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionTerminal.cs").read_text(encoding="utf-8")
+    for invariant in ("CRECISOL/C06/profile-photo-restriction/confirmation-intent/v1",
+                      "CryptographicOperations.FixedTimeEquals(intentKey,sourceKey)","w.Write(storedMac)",
+                      "w.Write(e.Basis.RetainUntilUtc?.UtcTicks??0L)","G(w,e.Authority.ApprovalEvidenceId)"):
+        need(invariant in restriction_commitment,"photo restriction confirmation binding missing "+invariant)
+    for invariant in ("ReferenceEquals(db,connection)","ReferenceEquals(tx,transaction)",
+                      "CryptographicOperations.ZeroMemory(sourceMac)","IsActiveIn(db,tx)"):
+        need(invariant in restriction_reader,"photo restriction authenticated handle boundary missing "+invariant)
+    for invariant in ("IsolationLevel.Serializable","ReadLockedAsync","ReadVerifiedAsync","HasConsumedProofAsync",
+                      "ps.recorded_at_utc<=c.issued_at_utc","ps.restriction_approval_id=@approval",
+                      "CryptographicOperations.FixedTimeEquals(storedIntent,intent.Span)",
+                      "c.consumed_at_utc=@now","f.last_accepted_step=c.accepted_step",
+                      "INSERT INTO c05_identity_audit","INSERT INTO c06_privacy_profile_photo_restriction_execution",
+                      "INSERT INTO c06_privacy_notice_event","C06ProfilePhotoRestrictionPolicy.MatchesApplied",
+                      "C06PrivacyResolutionPolicy.Decide","profile-photo-restriction/audit/v1"):
+        need(invariant in restriction_terminal,"photo restriction atomic terminal boundary missing "+invariant)
+    need(not any(x in restriction_terminal for x in ("photo_png","protected_profile","UPDATE c05_identity_scoped_profile",
+           "CommitAsync(","BeginTransactionAsync(")),"photo restriction terminal cannot touch payload or own transaction")
+    for invariant in ("photo restriction intent stable before and after consumed MFA",
+                      "photo restriction intent foreign MFA denied","photo restriction intent binds independent decision context",
+                      "photo restriction intent key reuse denied","photo restriction intent replay denied"):
+        need(invariant in resolution_tests,"photo restriction intent oracle missing "+invariant)
+    need("terminal missing MFA and evidence cannot stage effect" in restriction_state_fixture and
+         "denied terminal leaves ledger empty" in restriction_state_fixture and
+         'Link="MySqlC06ProfilePhotoRestrictionTerminal.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj").read_text(encoding="utf-8") and
+         "backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionTerminal.cs" in workflow,"photo restriction terminal negative fixture wiring missing")
     photo_writer=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs").read_text(encoding="utf-8")
     for invariant in ("IsolationLevel.Serializable","WHERE tenant_id=@t AND account_id=@a FOR UPDATE",
                       "MatchesCurrentAsync","ReadVerifiedAsync","FixedTimeEquals(actual,intentHmac.Span)",

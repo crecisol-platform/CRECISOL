@@ -58,4 +58,56 @@ internal static class C06ProfilePhotoRestrictionCommitment
         try{return actual is not null&&CryptographicOperations.FixedTimeEquals(actual,storedMac);}
         finally{if(actual is not null)CryptographicOperations.ZeroMemory(actual);}
     }
+
+    // Separate purpose key. Stable across the prepare/confirm observation
+    // clocks, but bound to the exact authenticated source, policy and actor.
+    internal static byte[]? ConfirmationIntent(ReadOnlySpan<byte> intentKey,ReadOnlySpan<byte> sourceKey,
+        long keyVersion,C06LockedPrivacyResolutionEvidence? e,C06ProfilePhotoRestrictionSource? source,
+        DateTimeOffset recordedAtUtc,C06LockedProfilePhotoRestriction? locked,ReadOnlySpan<byte> storedMac)
+    {
+        if(intentKey.Length!=32||sourceKey.Length!=32||intentKey.IndexOfAnyExcept((byte)0)<0||
+           sourceKey.IndexOfAnyExcept((byte)0)<0||CryptographicOperations.FixedTimeEquals(intentKey,sourceKey)||
+           e is null||source is null||locked is null||
+           !MatchesSource(sourceKey,keyVersion,source,recordedAtUtc,locked,storedMac)||
+           (e.Proof is null?!C06ProfilePhotoRestrictionPolicy.CanPrepare(e,source,locked):
+               C06ProfilePhotoRestrictionPolicy.PlanAfterMfa(e,source,locked) is null))return null;
+        var i=e.Intent;var identity=e.Identity;
+        using var stream=new MemoryStream(1536);
+        try
+        {
+            using(var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true))
+            {
+                w.Write("CRECISOL/C06/profile-photo-restriction/confirmation-intent/v1"u8);w.Write((byte)0);
+                G(w,i.Scope.Tenant.Value);G(w,i.Scope.Subject.Value);G(w,i.Scope.RequestId);
+                V(w,i.Plan);V(w,i.Target!);V(w,i.Handler!);
+                w.Write(keyVersion);w.Write(recordedAtUtc.UtcTicks);w.Write(storedMac);
+                G(w,identity.ActorId.Value);G(w,identity.MembershipId);G(w,e.SessionId);
+                w.Write(identity.SessionRevision);w.Write(identity.AccountRevision);w.Write(identity.MembershipRevision);
+                w.Write(identity.HostRevision);w.Write(identity.TenantCatalogRevision);
+                V(w,i.Assessment);V(w,i.Attestation);V(w,i.Policy);V(w,i.Basis);V(w,i.Authority);
+                V(w,i.Recipient);V(w,i.ResponseTemplate);w.Write((int)i.Effect);w.Write((int)e.LatestAttestation.Outcome);
+                G(w,i.PreviousResolutionId);w.Write(i.ExpectedResolutionRevision);
+                foreach(var reviewer in new[]{e.AssessorAuthority,e.AttesterAuthority})
+                {
+                    G(w,reviewer.Reviewer.Value);G(w,reviewer.MembershipId);G(w,reviewer.AuthorityId);
+                    w.Write(reviewer.Revision);w.Write(reviewer.AccountRevision);w.Write(reviewer.MembershipRevision);
+                    G(w,reviewer.AuthorityEvidenceId);
+                }
+                G(w,e.Policy.ApprovalEvidenceId);G(w,e.Policy.PurposeRuleId);
+                G(w,e.Policy.LegalBasisRuleId);G(w,e.Policy.RetentionRuleId);
+                G(w,e.Basis.IdentityEvidenceId);G(w,e.Basis.PurposeEvidenceId);G(w,e.Basis.LegalEvidenceId);
+                G(w,e.Basis.RetentionEvidenceId);G(w,e.Basis.HoldEvidenceId);G(w,e.Basis.VerificationEvidenceId);
+                w.Write((int)e.Basis.Applicability);w.Write((int)e.Basis.Retention);w.Write((int)e.Basis.Hold);
+                w.Write(e.Basis.RetainUntilUtc?.UtcTicks??0L);w.Write(e.Basis.EvaluatedAtUtc.UtcTicks);
+                G(w,e.Authority.ApprovalEvidenceId);G(w,e.Recipient.VerificationEvidenceId);
+                w.Write(e.Plan.FromUtc.UtcTicks);w.Write(e.Plan.UntilUtc.UtcTicks);
+                w.Write(e.Authority.FromUtc.UtcTicks);w.Write(e.Authority.UntilUtc.UtcTicks);
+                w.Write(e.Recipient.FromUtc.UtcTicks);w.Write(e.Recipient.UntilUtc.UtcTicks);
+                w.Write(e.Policy.FromUtc.UtcTicks);w.Write(e.Policy.UntilUtc.UtcTicks);
+                w.Write(e.Request.SubmittedAtUtc.UtcTicks);
+            }
+            return HMACSHA256.HashData(intentKey,stream.GetBuffer().AsSpan(0,checked((int)stream.Length)));
+        }
+        finally{CryptographicOperations.ZeroMemory(stream.GetBuffer());}
+    }
 }

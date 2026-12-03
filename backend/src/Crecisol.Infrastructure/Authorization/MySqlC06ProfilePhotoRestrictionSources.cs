@@ -5,6 +5,38 @@ using MySqlConnector;
 
 namespace Crecisol.Infrastructure.Authorization;
 
+// Authenticated source metadata is valid only in its original transaction.
+internal sealed class C06VerifiedPhotoRestrictionSource : IDisposable
+{
+    private readonly MySqlConnection connection;
+    private readonly MySqlTransaction transaction;
+    private readonly byte[] sourceMac;
+    private readonly long keyVersion;
+    private readonly DateTimeOffset recordedAtUtc;
+    private bool disposed;
+    internal C06ProfilePhotoRestrictionSource Source {get;}
+    internal C06VerifiedPhotoRestrictionSource(MySqlConnection connection,MySqlTransaction transaction,
+        C06ProfilePhotoRestrictionSource source,long keyVersion,DateTimeOffset recordedAtUtc,byte[] mac)
+    {
+        this.connection=connection;this.transaction=transaction;Source=source;
+        this.keyVersion=keyVersion;this.recordedAtUtc=recordedAtUtc;sourceMac=(byte[])mac.Clone();
+    }
+    internal bool IsActiveIn(MySqlConnection db,MySqlTransaction tx)=>
+        !disposed&&ReferenceEquals(db,connection)&&ReferenceEquals(tx,transaction)&&
+        connection.State==ConnectionState.Open&&transaction.Connection==connection&&
+        transaction.IsolationLevel==IsolationLevel.Serializable;
+    internal byte[]? ConfirmationIntent(MySqlConnection db,MySqlTransaction tx,ReadOnlySpan<byte> intentKey,
+        ReadOnlySpan<byte> sourceKey,C06LockedPrivacyResolutionEvidence e,C06LockedProfilePhotoRestriction locked)=>
+        IsActiveIn(db,tx)?C06ProfilePhotoRestrictionCommitment.ConfirmationIntent(intentKey,sourceKey,
+            keyVersion,e,Source,recordedAtUtc,locked,sourceMac):null;
+    public void Dispose()
+    {
+        if(disposed)return;
+        disposed=true;CryptographicOperations.ZeroMemory(sourceMac);
+    }
+    public override string ToString()=>"C06VerifiedPhotoRestrictionSource[redacted;not_a_grant]";
+}
+
 // No payload, mutation or authority issuance. Caller independently locks
 // tenant/subject processing state and authenticates review provenance before
 // use; no zero state is synthesized here on a missing read.
@@ -13,7 +45,7 @@ internal sealed class MySqlC06ProfilePhotoRestrictionSources(MySqlConnection con
     private static byte[] Key(Guid id)=>id.ToByteArray(bigEndian:true);
     private static DateTimeOffset Time(DateTime t)=>new(DateTime.SpecifyKind(t,DateTimeKind.Utc));
     private static bool Utc(DateTimeOffset t)=>t.Offset==TimeSpan.Zero&&t>DateTimeOffset.UnixEpoch&&t.UtcTicks%10==0;
-    internal async Task<C06ProfilePhotoRestrictionSource?> ReadVerifiedAsync(
+    internal async Task<C06VerifiedPhotoRestrictionSource?> ReadVerifiedAsync(
         C06LockedPrivacyResolutionEvidence? evidence,C06LockedProfilePhotoRestriction? locked,
         long keyVersion,ReadOnlyMemory<byte> sourceKey,CancellationToken ct)
     {
@@ -119,7 +151,7 @@ internal sealed class MySqlC06ProfilePhotoRestrictionSources(MySqlConnection con
             if(!C06ProfilePhotoRestrictionCommitment.MatchesSource(sourceKey.Span,keyVersion,source,recorded,locked,mac)||
                (evidence.Proof is null?!C06ProfilePhotoRestrictionPolicy.CanPrepare(evidence,source,locked):
                 C06ProfilePhotoRestrictionPolicy.PlanAfterMfa(evidence,source,locked) is null))return null;
-            return source;
+            return new(connection,transaction,source,keyVersion,recorded,mac);
         }
         finally{CryptographicOperations.ZeroMemory(mac);}
     }

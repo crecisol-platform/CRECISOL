@@ -450,6 +450,64 @@ internal static class PrivacyResolutionContracts
         }
         finally{CryptographicOperations.ZeroMemory(restrictionVectorKey);CryptographicOperations.ZeroMemory(restrictionVectorMac);}
 
+
+        // Confirmation commitment must distinguish review and authority changes
+        // from an observation clock; a source MAC alone is not an intent.
+        var restrictionIntentKey=RandomNumberGenerator.GetBytes(32);
+        var restrictionIntentSourceKey=RandomNumberGenerator.GetBytes(32);
+        var restrictionApprovedAt=now.AddTicks(-10);
+        var restrictionIntentSourceMac=C06ProfilePhotoRestrictionCommitment.Source(restrictionIntentSourceKey,7,
+            restrictionSource,restrictionApprovedAt)??throw new InvalidOperationException("Restriction intent source missing.");
+        byte[]? RestrictionIntentMac(C06LockedPrivacyResolutionEvidence? e,C06ProfilePhotoRestrictionSource? src=null,
+            C06LockedProfilePhotoRestriction? row=null,long version=7,byte[]? ik=null,byte[]? sk=null,byte[]? mac=null,
+            DateTimeOffset? approvedAt=null)=>
+            C06ProfilePhotoRestrictionCommitment.ConfirmationIntent(ik??restrictionIntentKey,sk??restrictionIntentSourceKey,
+                version,e,src??restrictionSource,approvedAt??restrictionApprovedAt,row??restrictionLocked,mac??restrictionIntentSourceMac);
+        byte[]? restrictionPrepared=null,restrictionConfirmed=null;
+        try
+        {
+            restrictionPrepared=RestrictionIntentMac(restriction with {Proof=null});
+            restrictionConfirmed=RestrictionIntentMac(restriction);
+            check(restrictionPrepared is {Length:32}&&restrictionConfirmed is {Length:32}&&
+                CryptographicOperations.FixedTimeEquals(restrictionPrepared,restrictionConfirmed),
+                "photo restriction intent stable before and after consumed MFA");
+            check(RestrictionIntentMac(null) is null,"photo restriction intent missing evidence denied");
+            check(RestrictionIntentMac(restriction,ik:restrictionIntentSourceKey) is null,"photo restriction intent key reuse denied");
+            check(RestrictionIntentMac(restriction,ik:new byte[32]) is null,"photo restriction intent zero key denied");
+            check(RestrictionIntentMac(restriction,sk:restrictionIntentKey) is null,"photo restriction intent wrong source key denied");
+            check(RestrictionIntentMac(restriction,mac:new byte[32]) is null,"photo restriction intent invalid MAC denied");
+            check(RestrictionIntentMac(restriction,version:8) is null,"photo restriction intent key version denied");
+            check(RestrictionIntentMac(restriction,approvedAt:restrictionApprovedAt.AddTicks(10)) is null,
+                "photo restriction intent approval time substitution denied");
+            check(RestrictionIntentMac(restriction,src:restrictionSource with {RestrictionApprovalEvidenceId=Guid.NewGuid()}) is null,
+                "photo restriction intent source substitution denied");
+            check(RestrictionIntentMac(restriction,row:restrictionAfter) is null,"photo restriction intent replay denied");
+            check(RestrictionIntentMac(restriction with {Proof=restriction.Proof! with {SessionId=Guid.NewGuid()}}) is null,
+                "photo restriction intent foreign MFA denied");
+            check(RestrictionIntentMac(Build("erase","profile",C06PrivacyReviewOutcome.FurtherReview)) is null,
+                "photo restriction intent cross effect denied");
+            foreach(var changed in new[]{
+                restriction with {Authority=restriction.Authority with {ApprovalEvidenceId=Guid.NewGuid()}},
+                restriction with {Recipient=restriction.Recipient with {VerificationEvidenceId=Guid.NewGuid()}},
+                restriction with {Basis=restriction.Basis with {Hold=C06PrivacyHold.Active,Retention=C06PrivacyRetention.Indefinite,RetainUntilUtc=null}},
+                restriction with {Basis=restriction.Basis with {LegalEvidenceId=Guid.NewGuid()}},
+                restriction with {Policy=restriction.Policy with {LegalBasisRuleId=Guid.NewGuid()}},
+                restriction with {AssessorAuthority=restriction.AssessorAuthority with {AuthorityEvidenceId=Guid.NewGuid()}}
+            })
+            {
+                var different=RestrictionIntentMac(changed);
+                try{check(different is null||!CryptographicOperations.FixedTimeEquals(restrictionPrepared!,different),
+                    "photo restriction intent binds independent decision context");}
+                finally{if(different is not null)CryptographicOperations.ZeroMemory(different);}
+            }
+        }
+        finally
+        {
+            foreach(var bytes in new byte[]?[]{restrictionIntentKey,restrictionIntentSourceKey,restrictionIntentSourceMac,
+                restrictionPrepared,restrictionConfirmed})
+                if(bytes is not null)CryptographicOperations.ZeroMemory(bytes);
+        }
+
         // First scoped minimization handler: only the optional photo, never a
         // deletion of account, encrypted profile envelope or protected history.
         var minimization=Build("erase","profile",C06PrivacyReviewOutcome.FurtherReview);

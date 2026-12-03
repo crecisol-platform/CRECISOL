@@ -84,6 +84,7 @@ on:
       - 'database/migrations/049_c06_profile_photo_restriction_execution.sql'
       - 'database/migrations/049_c06_profile_photo_restriction_execution.down.sql'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionState.cs'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionTerminal.cs'
       - 'backend/tests/Crecisol.C06Delegation.MySqlTests/ProfilePhotoRestrictionStateFixture.cs'
       - 'database/tests/c06_11_profile_photo_restriction_execution_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoRestrictionCommitment.cs'
