@@ -282,6 +282,101 @@ internal static class PrivacyResolutionContracts
             !valid.Intent.ToString().Contains(i0.Recipient.Id.ToString(),StringComparison.OrdinalIgnoreCase),
             "resolution logging redacts identifiers");
 
+        // First scoped minimization handler: only the optional photo, never a
+        // deletion of account, encrypted profile envelope or protected history.
+        var minimization=Build("erase","profile",C06PrivacyReviewOutcome.FurtherReview);
+        var photoTarget=minimization.Target??throw new InvalidOperationException("Missing photo minimization target.");
+        var photoIntent=minimization.Intent with {Handler=C06ProfilePhotoMinimizationPolicy.Handler};
+        minimization=minimization with {Intent=photoIntent,
+            Plan=minimization.Plan with {Handler=C06ProfilePhotoMinimizationPolicy.Handler},
+            Target=photoTarget with {Handler=C06ProfilePhotoMinimizationPolicy.Handler},
+            Proof=Proof(photoIntent)};
+        var photoBefore=new C06ProfilePhotoMinimizationSnapshot(photoIntent.Scope,now.AddMinutes(-10),
+            4,new string('A',64),2,new string('B',64));
+        var photoSource=new C06ProfilePhotoMinimizationSource(photoIntent.Scope,photoIntent.Plan,
+            photoTarget.Version,C06ProfilePhotoMinimizationPolicy.Handler,minimization.Plan.ApprovalEvidenceId,
+            photoTarget.VerificationEvidenceId,Guid.NewGuid(),photoBefore,now,true);
+        check(C06ProfilePhotoMinimizationPolicy.CanPrepare(minimization with {Proof=null},photoSource,photoBefore),
+            "photo minimization exact independent source prepares");
+        check(!C06ProfilePhotoMinimizationPolicy.CanPrepare(minimization,photoSource,photoBefore),
+            "photo minimization preparation rejects consumed proof");
+        var photoMutation=C06ProfilePhotoMinimizationPolicy.PlanAfterMfa(minimization,photoSource,photoBefore)??
+            throw new InvalidOperationException("Photo minimization fixture unexpectedly denied.");
+        check(photoMutation.Before==photoBefore&&photoMutation.After==(photoBefore with
+            {PhotoState=0,PhotoCommitment=null,UpdatedAtUtc=now}),"photo minimization preserves exact profile commitment");
+        check(C06ProfilePhotoMinimizationPolicy.MatchesApplied(minimization,photoSource,photoBefore,
+            photoMutation,photoMutation.After),"photo minimization exact readback matches");
+        void DenyPhoto(C06LockedPrivacyResolutionEvidence? evidence,C06ProfilePhotoMinimizationSource? source,
+            C06ProfilePhotoMinimizationSnapshot? row,string label)=>
+            check(C06ProfilePhotoMinimizationPolicy.PlanAfterMfa(evidence,source,row) is null,"photo minimization denies "+label);
+        DenyPhoto(null,photoSource,photoBefore,"missing evidence");
+        DenyPhoto(minimization,null,photoBefore,"missing source");
+        DenyPhoto(minimization,photoSource,null,"missing locked row");
+        DenyPhoto(minimization with {Proof=null},photoSource,photoBefore,"missing consumed MFA");
+        DenyPhoto(minimization with {Proof=minimization.Proof! with {SessionId=Guid.NewGuid()}},
+            photoSource,photoBefore,"foreign MFA session");
+        DenyPhoto(minimization with {Authority=minimization.Authority with {RevokedAtUtc=now}},
+            photoSource,photoBefore,"revoked authority");
+        DenyPhoto(minimization with {Basis=minimization.Basis with {Hold=C06PrivacyHold.Active}},
+            photoSource,photoBefore,"active hold");
+        DenyPhoto(minimization with {Basis=minimization.Basis with {Retention=C06PrivacyRetention.Indefinite}},
+            photoSource,photoBefore,"indefinite retention");
+        DenyPhoto(minimization with {Basis=minimization.Basis with
+            {Retention=C06PrivacyRetention.RetainUntil,RetainUntilUtc=now.AddHours(1)}},
+            photoSource,photoBefore,"unelapsed retention");
+        DenyPhoto(minimization with {Basis=minimization.Basis with {Retention=C06PrivacyRetention.Unknown}},
+            photoSource,photoBefore,"unknown retention");
+        DenyPhoto(minimization with {Plan=minimization.Plan with {ProtectedRecordsExcluded=false}},
+            photoSource,photoBefore,"unprotected mandatory records");
+        DenyPhoto(minimization with {Target=minimization.Target! with {ProtectedRecordsExcluded=false}},
+            photoSource,photoBefore,"unprotected target");
+        DenyPhoto(Build("rectify","profile",C06PrivacyReviewOutcome.FurtherReview),photoSource,photoBefore,"cross effect");
+        DenyPhoto(Build("erase","identity",C06PrivacyReviewOutcome.FurtherReview),photoSource,photoBefore,"cross category");
+        foreach(var wrongSource in new[]{
+            photoSource with {Scope=photoSource.Scope with {Tenant=otherTenant}},
+            photoSource with {Scope=photoSource.Scope with {Subject=otherSubject}},
+            photoSource with {Scope=photoSource.Scope with {RequestId=Guid.NewGuid()}},
+            photoSource with {Plan=Ref()},photoSource with {Target=Ref()},photoSource with {Handler=Ref()},
+            photoSource with {PlanApprovalEvidenceId=Guid.NewGuid()},
+            photoSource with {TargetVerificationEvidenceId=Guid.NewGuid()},
+            photoSource with {PhotoRemovalEvidenceId=Guid.Empty},
+            photoSource with {PhotoRemovalEvidenceId=photoSource.PlanApprovalEvidenceId},
+            photoSource with {PhotoRemovalEvidenceId=photoSource.TargetVerificationEvidenceId},
+            photoSource with {CurrentVerified=false},photoSource with {VerifiedAtUtc=now.AddSeconds(-1)},
+            photoSource with {VerifiedAtUtc=now.ToOffset(TimeSpan.FromHours(1))}
+        })DenyPhoto(minimization,wrongSource,photoBefore,"substituted source");
+        foreach(var wrongPhoto in new[]{
+            photoBefore with {Scope=photoBefore.Scope with {Tenant=otherTenant}},
+            photoBefore with {Scope=photoBefore.Scope with {Subject=otherSubject}},
+            photoBefore with {UpdatedAtUtc=photoBefore.UpdatedAtUtc.AddTicks(10)},
+            photoBefore with {CommitmentKeyVersion=5},
+            photoBefore with {ProtectedProfileCommitment=new string('C',64)},
+            photoBefore with {PhotoCommitment=new string('D',64)}
+        })DenyPhoto(minimization,photoSource,wrongPhoto,"changed locked snapshot");
+        foreach(var invalidPhoto in new[]{
+            photoBefore with {PhotoState=0,PhotoCommitment=null},
+            photoBefore with {PhotoState=1},photoBefore with {PhotoCommitment=null},
+            photoBefore with {CommitmentKeyVersion=0},
+            photoBefore with {ProtectedProfileCommitment=new string('0',64)},
+            photoBefore with {PhotoCommitment=new string('b',64)},
+            photoBefore with {PhotoCommitment=photoBefore.ProtectedProfileCommitment},
+            photoBefore with {UpdatedAtUtc=now}
+        })DenyPhoto(minimization,photoSource with {ApprovedBefore=invalidPhoto},invalidPhoto,"invalid or no-op approved snapshot");
+        foreach(var wrongAfter in new[]{
+            photoBefore,photoMutation.After with {PhotoCommitment=photoBefore.PhotoCommitment},
+            photoMutation.After with {ProtectedProfileCommitment=new string('C',64)},
+            photoMutation.After with {CommitmentKeyVersion=5},
+            photoMutation.After with {UpdatedAtUtc=now.AddTicks(10)},
+            photoMutation.After with {Scope=photoBefore.Scope with {Subject=otherSubject}}
+        })check(!C06ProfilePhotoMinimizationPolicy.MatchesApplied(minimization,photoSource,photoBefore,
+            photoMutation,wrongAfter),"photo minimization rejects partial or substituted readback");
+        check(!C06ProfilePhotoMinimizationPolicy.MatchesApplied(minimization,photoSource,photoBefore,
+            photoMutation with {After=photoBefore},photoMutation.After),"photo minimization rejects substituted mutation");
+        check(!photoSource.ToString().Contains(photoIntent.Scope.RequestId.ToString(),StringComparison.OrdinalIgnoreCase)&&
+            !photoBefore.ToString().Contains(photoBefore.ProtectedProfileCommitment,StringComparison.Ordinal)&&
+            !photoMutation.ToString().Contains(photoBefore.PhotoCommitment!,StringComparison.Ordinal),
+            "photo minimization redacts references and commitments");
+
         // Specific rectification handler: a generic positive resolution
         // decision is insufficient to overwrite any actual profile data.
         var correction=Build("rectify","profile",C06PrivacyReviewOutcome.FurtherReview);

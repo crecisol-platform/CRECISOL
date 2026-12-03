@@ -29,6 +29,7 @@ on:
       - 'backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs'
       - 'backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs'
       - 'backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs'
+      - 'backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoMinimizationPolicy.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationKeys.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs'

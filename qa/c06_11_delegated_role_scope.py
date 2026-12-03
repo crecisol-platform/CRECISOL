@@ -22,6 +22,7 @@ PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootMf
 PATHS=PATHS | {"database/migrations/041_c06_root_governance_event.sql","database/migrations/041_c06_root_governance_event.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceWriter.cs"}
 PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","database/migrations/042_c06_privacy_profile_access.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyProfileAccess.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
+PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoMinimizationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs"}
@@ -1168,6 +1169,24 @@ def main():
     need("PrivacyResolutionContracts.Run(Check,review,attesting);" in resolution_runner and
          "PrivacyResolutionContracts.cs" in workflow and "C06PrivacyResolutionPolicy.cs" in workflow,
          "resolution domain contracts not wired into the real .NET gate")
+    photo_minimization=(ROOT/"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoMinimizationPolicy.cs").read_text(encoding="utf-8")
+    for invariant in ('i.Scope.Right!="erase"','i.Scope.Category!="profile"',
+                      "C06PrivacyResolutionEffect.CategoryMinimization","C06PrivacyResolutionPolicy.CanPrepare(evidence)",
+                      "C06PrivacyResolutionPolicy.CanExecute(evidence)","evidence.Proof is not null",
+                      "source.PlanApprovalEvidenceId!=evidence.Plan.ApprovalEvidenceId",
+                      "source.TargetVerificationEvidenceId!=target.VerificationEvidenceId",
+                      "source.ApprovedBefore!=lockedBefore","lockedBefore.PhotoState!=2",
+                      "PhotoState=0,PhotoCommitment=null,UpdatedAtUtc=evidence.NowUtc",
+                      "observedAfter==expected.After","not_a_receipt"):
+        need(invariant in photo_minimization,"photo minimization boundary missing "+invariant)
+    for forbidden in ("MySqlConnector","Microsoft.AspNetCore","HttpClient","System.IO","System.Net","Environment.GetEnvironmentVariable"):
+        need(forbidden not in photo_minimization,"photo minimization domain dependency drift "+forbidden)
+    for invariant in ("photo minimization exact independent source prepares","photo minimization preserves exact profile commitment",
+                      "photo minimization exact readback matches","photo minimization denies ",
+                      "active hold","unelapsed retention","cross effect","cross category","invalid or no-op approved snapshot",
+                      "photo minimization rejects partial or substituted readback","photo minimization redacts references and commitments"):
+        need(invariant in resolution_tests,"photo minimization contract oracle missing "+invariant)
+    need("backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoMinimizationPolicy.cs" in workflow,"photo minimization gate missing")
     rectification=(ROOT/"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs").read_text(encoding="utf-8")
     for invariant in ("C06PrivacyResolutionPolicy.CanExecute(evidence)","C06PrivacyResolutionPolicy.CanPrepare(evidence)",
                       'i.Scope.Right!="rectify"','i.Scope.Category!="profile"',
