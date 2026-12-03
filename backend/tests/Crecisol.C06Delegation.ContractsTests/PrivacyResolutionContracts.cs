@@ -390,6 +390,66 @@ internal static class PrivacyResolutionContracts
             !restrictionAfter.ToString().Contains(restrictionIntent.Scope.RequestId.ToString(),StringComparison.OrdinalIgnoreCase),
             "photo restriction logging redacts identifiers");
 
+
+        // Independent canonical vector: RFC-order UUID bytes, little-endian Int64.
+        // The expected HMAC was also derived with Python hmac/struct/uuid.
+        static Guid RestrictionVectorId(int n)=>Guid.Parse($"00000000-0000-4000-8000-{n:x12}");
+        var restrictionVectorKey=Enumerable.Range(1,32).Select(n=>(byte)n).ToArray();
+        var restrictionRecorded=new DateTimeOffset(2026,1,2,3,4,5,TimeSpan.Zero).AddTicks(1234560);
+        var restrictionVectorScope=new C06PrivacyReviewScope(TenantId.From(RestrictionVectorId(1)),
+            TenantActorId.From(RestrictionVectorId(2)),RestrictionVectorId(3),"object","profile");
+        var restrictionVectorState=new C06ProfilePhotoRestrictionState(restrictionVectorScope.Tenant,
+            restrictionVectorScope.Subject,0,null,null);
+        var restrictionVectorSource=new C06ProfilePhotoRestrictionSource(restrictionVectorScope,
+            new(RestrictionVectorId(4),2),new(RestrictionVectorId(5),3),C06ProfilePhotoRestrictionPolicy.Handler,
+            RestrictionVectorId(6),RestrictionVectorId(7),RestrictionVectorId(8),RestrictionVectorId(9),
+            RestrictionVectorId(10),restrictionVectorState,restrictionRecorded.AddSeconds(1),true);
+        var restrictionVectorLock=new C06LockedProfilePhotoRestriction(restrictionVectorState,restrictionVectorSource.VerifiedAtUtc);
+        var restrictionVectorMac=C06ProfilePhotoRestrictionCommitment.Source(restrictionVectorKey,7,
+            restrictionVectorSource,restrictionRecorded)??throw new InvalidOperationException("Missing restriction vector.");
+        try
+        {
+            check(Convert.ToHexString(restrictionVectorMac)=="07B4ED54C6CB367F8F500CB3B1EED8E0DC92A0ECCFED74F2ED53B4F1D6A6D10B",
+                "photo restriction source canonical HMAC vector");
+            bool RestrictionMatches(C06ProfilePhotoRestrictionSource candidate,C06LockedProfilePhotoRestriction state,
+                long version=7,DateTimeOffset? recorded=null)=>
+                C06ProfilePhotoRestrictionCommitment.MatchesSource(restrictionVectorKey,version,candidate,
+                    recorded??restrictionRecorded,state,restrictionVectorMac);
+            check(RestrictionMatches(restrictionVectorSource,restrictionVectorLock),"photo restriction source exact MAC");
+            check(RestrictionMatches(restrictionVectorSource with {VerifiedAtUtc=restrictionRecorded.AddMinutes(1)},
+                restrictionVectorLock with {VerifiedAtUtc=restrictionRecorded.AddMinutes(1)}),
+                "photo restriction source independent observation clock");
+            foreach(var forged in new[]{
+                restrictionVectorSource with {Scope=restrictionVectorScope with {RequestId=Guid.NewGuid()}},
+                restrictionVectorSource with {Scope=restrictionVectorScope with {Right="erase"}},
+                restrictionVectorSource with {Scope=restrictionVectorScope with {Category="identity"}},
+                restrictionVectorSource with {Plan=Ref()},restrictionVectorSource with {Target=Ref()},
+                restrictionVectorSource with {Handler=Ref()},
+                restrictionVectorSource with {PlanApprovalEvidenceId=Guid.NewGuid()},
+                restrictionVectorSource with {TargetVerificationEvidenceId=Guid.NewGuid()},
+                restrictionVectorSource with {PurposeRuleId=Guid.NewGuid()},
+                restrictionVectorSource with {PurposeEvidenceId=Guid.NewGuid()},
+                restrictionVectorSource with {RestrictionApprovalEvidenceId=Guid.NewGuid()},
+                restrictionVectorSource with {CurrentVerified=false},
+                restrictionVectorSource with {ApprovedBefore=restrictionVectorState with {Revision=1}}
+            })check(!RestrictionMatches(forged,restrictionVectorLock),"photo restriction source substitution denied");
+            foreach(var state in new[]{
+                restrictionVectorState with {Tenant=otherTenant},restrictionVectorState with {Subject=otherSubject},
+                restrictionVectorState with {Revision=1},restrictionVectorState with {RequestId=Guid.NewGuid()}
+            })check(!RestrictionMatches(restrictionVectorSource,restrictionVectorLock with {State=state}),
+                "photo restriction source locked-state mismatch denied");
+            check(!RestrictionMatches(restrictionVectorSource,restrictionVectorLock,8),"photo restriction source key version denied");
+            check(!RestrictionMatches(restrictionVectorSource,restrictionVectorLock,7,restrictionRecorded.AddTicks(10)),
+                "photo restriction source recorded time denied");
+            check(!RestrictionMatches(restrictionVectorSource,restrictionVectorLock with {VerifiedAtUtc=restrictionRecorded}),
+                "photo restriction source stale observation denied");
+            check(!C06ProfilePhotoRestrictionCommitment.MatchesSource(new byte[32],7,restrictionVectorSource,
+                restrictionRecorded,restrictionVectorLock,restrictionVectorMac),"photo restriction source zero key denied");
+            check(!C06ProfilePhotoRestrictionCommitment.MatchesSource(restrictionVectorKey,7,restrictionVectorSource,
+                restrictionRecorded,restrictionVectorLock,new byte[32]),"photo restriction source invalid MAC denied");
+        }
+        finally{CryptographicOperations.ZeroMemory(restrictionVectorKey);CryptographicOperations.ZeroMemory(restrictionVectorMac);}
+
         // First scoped minimization handler: only the optional photo, never a
         // deletion of account, encrypted profile envelope or protected history.
         var minimization=Build("erase","profile",C06PrivacyReviewOutcome.FurtherReview);

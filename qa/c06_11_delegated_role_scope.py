@@ -24,6 +24,7 @@ PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","databas
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoMinimizationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoRestrictionPolicy.cs"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoRestrictionCommitment.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionSources.cs","database/migrations/048_c06_profile_photo_restriction_source.sql","database/migrations/048_c06_profile_photo_restriction_source.down.sql","database/tests/c06_11_profile_photo_restriction_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs"}
 PATHS=PATHS | {"database/migrations/046_c06_profile_photo_minimization_source.sql","database/migrations/046_c06_profile_photo_minimization_source.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationSources.cs","database/tests/c06_11_profile_photo_minimization_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs"}
@@ -1302,6 +1303,33 @@ def main():
     need('source "$ROOT/database/tests/c06_11_profile_photo_minimization_source_fixture.sh"' in (ROOT/"database/tests/c06_11_privacy_notice_fixture.sh").read_text(encoding="utf-8") and
          "bash -n database/tests/c06_11_profile_photo_minimization_source_fixture.sh" in workflow and all(p in workflow for p in ["database/migrations/046_c06_profile_photo_minimization_source.sql","database/migrations/046_c06_profile_photo_minimization_source.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationSources.cs","database/tests/c06_11_profile_photo_minimization_source_fixture.sh"]),
          "photo minimization source gate missing")
+    restriction_ddl=(ROOT/"database/migrations/048_c06_profile_photo_restriction_source.sql").read_text(encoding="utf-8")
+    restriction_reader=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionSources.cs").read_text(encoding="utf-8")
+    restriction_commitment=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoRestrictionCommitment.cs").read_text(encoding="utf-8")
+    restriction_rollback=(ROOT/"database/migrations/048_c06_profile_photo_restriction_source.down.sql").read_text(encoding="utf-8")
+    restriction_fixture=(ROOT/"database/tests/c06_11_profile_photo_restriction_source_fixture.sh").read_text(encoding="utf-8")
+    for invariant in ("q.right_code='object'","p.effect_code=5","7F060011A00140008000000000000004",
+                      "pol.purpose_rule_ref=NEW.purpose_rule_ref","b.purpose_ref=NEW.purpose_evidence_ref",
+                      "b.hold_state IN(1,2)","b.retention_state IN(1,2,3)",
+                      "trg_c06_pprs_no_update","trg_c06_pprs_no_delete"):
+        need(invariant in restriction_ddl,"photo restriction source DDL boundary missing "+invariant)
+    need("history must be preserved" in restriction_rollback and
+         "IF EXISTS(SELECT 1 FROM c06_privacy_profile_photo_restriction_source)" in restriction_rollback,"photo restriction source history must survive rollback")
+    for invariant in ("IsolationLevel.Serializable","LIMIT 1 FOR SHARE","MatchesCurrentAsync",
+                      "C06ProfilePhotoRestrictionCommitment.MatchesSource","C06ProfilePhotoRestrictionPolicy.PlanAfterMfa"):
+        need(invariant in restriction_reader,"photo restriction reader boundary missing "+invariant)
+    for invariant in ("CRECISOL/C06/profile-photo-restriction/source/v1","CryptographicOperations.FixedTimeEquals",
+                      "CryptographicOperations.ZeroMemory(stream.GetBuffer())","w.Write(keyVersion)","w.Write(recordedAtUtc.UtcTicks)"):
+        need(invariant in restriction_commitment,"photo restriction commitment boundary missing "+invariant)
+    for invariant in ("photo restriction source canonical HMAC vector","photo restriction source substitution denied",
+                      "photo restriction source locked-state mismatch denied","photo restriction source zero key denied"):
+        need(invariant in resolution_tests,"photo restriction commitment oracle missing "+invariant)
+    need('Link="C06ProfilePhotoRestrictionCommitment.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj").read_text(encoding="utf-8") and
+         all(p in workflow for p in ["backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoRestrictionCommitment.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionSources.cs","database/migrations/048_c06_profile_photo_restriction_source.sql","database/migrations/048_c06_profile_photo_restriction_source.down.sql","database/tests/c06_11_profile_photo_restriction_source_fixture.sh"]),"photo restriction source test wiring missing")
+    need("photo restriction cross-effect witness is real committed minimization" in restriction_fixture and
+         "photo restriction rejected source remains empty" in restriction_fixture and
+         'source "$ROOT/database/tests/c06_11_profile_photo_restriction_source_fixture.sh"' in (ROOT/"database/tests/c06_11_privacy_notice_fixture.sh").read_text(encoding="utf-8") and
+         "bash -n database/tests/c06_11_profile_photo_restriction_source_fixture.sh" in workflow,"photo restriction MySQL negative gate missing")
     photo_writer=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs").read_text(encoding="utf-8")
     for invariant in ("IsolationLevel.Serializable","WHERE tenant_id=@t AND account_id=@a FOR UPDATE",
                       "MatchesCurrentAsync","ReadVerifiedAsync","FixedTimeEquals(actual,intentHmac.Span)",

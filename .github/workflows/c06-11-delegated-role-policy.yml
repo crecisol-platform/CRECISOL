@@ -77,6 +77,11 @@ on:
       - 'database/migrations/046_c06_profile_photo_minimization_source.down.sql'
       - 'database/migrations/047_c06_profile_photo_minimization_execution.sql'
       - 'database/migrations/047_c06_profile_photo_minimization_execution.down.sql'
+      - 'database/migrations/048_c06_profile_photo_restriction_source.sql'
+      - 'database/migrations/048_c06_profile_photo_restriction_source.down.sql'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoRestrictionCommitment.cs'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionSources.cs'
+      - 'database/tests/c06_11_profile_photo_restriction_source_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationTerminal.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationSources.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs'
@@ -336,6 +341,7 @@ jobs:
       - run: bash -n database/tests/c06_11_profile_rectification_flow_fixture.sh
       - run: bash -n database/tests/c06_11_profile_rectification_source_fixture.sh
       - run: bash -n database/tests/c06_11_profile_photo_minimization_source_fixture.sh
+      - run: bash -n database/tests/c06_11_profile_photo_restriction_source_fixture.sh
       - run: C06_DELEGATION_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: C06_OWNER_ROLE_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: bash -n database/tests/c06_11_owner_ceiling_flow_fixture.sh

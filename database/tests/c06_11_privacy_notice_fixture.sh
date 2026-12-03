@@ -254,6 +254,7 @@ assert "SELECT COUNT(*) FROM c06_privacy_notice_event WHERE status_code IN(1,2,3
 source "$ROOT/database/tests/c06_11_profile_rectification_source_fixture.sh"
 source "$ROOT/database/tests/c06_11_profile_rectification_flow_fixture.sh"
 source "$ROOT/database/tests/c06_11_profile_photo_minimization_source_fixture.sh"
+source "$ROOT/database/tests/c06_11_profile_photo_restriction_source_fixture.sh"
 sql "DROP USER 'c06_privacy_notice_test'@'%','c06_privacy_notice_rollback_test'@'%';"
 echo "PASS C06-11 NOTICE SQL: real review MFA, real notice MFA and rollback, subject-only structured receipt; no category effect in notice path"
 echo "PASS C06-11 PROFILE ACCESS SQL: real MFA, version change, rollback, subject-only projection and history preservation"
