@@ -5,7 +5,8 @@ import AxeBuilder from '@axe-core/playwright';
 import {decodeReviewCandidate,decodeReviewPage,decodeReviewReceipt,reviewIntent} from '../src/app/identity/privacy-review-client.model';
 import {decodeNoticeCandidate,decodeNoticePage,decodeNoticePublicationReceipt,noticePublicationIntent,
   decodeProfileResolverCandidate,decodeProfileResolverPage,decodeProfileResolverReceipt,profileResolverIntent,
-  decodeRectificationCandidate,decodeRectificationPage,decodeRectificationReceipt,rectificationIntent} from '../src/app/identity/privacy-notice-client.model';
+  decodeRectificationCandidate,decodeRectificationPage,decodeRectificationReceipt,rectificationIntent,
+  decodePhotoMinimizationCandidate,decodePhotoMinimizationPage,decodePhotoMinimizationReceipt,photoMinimizationIntent} from '../src/app/identity/privacy-notice-client.model';
 
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const requestId='11111111-2222-4333-8444-555555555555';
@@ -506,10 +507,10 @@ test('C06 profile resolver decoder rejects cross-effect, foreign and extra data'
     {revision:'9007199254740995'},{disposition:'complete'},{photoPngBase64:'private'}])
     expect(()=>decodeProfileResolverReceipt({...profileReceipt(),...extra},intent)).toThrow();
 });
-async function setupProfileResolver(page:Page,denied=false,rectification=false){
-  const scope=rectification?'profile-rectification':'profile-access';
-  const row=rectification?{...profileCandidate(),right:'rectify'}:profileCandidate();
-  const intent=rectification?rectificationIntent(decodeRectificationCandidate(row)):profileResolverIntent(decodeProfileResolverCandidate(row));
+async function setupProfileResolver(page:Page,denied=false,rectification=false,minimization=false){
+  const scope=minimization?'profile-photo-minimization':rectification?'profile-rectification':'profile-access';
+  const row=minimization?{...profileCandidate(),right:'erase'}:rectification?{...profileCandidate(),right:'rectify'}:profileCandidate();
+  const intent=minimization?photoMinimizationIntent(decodePhotoMinimizationCandidate(row)):rectification?rectificationIntent(decodeRectificationCandidate(row)):profileResolverIntent(decodeProfileResolverCandidate(row));
   const writes:Record<string,string>[]=[];let committed=false;
   await page.route('**/api/v1/**',route=>route.fulfill({status:404,body:''}));
   await page.route('**/api/v1/identity/browser/restore',route=>route.fulfill({json:{
@@ -534,7 +535,7 @@ async function setupProfileResolver(page:Page,denied=false,rectification=false){
     expect(body).toEqual({...writes[0],challenge:'d'.repeat(64),code:'123456'});
     expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
     if(denied)return route.fulfill({status:401,body:''});
-    committed=true;return route.fulfill({json:rectification?{...profileReceipt(),effect:'profile-rectification'}:profileReceipt()});
+    committed=true;return route.fulfill({json:minimization?{...profileReceipt(),effect:'profile-photo-minimization'}:rectification?{...profileReceipt(),effect:'profile-rectification'}:profileReceipt()});
   });
   await page.goto('/cuenta?vista=administracion');await expect(page.getByRole('navigation',{name:'Mi cuenta'})).toBeVisible();
   return writes;
@@ -646,7 +647,7 @@ for(const viewport of sizes)for(const denied of [false,true])test('C06 rectifica
     await expect(d).not.toBeVisible();
   }else{
     await expect(s.getByText('Rectificación registrada',{exact:true})).toBeVisible();
-    await expect(s.getByText('La disposición de datos sigue pendiente.')).toBeVisible();
+    await expect(s.getByText('La solicitud continúa abierta; este recibo solo acredita el cambio autorizado.')).toBeVisible();
     await expect(s.getByRole('listitem')).toHaveCount(0);
     await expect(s.getByText(profileReceipt().revision,{exact:true})).not.toBeVisible();
     await capture(page,info,'rectification-resolver-receipt-'+viewport.width);
@@ -654,6 +655,72 @@ for(const viewport of sizes)for(const denied of [false,true])test('C06 rectifica
     await expect(s.getByText(profileReceipt().revision,{exact:true})).toBeVisible();
     await expect(s.getByText(profileReceipt().publicationId,{exact:true})).toBeVisible();
     await capture(page,info,'rectification-resolver-receipt-details-'+viewport.width);
+  }
+  expect(writes).toHaveLength(2);
+});
+
+test('C06 photo minimization client rejects cross-effect and private content',()=>{
+  const row={...profileCandidate(),right:'erase'},c=decodePhotoMinimizationCandidate(row),intent=photoMinimizationIntent(c);
+  expect(decodePhotoMinimizationPage({items:[row],nextCursor:null},'start').items).toHaveLength(1);
+  expect(Object.keys(intent).sort()).toEqual(['requestId','expectedRevision','planRevision','recipientRevision','authorityRevision','attestationRevision'].sort());
+  expect(()=>decodePhotoMinimizationCandidate(profileCandidate())).toThrow();
+  expect(()=>decodeProfileResolverCandidate(row)).toThrow();
+  expect(()=>decodeRectificationCandidate(row)).toThrow();
+  expect(()=>decodePhotoMinimizationCandidate({...row,right:'rectify'})).toThrow();
+  for(const extra of [{replacement:'private'},{displayName:'private'},{category:'identity'},{expectedRevision:'01'},{disposition:'closed'}])
+    expect(()=>decodePhotoMinimizationCandidate({...row,...extra})).toThrow();
+  expect(()=>decodePhotoMinimizationPage({items:[row,row],nextCursor:null},'start')).toThrow();
+  expect(()=>decodePhotoMinimizationPage({items:[row],nextCursor},'start')).toThrow();
+  const receipt={...profileReceipt(),effect:'profile-photo-minimization'};
+  expect(decodePhotoMinimizationReceipt(receipt,requestId,intent.expectedRevision).revision).toBe('9007199254740994');
+  for(const mutation of [{effect:'profile-access'},{requestId:eventId},{revision:'01'},{revision:'9007199254740995'},
+    {replacement:'private'},{disposition:'closed'}])
+    expect(()=>decodePhotoMinimizationReceipt({...receipt,...mutation},requestId,intent.expectedRevision)).toThrow();
+  expect(()=>decodePhotoMinimizationReceipt(profileReceipt(),requestId)).toThrow();
+  expect(()=>decodeProfileResolverReceipt(receipt,intent)).toThrow();
+  expect(()=>decodeRectificationReceipt(receipt,requestId)).toThrow();
+  expect(()=>decodePhotoMinimizationReceipt({...receipt,effect:'profile-rectification'},requestId)).toThrow();
+});
+for(const viewport of sizes)for(const denied of [false,true])test('C06 photo minimization resolver '+(denied?'denied':'confirmed')+' '+viewport.width,async({page},info)=>{
+  await page.setViewportSize(viewport);const writes=await setupProfileResolver(page,denied,false,true);
+  const s=page.getByRole('region',{name:'Supresión de fotografía'});
+  await s.getByRole('button',{name:'Abrir bandeja de supresiones'}).click();
+  await expect(s.getByRole('list',{name:'Supresiones autorizadas'}).getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('region',{name:'Publicación de acceso al perfil'})).toHaveCount(0);
+  await expect(page.getByRole('region',{name:'Rectificación del perfil'})).toHaveCount(0);
+  if(!denied)await capture(page,info,'photo-minimization-resolver-catalog-'+viewport.width);
+  await s.getByRole('button',{name:/Revisar supresión de/}).click();
+  const d=page.getByRole('dialog',{name:'Supresión autorizada'});
+  await expect(d.getByText(/Solo se retira la fotografía previamente autorizada/)).toBeVisible();
+  if(!denied)await capture(page,info,'photo-minimization-resolver-inspect-'+viewport.width);
+  await d.getByRole('button',{name:'Preparar verificación'}).click();
+  const field=d.getByLabel('Código de seis dígitos'),action=d.getByRole('button',{name:'Confirmar supresión'});
+  await expect(field).toBeVisible();
+  const region=d.getByRole('region',{name:'Contenido de la operación'});
+  await expect.poll(async()=>{
+    const frame=await region.boundingBox(),button=await action.boundingBox(),code=await field.boundingBox();
+    if(!frame||!button||!code||button.height<43)return false;
+    return [button,code].every(b=>b.x>=frame.x-1&&b.y>=frame.y-1&&b.x+b.width<=frame.x+frame.width+1&&b.y+b.height<=frame.y+frame.height+1);
+  }).toBe(true);
+  if(!denied)await capture(page,info,'photo-minimization-resolver-mfa-'+viewport.width);
+  await field.fill('123456');await action.click();
+  if(denied){
+    await expect(d.getByText(/No se pudo confirmar el resultado/)).toBeVisible();
+    await expect(field).toHaveCount(0);await expect(action).toHaveCount(0);
+    await expect(s.getByText('Supresión registrada',{exact:true})).toHaveCount(0);
+    await capture(page,info,'photo-minimization-resolver-denied-'+viewport.width);
+    await d.getByRole('button',{name:'Cerrar ventana'}).click();
+    await expect(d).not.toBeVisible();
+  }else{
+    await expect(s.getByText('Supresión registrada',{exact:true})).toBeVisible();
+    await expect(s.getByText('La solicitud sigue abierta. Este recibo no acredita una purga de respaldos.')).toBeVisible();
+    await expect(s.getByRole('listitem')).toHaveCount(0);
+    await expect(s.getByText(profileReceipt().revision,{exact:true})).not.toBeVisible();
+    await capture(page,info,'photo-minimization-resolver-receipt-'+viewport.width);
+    await s.getByText('Consultar recibo',{exact:true}).click();
+    await expect(s.getByText(profileReceipt().revision,{exact:true})).toBeVisible();
+    await expect(s.getByText(profileReceipt().publicationId,{exact:true})).toBeVisible();
+    await capture(page,info,'photo-minimization-resolver-receipt-details-'+viewport.width);
   }
   expect(writes).toHaveLength(2);
 });
