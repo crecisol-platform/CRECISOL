@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Sourced after the established notice/profile assertions in a disposable DB.
-# This is a structural source test, NOT authentication of an opaque payload,
-# permission to rectify, or execution of a profile change. It uses the actual
-# two independently MFA-confirmed reviews of Q2 (with an active hold).
+# Metadata and authenticated replacement fixture, NOT permission to rectify
+# or execution of a profile change. It uses the actual two independently
+# MFA-confirmed reviews of Q2 (with an active hold).
 [[ "${C06_DELEGATION_FLOW_TESTS:-0}" == 1 && "$NAME" == crecisol-c06-delegation-* ]]
 rect_up="$ROOT/database/migrations/043_c06_profile_rectification_source.sql"
 rect_down="$ROOT/database/migrations/043_c06_profile_rectification_source.down.sql"
@@ -12,6 +12,14 @@ assert "SELECT COUNT(*) FROM $rect_table" "0" "rectification source has no seed"
 apply "$rect_down"
 assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='$rect_table'" "0" "rectification source empty reversal"
 apply "$rect_up"
+rect_replacement_up="$ROOT/database/migrations/044_c06_profile_rectification_replacement.sql"
+rect_replacement_down="$ROOT/database/migrations/044_c06_profile_rectification_replacement.down.sql"
+rect_replacement_table="c06_privacy_profile_rectification_replacement"
+apply "$rect_replacement_up"
+assert "SELECT COUNT(*) FROM $rect_replacement_table" "0" "replacement has no seed"
+apply "$rect_replacement_down"
+assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='$rect_replacement_table'" "0" "replacement empty reversal"
+apply "$rect_replacement_up"
 assert "SELECT COUNT(*) FROM c06_privacy_review_provenance WHERE tenant_id=$T AND request_id=$Q2" "2" "rectification source uses genuine review MFA provenance"
 assert "SELECT COUNT(*) FROM c06_privacy_review_basis WHERE tenant_id=$T AND request_id=$Q2 AND hold_state=2 AND retention_state=3" "1" "rectification fixture preserves active hold and mandatory retention"
 
@@ -38,7 +46,24 @@ rect_profile_hex="$(sql "SELECT HEX(protected_profile) FROM c05_identity_scoped_
 rect_photo_hex="$(sql "SELECT COALESCE(HEX(photo_png),'') FROM c05_identity_scoped_profile WHERE tenant_id=$T AND account_id=$A")"
 rect_photo_code="$(sql "SELECT photo_state FROM c05_identity_scoped_profile WHERE tenant_id=$T AND account_id=$A")"
 rect_updated_text="$(sql "SELECT DATE_FORMAT(updated_at_utc,'%Y-%m-%dT%H:%i:%s.%fZ') FROM c05_identity_scoped_profile WHERE tenant_id=$T AND account_id=$A")"
-rect_replacement_hex="$(printf '%096d' 0 | tr '0' '9')"
+# Seal a synthetic, canonical name using the exact infrastructure source.
+# The independent Python HMAC below then commits that exact randomized envelope.
+rect_encryption_key_hex="$(openssl rand -hex 32)"
+rect_replacement_hex="$(
+ C06_RECTIFICATION_SEAL_FIXTURE=synthetic-only \
+ C06_RECT_SEAL_TENANT="$(sql "SELECT HEX($T)")" \
+ C06_RECT_SEAL_SUBJECT="$(sql "SELECT HEX($A)")" \
+ C06_RECT_SEAL_REQUEST="$(sql "SELECT HEX($Q2)")" \
+ C06_RECT_SEAL_PLAN="$(sql "SELECT HEX($rect_plan)")" \
+ C06_RECT_SEAL_TARGET="$(sql "SELECT HEX($rect_target)")" \
+ C06_RECT_SEAL_APPROVAL="$(sql "SELECT HEX($rect_approval)")" \
+ C06_RECT_SEAL_VERIFICATION="$(sql "SELECT HEX($rect_verification)")" \
+ C06_RECT_SEAL_REPLACEMENT="$(sql "SELECT HEX($rect_replacement)")" \
+ C06_RECT_SEAL_UPDATED="$rect_updated_text" C06_RECT_SEAL_PHOTO="$rect_photo_code" \
+ C06_RECT_SEAL_KEY="$rect_encryption_key_hex" \
+ dotnet "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/bin/Release/net10.0/Crecisol.C06Delegation.MySqlTests.dll"
+)"
+[[ "$rect_replacement_hex" =~ ^01[0-9A-F]{568}$ ]]
 rect_commit_hex="$(python3 - "$rect_key_hex" "$(sql "SELECT HEX($T)")" "$(sql "SELECT HEX($A)")" "$(sql "SELECT HEX($Q2)")" \
   "$(sql "SELECT HEX($rect_plan)")" "$(sql "SELECT HEX($rect_target)")" "$(sql "SELECT HEX($rect_approval)")" \
   "$(sql "SELECT HEX($rect_verification)")" "$(sql "SELECT HEX($rect_replacement)")" "$rect_updated_text" \
@@ -152,11 +177,79 @@ run_rectification_sources() {
     dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
 }
 run_rectification_sources current
+# The metadata-only principal remains unable to read the encrypted
+# replacement. A second disposable principal has SELECT-only envelope access.
+rect_replacement_password="$(openssl rand -hex 24)"
+sql "CREATE USER 'c06_rectification_replacement_test'@'%' IDENTIFIED BY '$rect_replacement_password';
+ GRANT SELECT(tenant_id,request_id,account_id,right_code,category_code,identity_state)
+   ON crecisol_c05.c06_privacy_request TO 'c06_rectification_replacement_test'@'%';
+ GRANT SELECT(tenant_id,account_id,updated_at_utc,photo_state)
+   ON crecisol_c05.c05_identity_scoped_profile TO 'c06_rectification_replacement_test'@'%';"
+for table in c06_privacy_profile_rectification_source c06_privacy_resolution_plan c06_privacy_resolution_target c06_privacy_review_policy c06_privacy_review_basis c06_privacy_review_event c06_privacy_review_provenance "$rect_replacement_table"; do
+  sql "GRANT SELECT ON crecisol_c05.$table TO 'c06_rectification_replacement_test'@'%'"
+done
+run_rectification_replacement() {
+  C06_PROFILE_RECTIFICATION_SOURCE_PHASE="replacement-$1" \
+  C06_RECTIFICATION_SOURCE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_rectification_replacement_test;Password=$rect_replacement_password;SslMode=None;Pooling=False" \
+  C06_RECTIFICATION_VECTOR_KEY="$rect_key_hex" \
+  C06_RECTIFICATION_VECTOR_PROFILE="$rect_profile_hex" \
+  C06_RECTIFICATION_VECTOR_PHOTO="$rect_photo_hex" \
+  C06_RECTIFICATION_VECTOR_REPLACEMENT="$rect_replacement_hex" \
+  C06_RECTIFICATION_VECTOR_ENCRYPTION_KEY="$rect_encryption_key_hex" \
+    dotnet run -c Release --no-build --project "$ROOT/backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj"
+}
+run_rectification_replacement missing
+rect_payload_insert() {
+  local tt="$T" qq="$Q2" pr=3 rr="$rect_replacement" kv=4 ee="UNHEX('$rect_replacement_hex')" at="UTC_TIMESTAMP(6)"
+  case "$1" in
+    valid) ;;
+    foreign_tenant) tt="$U" ;;
+    foreign_request) qq="$Q_access" ;;
+    stale_plan) pr=2 ;;
+    wrong_reference) rr="$REF5" ;;
+    future_recorded) at="UTC_TIMESTAMP(6)+INTERVAL 1 DAY" ;;
+    zero_key) kv=0 ;;
+    short_envelope) ee="X'01'" ;;
+    wrong_format) ee="UNHEX(CONCAT('02',SUBSTRING('$rect_replacement_hex',3)))" ;;
+    *) return 1 ;;
+  esac
+  printf "INSERT INTO %s(tenant_id,request_id,plan_revision,replacement_evidence_id,encryption_key_version,replacement_envelope,recorded_at_utc) VALUES(%s,%s,%s,%s,%s,%s,%s)" \
+    "$rect_replacement_table" "$tt" "$qq" "$pr" "$rr" "$kv" "$ee" "$at"
+}
+for invalid in foreign_tenant foreign_request stale_plan wrong_reference future_recorded; do
+  rdeny "$(rect_payload_insert "$invalid")" "replacement $invalid" "C06 rectification replacement scope or version denied"
+done
+for invalid in zero_key short_envelope wrong_format; do
+  reject "$(rect_payload_insert "$invalid")" "replacement $invalid" 3819
+done
+sql "START TRANSACTION; $(rect_payload_insert valid); ROLLBACK"
+assert "SELECT COUNT(*) FROM $rect_replacement_table" "0" "replacement rollback leaves no payload"
+sql "$(rect_payload_insert valid)"
+assert "SELECT COUNT(*) FROM $rect_replacement_table WHERE tenant_id=$T AND request_id=$Q2 AND plan_revision=3 AND replacement_evidence_id=$rect_replacement AND encryption_key_version=4 AND OCTET_LENGTH(replacement_envelope)=285" "1" "replacement exact immutable envelope"
+rdeny "$(rect_payload_insert valid)" "replacement duplicate plan" "C06 rectification replacement scope or version denied"
+rdeny "UPDATE $rect_replacement_table SET encryption_key_version=4" "replacement update" "C06 rectification replacement immutable"
+rdeny "DELETE FROM $rect_replacement_table" "replacement delete" "C06 rectification replacement history requires approved retention"
+for pair in "c06_privacy_notice_test:$notice_runtime_password" "c06_privacy_notice_rollback_test:$notice_rollback_password" "c06_delegation_fixture_test:$fixture_password" "c06_delegation_flow_test:$runtime_password" "c06_rectification_source_test:$rect_reader_password"; do
+  principal="${pair%%:*}"
+  principal_password="${pair#*:}"
+  if error="$(docker exec -e "MYSQL_PWD=$principal_password" "$NAME" mysql --protocol=TCP -h127.0.0.1 -u"$principal" -N -B -D crecisol_c05 -e "SELECT replacement_envelope FROM $rect_replacement_table" 2>&1)"; then
+    echo "FAIL C06-11 replacement payload disclosed to existing principal" >&2; exit 1
+  fi
+  [[ "$error" == *"ERROR 1142 "* && "$error" == *"SELECT command denied"* ]]
+done
+unset principal_password pair
+echo "PASS C06-11 replacement denies all existing principals"
+run_rectification_replacement current
 sql "UPDATE c06_privacy_resolution_plan SET withdrawn_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=$T AND request_id=$Q2 AND revision=3"
 assert "SELECT COUNT(*) FROM $rect_table" "1" "rectification source withdrawal preserves history"
 run_rectification_sources withdrawn
-sql "DROP USER 'c06_rectification_source_test'@'%'"
-unset rect_reader_password rect_key_hex rect_profile_hex rect_photo_hex rect_replacement_hex
+run_rectification_replacement withdrawn
+assert "SELECT COUNT(*) FROM $rect_replacement_table" "1" "withdrawn replacement preserves protected history"
+if error="$(apply "$rect_replacement_down" 2>&1)"; then echo "FAIL populated replacement reversal" >&2; exit 1; fi
+[[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 rectification replacement history must be preserved"* ]]
+assert "SELECT COUNT(*) FROM $rect_replacement_table" "1" "replacement populated reversal preserves envelope"
+sql "DROP USER 'c06_rectification_source_test'@'%','c06_rectification_replacement_test'@'%'"
+unset rect_reader_password rect_replacement_password rect_key_hex rect_encryption_key_hex rect_profile_hex rect_photo_hex rect_replacement_hex
 assert "$rect_profile_hash_sql" "$rect_before" "rectification source never changes profile"
 assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "2" "rectification source never publishes"
 assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL" "2" "rectification source never consumes resolution MFA"

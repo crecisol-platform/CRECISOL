@@ -35,6 +35,11 @@ if(Environment.GetEnvironmentVariable("C06_OWNER_AUTHORITY_READER_PHASE") is "cu
     await OwnerAuthoritySourcesFixture.Run();
     return;
 }
+if(Environment.GetEnvironmentVariable("C06_RECTIFICATION_SEAL_FIXTURE") is not null)
+{
+    ProfileRectificationSourcesFixture.SealSynthetic();
+    return;
+}
 if(Environment.GetEnvironmentVariable("C06_PROFILE_RECTIFICATION_SOURCE_PHASE") is { } rectificationPhase)
 {
     await ProfileRectificationSourcesFixture.Run(rectificationPhase);

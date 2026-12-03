@@ -482,6 +482,39 @@ internal static class PrivacyResolutionContracts
                 foreach(var data in new[]{sealedVector,sealedName,secondSeal})CryptographicOperations.ZeroMemory(data);
             }
 
+            // Opening is independently gated by the existing authorization
+            // and exact source. Synthetic domain evidence, no DB write.
+            var authorizedBinding=new C06ProfileRectificationBinding(correctionIntent.Scope,correctionIntent.Plan,
+                correctionTarget.Version,C06ProfileRectificationPolicy.Handler,approved.PlanApprovalEvidenceId,
+                approved.TargetVerificationEvidenceId,approved.ReplacementEvidenceId,before.UpdatedAtUtc,before.PhotoState);
+            var authorizedEnvelope=C06ProfileRectificationReplacementEnvelope.Seal(secondKey,4,authorizedBinding,approved.ReplacementDisplayName)??
+                throw new InvalidOperationException("Synthetic authorized replacement encryption denied.");
+            try
+            {
+                bool Opens(C06LockedPrivacyResolutionEvidence? e,C06ProfileRectificationBinding b,bool afterMfa,DateTimeOffset checkedAt)=>
+                    C06ProfileRectificationReplacementEnvelope.OpenAuthorized(e,b,checkedAt,afterMfa,4,secondKey,authorizedEnvelope)?.Value==
+                        approved.ReplacementDisplayName;
+                check(Opens(correction with {Proof=null},authorizedBinding,false,now),"rectification replacement authorized preparation");
+                check(Opens(correction,authorizedBinding,true,now),"rectification replacement authorized consumed MFA");
+                check(!Opens(correction with {Proof=null},authorizedBinding,true,now),"rectification replacement missing consumed MFA denied");
+                check(!Opens(correction,authorizedBinding,false,now),"rectification replacement proof cannot impersonate preparation");
+                check(!Opens(null,authorizedBinding,true,now),"rectification replacement missing live authorization denied");
+                check(!Opens(correction with {Authority=correction.Authority with {RevokedAtUtc=now}},authorizedBinding,true,now),
+                    "rectification replacement revoked resolver denied");
+                check(!Opens(correction with {Proof=correction.Proof! with {SessionId=Guid.NewGuid()}},authorizedBinding,true,now),
+                    "rectification replacement foreign MFA denied");
+                check(!Opens(correction with {Basis=correction.Basis with {Hold=C06PrivacyHold.Active}},authorizedBinding,true,now),
+                    "rectification replacement hold denies overwrite preparation");
+                check(!Opens(correction with {Basis=correction.Basis with {Retention=C06PrivacyRetention.Indefinite}},authorizedBinding,true,now),
+                    "rectification replacement retention denies overwrite preparation");
+                check(!Opens(correction,authorizedBinding, true,now.AddTicks(10)),"rectification replacement stale checked time denied");
+                check(!Opens(correction,authorizedBinding with {Plan=Ref()},true,now),"rectification replacement substituted live plan denied");
+                check(!Opens(correction,authorizedBinding with {PlanApprovalEvidenceId=Guid.NewGuid()},true,now),
+                    "rectification replacement substituted live approval denied");
+            }
+            finally{CryptographicOperations.ZeroMemory(authorizedEnvelope);}
+
+
         }
         finally
         {

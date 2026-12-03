@@ -59,6 +59,27 @@ internal static class C06ProfileRectificationReplacementEnvelope
         finally{CryptographicOperations.ZeroMemory(plain);CryptographicOperations.ZeroMemory(aad);}
     }
 
+    // Called only after the database provider has verified the exact
+    // source commitment with its distinct key and current encrypted row.
+    // Re-evaluate live domain evidence; preparation does not consume MFA.
+    internal static PrivateDisplayName? OpenAuthorized(C06LockedPrivacyResolutionEvidence? evidence,
+        C06ProfileRectificationBinding? binding,DateTimeOffset checkedAtUtc,bool afterMfa,
+        long keyVersion,ReadOnlySpan<byte> key,ReadOnlySpan<byte> envelope)
+    {
+        if(evidence is null||binding is null||evidence.NowUtc!=checkedAtUtc||
+           !C06ProfileRectificationCommitment.ValidBinding(binding)||
+           (afterMfa?!C06PrivacyResolutionPolicy.CanExecute(evidence):
+               evidence.Proof is not null||!C06PrivacyResolutionPolicy.CanPrepare(evidence))||
+           !C06ProfileRectificationPolicy.CanOverwriteWithoutPreservation(evidence.Basis,checkedAtUtc))return null;
+        var intent=evidence.Intent;var target=evidence.Target;
+        if(intent.Scope!=binding.Scope||intent.Plan!=binding.Plan||intent.Target!=binding.Target||
+           intent.Handler!=binding.Handler||intent.Effect!=C06PrivacyResolutionEffect.CategoryRectification||
+           evidence.Plan.ApprovalEvidenceId!=binding.PlanApprovalEvidenceId||
+           target is null||target.VerificationEvidenceId!=binding.TargetVerificationEvidenceId||
+           binding.ProfileUpdatedAtUtc>=checkedAtUtc)return null;
+        return Open(key,keyVersion,binding,envelope);
+    }
+
     internal static PrivateDisplayName? Open(ReadOnlySpan<byte> key,long keyVersion,
         C06ProfileRectificationBinding? binding,ReadOnlySpan<byte> envelope)
     {

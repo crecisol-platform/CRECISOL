@@ -24,6 +24,7 @@ PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","databas
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs"}
+PATHS=PATHS | {"database/migrations/044_c06_profile_rectification_replacement.sql","database/migrations/044_c06_profile_rectification_replacement.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs"}
 PATHS=PATHS | {"database/migrations/043_c06_profile_rectification_source.sql","database/migrations/043_c06_profile_rectification_source.down.sql","database/tests/c06_11_profile_rectification_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/ProfileRectificationSourcesFixture.cs"}
 
@@ -1619,6 +1620,48 @@ def main():
          'Link="MySqlC06ProfileRectificationSources.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj").read_text(encoding="utf-8") and
          "await ProfileRectificationSourcesFixture.Run(rectificationPhase)" in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Program.cs").read_text(encoding="utf-8"),
          "rectification reader must execute exact infrastructure source")
+    replacement_up=(ROOT/"database/migrations/044_c06_profile_rectification_replacement.sql").read_text(encoding="utf-8")
+    replacement_down=(ROOT/"database/migrations/044_c06_profile_rectification_replacement.down.sql").read_text(encoding="utf-8")
+    replacement_provider=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs").read_text(encoding="utf-8")
+    replacement_exec=cycle_executable(replacement_up)
+    need(set(re.findall(r"\bCREATE\s+TABLE\s+(\w+)",replacement_exec,re.I))=={"c06_privacy_profile_rectification_replacement"} and
+         no_authority_change(replacement_exec) and
+         not re.search(r"\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|TRUNCATE)\b",replacement_exec,re.I),
+         "replacement migration must be isolated and not seed or grant")
+    for invariant in ("FOREIGN KEY(tenant_id,request_id,plan_revision)","FOREIGN KEY(tenant_id,replacement_evidence_id)",
+                      "replacement_envelope VARBINARY(285)","OCTET_LENGTH(replacement_envelope)=285",
+                      "s.replacement_evidence_id=NEW.replacement_evidence_id","pf.updated_at_utc=s.profile_updated_at_utc",
+                      "p.withdrawn_at_utc IS NULL","np.revision>p.revision","nt.revision>rt.revision",
+                      "BEFORE UPDATE ON c06_privacy_profile_rectification_replacement",
+                      "BEFORE DELETE ON c06_privacy_profile_rectification_replacement"):
+        need(invariant in replacement_up,"replacement persistence invariant missing "+invariant)
+    need("C06 rectification replacement history must be preserved" in replacement_down and
+         replacement_down.index("CALL c06_rectification_replacement_assert_empty()")<replacement_down.index("DROP TABLE"),
+         "replacement reversal must preserve history")
+    for invariant in ("IsolationLevel.Serializable",".ReadExactAsync(scope,plan,target,now,ct)",
+                      "s.replacement_evidence_id=r.replacement_evidence_id","r.replacement_evidence_id=@replacement",
+                      "LIMIT 1 FOR SHARE","cmd.Parameters.AddWithValue","source.MatchesCiphertexts",
+                      "CryptographicOperations.FixedTimeEquals(commitmentKey,replacementKey)",
+                      "C06ProfileRectificationReplacementEnvelope.OpenAuthorized","not_a_grant"):
+        need(invariant in replacement_provider,"replacement provider invariant missing "+invariant)
+    for invariant in ("C06PrivacyResolutionPolicy.CanExecute(evidence)","C06PrivacyResolutionPolicy.CanPrepare(evidence)",
+                      "CanOverwriteWithoutPreservation(evidence.Basis,checkedAtUtc)","intent.Plan!=binding.Plan"):
+        need(invariant in rectification_envelope,"replacement authorization invariant missing "+invariant)
+    for invariant in ("replacement empty reversal","replacement rollback leaves no payload","replacement exact immutable envelope",
+                      "replacement denies all existing principals","run_rectification_replacement missing",
+                      "run_rectification_replacement current","run_rectification_replacement withdrawn",
+                      "replacement populated reversal preserves envelope"):
+        need(invariant in rectification_fixture,"replacement fixture missing "+invariant)
+    for invariant in ("metadata principal cannot read replacement envelope","replacement real persisted AES-GCM roundtrip",
+                      "replacement verified handle is not authorization","replacement changed profile denied","replacement withdrawn plan denied"):
+        need(invariant in rectification_reader_test,"replacement provider oracle missing "+invariant)
+    for invariant in ("rectification replacement authorized consumed MFA","rectification replacement missing consumed MFA denied",
+                      "rectification replacement hold denies overwrite preparation","rectification replacement revoked resolver denied"):
+        need(invariant in resolution_tests,"replacement authorization oracle missing "+invariant)
+    need('backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs' in workflow and 'database/migrations/044_c06_profile_rectification_replacement.sql' in workflow and 'database/migrations/044_c06_profile_rectification_replacement.down.sql' in workflow and
+         'Link="MySqlC06ProfileRectificationReplacementSources.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj").read_text(encoding="utf-8"),
+         "replacement provider exact source gate missing")
+
 
     profile_sql=(ROOT/"database/migrations/042_c06_privacy_profile_access.sql").read_text(encoding="utf-8")
     profile_down=(ROOT/"database/migrations/042_c06_privacy_profile_access.down.sql").read_text(encoding="utf-8")

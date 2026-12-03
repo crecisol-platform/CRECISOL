@@ -110,16 +110,23 @@ public static class C06ProfileRectificationPolicy
         // This deliberately narrow overwrite has no old-value preservation
         // mechanism. Do not execute it while retention/hold requires one.
         // This is a handler denial, not a legal rejection of rectification.
-        var basis=evidence.Basis;
-        if(basis.Hold!=C06PrivacyHold.Clear||
-           (basis.Retention!=C06PrivacyRetention.NoMandatoryRetention&&
-            !(basis.Retention==C06PrivacyRetention.RetainUntil&&
-              basis.RetainUntilUtc is { } until&&until<=evidence.NowUtc)))return null;
+        if(!CanOverwriteWithoutPreservation(evidence.Basis,evidence.NowUtc))return null;
 
         var name=ParseReplacement(source.ReplacementDisplayName);
         if(name is null||name.Value==lockedBefore.DisplayName)return null;
         return new(i,lockedBefore,lockedBefore with
         {DisplayName=name.Value,UpdatedAtUtc=evidence.NowUtc});
+    }
+
+    // Shared conservative gate for authorized opening and actual mutation.
+    // Does not determine legal disposition or replace live evidence.
+    public static bool CanOverwriteWithoutPreservation(C06PrivacyAssessmentBasis? basis,DateTimeOffset now)
+    {
+        if(basis is null||!UtcMicrosecond(now)||basis.Hold!=C06PrivacyHold.Clear||
+           (basis.Retention!=C06PrivacyRetention.NoMandatoryRetention&&
+            !(basis.Retention==C06PrivacyRetention.RetainUntil&&
+              basis.RetainUntilUtc is { } until&&until<=now)))return false;
+        return true;
     }
 
     // The adapter supplies an independently re-read row under the same lock.

@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using System.Security.Cryptography;
 using Crecisol.Domain.Authorization;
 using Crecisol.Domain.Tenancy;
@@ -7,13 +8,41 @@ using MySqlConnector;
 
 internal static class ProfileRectificationSourcesFixture
 {
+    // Disposable fixture only, before any SQL write. No actual user content
+    // or production key. Stdout is captured by the shell as the sealed hex.
+    internal static void SealSynthetic()
+    {
+        if(Environment.GetEnvironmentVariable("C06_RECTIFICATION_SEAL_FIXTURE")!="synthetic-only")
+            throw new InvalidOperationException("Disposable synthetic sealing fixture required.");
+        string Arg(string name)=>Environment.GetEnvironmentVariable("C06_RECT_SEAL_"+name)??
+            throw new InvalidOperationException("Missing synthetic fixture value.");
+        Guid Id(string name)=>new(Convert.FromHexString(Arg(name)),bigEndian:true);
+        var scope=new C06PrivacyReviewScope(TenantId.From(Id("TENANT")),TenantActorId.From(Id("SUBJECT")),Id("REQUEST"),"rectify","profile");
+        var updated=DateTimeOffset.ParseExact(Arg("UPDATED"),"yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'",
+            CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal|DateTimeStyles.AdjustToUniversal);
+        var binding=new C06ProfileRectificationBinding(scope,new(Id("PLAN"),3),new(Id("TARGET"),3),
+            C06ProfileRectificationPolicy.Handler,Id("APPROVAL"),Id("VERIFICATION"),Id("REPLACEMENT"),updated,
+            int.Parse(Arg("PHOTO"),CultureInfo.InvariantCulture));
+        var key=Convert.FromHexString(Arg("KEY"));
+        try
+        {
+            var sealedName=C06ProfileRectificationReplacementEnvelope.Seal(key,4,binding,"Nombre corregido de prueba")??
+                throw new InvalidOperationException("Synthetic replacement sealing denied.");
+            Console.WriteLine(Convert.ToHexString(sealedName));
+            CryptographicOperations.ZeroMemory(sealedName);
+        }
+        finally{CryptographicOperations.ZeroMemory(key);}
+    }
+
     internal static async Task Run(string phase)
     {
-        if(phase is not ("current" or "withdrawn"))throw new InvalidOperationException("Unknown rectification source phase.");
+        if(phase is not ("current" or "withdrawn" or "replacement-missing" or "replacement-current" or "replacement-withdrawn"))
+            throw new InvalidOperationException("Unknown rectification source phase.");
+        bool replacementPhase=phase.StartsWith("replacement-",StringComparison.Ordinal);
         var cfg=new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("C06_RECTIFICATION_SOURCE_DSN")??
             throw new InvalidOperationException("Disposable rectification source DSN required."));
         if(cfg.Server!="127.0.0.1"||cfg.Port is 0 or 3306||cfg.Database!="crecisol_c05"||
-           cfg.UserID!="c06_rectification_source_test")
+           cfg.UserID!=(replacementPhase?"c06_rectification_replacement_test":"c06_rectification_source_test"))
             throw new InvalidOperationException("Only isolated rectification source fixture allowed.");
         await using var db=new MySqlConnection(cfg.ConnectionString);await db.OpenAsync();
         var ct=CancellationToken.None;int checks=0;
@@ -36,6 +65,9 @@ internal static class ProfileRectificationSourcesFixture
         await NoPrivilege("SELECT photo_png FROM c05_identity_scoped_profile LIMIT 1","no original photo payload");
         await NoPrivilege("SELECT protected_detail FROM c06_privacy_request LIMIT 1","no request payload");
         await NoPrivilege("UPDATE c06_privacy_profile_rectification_source SET commitment_key_version=2 WHERE 1=0","no source update privilege");
+        await NoPrivilege("UPDATE c06_privacy_profile_rectification_replacement SET encryption_key_version=2 WHERE 1=0","no replacement update privilege");
+        if(!replacementPhase)await NoPrivilege("SELECT replacement_envelope FROM c06_privacy_profile_rectification_replacement LIMIT 1",
+            "metadata principal cannot read replacement envelope");
         await using(var weak=await db.BeginTransactionAsync(IsolationLevel.ReadCommitted,ct))
         {
             try
@@ -45,6 +77,18 @@ internal static class ProfileRectificationSourcesFixture
             }
             catch(InvalidOperationException ex) when(ex.Message=="Serializable rectification source transaction required.")
             {Check(true,"weak isolation denied");}
+            if(replacementPhase)
+            {
+                try
+                {
+                    await new MySqlC06ProfileRectificationReplacementSources(db,weak)
+                        .ReadVerifiedAsync(null,null,null,default,0,ReadOnlyMemory<byte>.Empty,ReadOnlyMemory<byte>.Empty,
+                            ReadOnlyMemory<byte>.Empty,ct);
+                    throw new InvalidOperationException("Weak replacement isolation allowed.");
+                }
+                catch(InvalidOperationException ex) when(ex.Message=="Serializable rectification replacement transaction required.")
+                {Check(true,"weak replacement isolation denied");}
+            }
             await weak.RollbackAsync(ct);
         }
         await using var tx=await db.BeginTransactionAsync(IsolationLevel.Serializable,ct);
@@ -94,6 +138,60 @@ internal static class ProfileRectificationSourcesFixture
         var store=new MySqlC06ProfileRectificationSources(db,tx);
         Task<C06ProfileRectificationStoredSource?> Read(C06PrivacyReviewScope s,C06PrivacyResolutionPlan? pl,C06PrivacyResolutionTarget? tg)=>
             store.ReadExactAsync(s,pl,tg,now,ct);
+        if(replacementPhase)
+        {
+            byte[] FixtureBytes(string name)=>Convert.FromHexString(Environment.GetEnvironmentVariable(name)??
+                throw new InvalidOperationException("Disposable replacement vector required."));
+            var key=FixtureBytes("C06_RECTIFICATION_VECTOR_KEY");
+            var profile=FixtureBytes("C06_RECTIFICATION_VECTOR_PROFILE");
+            var photo=FixtureBytes("C06_RECTIFICATION_VECTOR_PHOTO");
+            var replacement=FixtureBytes("C06_RECTIFICATION_VECTOR_REPLACEMENT");
+            var encryptionKey=FixtureBytes("C06_RECTIFICATION_VECTOR_ENCRYPTION_KEY");
+            byte[] Alter(byte[] data)=>data.Length==0?new byte[]{1}:data.Select((b,i)=>i==0?(byte)(b^1):b).ToArray();
+            try
+            {
+                var reader=new MySqlC06ProfileRectificationReplacementSources(db,tx);
+                Task<C06VerifiedProfileReplacement?> Verified(C06PrivacyReviewScope s,C06PrivacyResolutionPlan p,
+                    C06PrivacyResolutionTarget x,long version,byte[] k,byte[] old,byte[] png)=>
+                    reader.ReadVerifiedAsync(s,p,x,now,version,k,old,png,ct);
+                var found=await Verified(scope,plan,target,1,key,profile,photo);
+                if(phase=="replacement-current")
+                {
+                    Check(found is not null&&found.Binding.ReplacementEvidenceId==Id("da"),"replacement exact database envelope committed");
+                    var stored=found!;
+                    var actual=await Row("""
+                        SELECT replacement_envelope,encryption_key_version FROM c06_privacy_profile_rectification_replacement
+                        WHERE tenant_id=@t AND request_id=@q AND plan_revision=3
+                        """,("t",t),("q",q));
+                    Check(((byte[])actual["replacement_envelope"]).SequenceEqual(replacement)&&L(actual,"encryption_key_version")==4&&
+                        C06ProfileRectificationReplacementEnvelope.Open(encryptionKey,4,stored.Binding,(byte[])actual["replacement_envelope"])?.Value==
+                            "Nombre corregido de prueba","replacement real persisted AES-GCM roundtrip");
+                    Check(stored.OpenAuthorized(null,true,1,key,profile,photo,4,encryptionKey) is null,
+                        "replacement verified handle is not authorization");
+                    Check(!stored.ToString().Contains(scope.RequestId.ToString(),StringComparison.OrdinalIgnoreCase),
+                        "replacement handle diagnostic redacted");
+                    Check(await Verified(scope,plan,target,2,key,profile,photo) is null,"replacement wrong commitment version denied");
+                    Check(await Verified(scope,plan,target,1,Alter(key),profile,photo) is null,"replacement wrong commitment key denied");
+                    Check(await Verified(scope,plan,target,1,key,Alter(profile),photo) is null,"replacement changed profile denied");
+                    Check(await Verified(scope,plan,target,1,key,profile,Alter(photo)) is null,"replacement changed photo denied");
+                    Check(await Verified(scope,plan with {ApprovalEvidenceId=Guid.NewGuid()},target,1,key,profile,photo) is null,
+                        "replacement substituted plan approval denied");
+                    Check(await Verified(scope,plan,target with {VerificationEvidenceId=Guid.NewGuid()},1,key,profile,photo) is null,
+                        "replacement substituted target approval denied");
+                    var foreign=scope with {Tenant=TenantId.From(Id("22"))};
+                    Check(await Verified(foreign,plan with {Scope=foreign},target with {Scope=foreign},1,key,profile,photo) is null,
+                        "replacement foreign tenant denied");
+                }
+                else Check(found is null,phase=="replacement-missing"?"replacement absent payload denied":"replacement withdrawn plan denied");
+            }
+            finally
+            {
+                foreach(var bytes in new[]{key,profile,photo,replacement,encryptionKey})CryptographicOperations.ZeroMemory(bytes);
+            }
+            await tx.RollbackAsync(ct);
+            Console.WriteLine($"PASS C06-11 PROFILE RECTIFICATION REPLACEMENT MYSQL phase={phase} checks={checks}; authenticated ciphertext only, no effect");
+            return;
+        }
         if(phase=="current")
         {
             var source=await Read(scope,plan,target)??throw new InvalidOperationException("Expected exact rectification source metadata.");
