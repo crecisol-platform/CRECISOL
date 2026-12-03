@@ -34,3 +34,32 @@ reject "$photo_min_cross" "photo minimization cannot reuse rectification source"
 assert "SELECT COUNT(*) FROM $photo_min_table" "0" "photo minimization rejected source remains empty"
 [[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
 echo "PASS C06-11 PHOTO MINIMIZATION SOURCE SQL empty migration, preservation and cross-effect rejection; no erase effect"
+
+# The new terminal migration is applied only after earlier real flows.
+photo_execution_up="$ROOT/database/migrations/047_c06_profile_photo_minimization_execution.sql"
+photo_execution_down="$ROOT/database/migrations/047_c06_profile_photo_minimization_execution.down.sql"
+photo_execution_table="c06_privacy_profile_photo_minimization_execution"
+photo_shared_guards="SELECT CONCAT(TRIGGER_NAME,':',SHA2(ACTION_STATEMENT,256)) FROM information_schema.triggers WHERE trigger_schema=DATABASE() AND trigger_name IN('trg_c06_pnc_insert','trg_c06_pnc_consume','trg_c06_pne_insert') ORDER BY trigger_name"
+photo_original_guards="$(sql "$photo_shared_guards")"
+[[ "$(sql "SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE() AND trigger_name IN('trg_c06_pnc_insert','trg_c06_pnc_consume','trg_c06_pne_insert')")" == 3 ]]
+apply "$photo_execution_up"
+assert "SELECT COUNT(*) FROM $photo_execution_table" "0" "photo minimization execution has no seed"
+assert "SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE() AND event_object_table='$photo_execution_table'" "3" "photo minimization execution three immutable guards"
+photo_extended_guards="$(sql "$photo_shared_guards")"
+[[ "$photo_extended_guards" != "$photo_original_guards" ]]
+apply "$photo_execution_down"
+assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='$photo_execution_table'" "0" "photo minimization execution empty reversal"
+[[ "$(sql "$photo_shared_guards")" == "$photo_original_guards" ]]
+apply "$photo_execution_up"
+[[ "$(sql "$photo_shared_guards")" == "$photo_extended_guards" ]]
+# No erase source exists. Reuse exact real rectification proof as the negative
+# witness; an arbitrary SHA or evidence reference cannot authorize removal.
+photo_wrong_effect="INSERT INTO $photo_execution_table(tenant_id,request_id,plan_revision,subject_account_id,photo_removal_evidence_id,challenge_hmac,execution_id,publication_id,audit_id,after_cipher_sha256,after_profile_commitment,recorded_at_utc)
+ SELECT x.tenant_id,x.request_id,x.plan_revision,x.subject_account_id,UNHEX(REPEAT('ee',16)),x.challenge_hmac,UNHEX(REPEAT('de',16)),UNHEX(REPEAT('df',16)),x.audit_id,x.after_cipher_sha256,UNHEX(REPEAT('a1',32)),x.recorded_at_utc
+ FROM c06_privacy_profile_rectification_execution x"
+assert "SELECT COUNT(*) FROM c06_privacy_profile_rectification_execution" "1" "photo minimization execution cross-effect witness"
+reject "$photo_wrong_effect" "photo minimization execution cannot reuse rectification proof" 1644
+assert "SELECT COUNT(*) FROM $photo_execution_table" "0" "photo minimization execution rejected proof leaves empty history"
+assert "SELECT COUNT(*) FROM c06_privacy_profile_rectification_execution" "1" "photo minimization migration preserves real rectification evidence"
+[[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
+echo "PASS C06-11 PHOTO MINIMIZATION EXECUTION SQL empty reversal and cross-effect rejection; no erase effect"

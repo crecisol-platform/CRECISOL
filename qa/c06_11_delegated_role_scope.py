@@ -26,6 +26,7 @@ PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoMinimiz
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs"}
 PATHS=PATHS | {"database/migrations/046_c06_profile_photo_minimization_source.sql","database/migrations/046_c06_profile_photo_minimization_source.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationSources.cs","database/tests/c06_11_profile_photo_minimization_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs"}
+PATHS=PATHS | {"database/migrations/047_c06_profile_photo_minimization_execution.sql","database/migrations/047_c06_profile_photo_minimization_execution.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationTerminal.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs"}
@@ -1837,6 +1838,45 @@ def main():
          "rectification exact profile codec/writer gate missing")
     execution_up=(ROOT/"database/migrations/045_c06_profile_rectification_execution.sql").read_text(encoding="utf-8")
     execution_down=(ROOT/"database/migrations/045_c06_profile_rectification_execution.down.sql").read_text(encoding="utf-8")
+    photo_execution_up=(ROOT/"database/migrations/047_c06_profile_photo_minimization_execution.sql").read_text(encoding="utf-8")
+    photo_execution_down=(ROOT/"database/migrations/047_c06_profile_photo_minimization_execution.down.sql").read_text(encoding="utf-8")
+    photo_execution_sql=cycle_executable(photo_execution_up)
+    need(set(re.findall(r"\bCREATE\s+TABLE\s+(\w+)",photo_execution_sql,re.I))=={"c06_privacy_profile_photo_minimization_execution"}
+         and no_authority_change(photo_execution_sql)
+         and not re.search(r"\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|TRUNCATE)\b",photo_execution_sql,re.I),
+         "photo minimization execution DDL cannot seed or expand authority")
+    photo_legacy=execution_up[execution_up.index("DELIMITER $$\nCREATE TRIGGER trg_c06_pnc_insert"):]
+    photo_extended=photo_execution_up[photo_execution_up.index("DELIMITER $$\nCREATE TRIGGER trg_c06_pnc_insert"):]
+    photo_restored,photo_count=re.subn(r"\n       OR \(p\.effect_code=4 AND au\.effect_code=4.*?AND newer_target\.request_id=rt\.request_id AND newer_target\.revision>rt\.revision\)\)\)\)",")",photo_extended,flags=re.S)
+    photo_restored=photo_restored.replace("p.effect_code IN(2,3,4) AND NEW.category_execution_id IS NOT NULL","p.effect_code IN(2,3) AND NEW.category_execution_id IS NOT NULL")
+    need(photo_count==3 and photo_restored==photo_legacy and photo_execution_down.endswith(photo_legacy),
+         "photo minimization must preserve and restore all 045 guards exactly")
+    for invariant in ("p.effect_code=4","q.right_code='erase'","b.hold_state=1","pf.photo_state=0 AND pf.photo_png IS NULL",
+                      "NEW.after_profile_commitment=rs.profile_commitment","NEW.after_cipher_sha256=UNHEX(SHA2(pf.protected_profile,256))",
+                      "c.consumed_at_utc=NEW.recorded_at_utc","f.last_accepted_step=c.accepted_step",
+                      "rs.recorded_at_utc<=c.issued_at_utc","rx.after_profile_commitment=rs.profile_commitment",
+                      "trg_c06_ppme_no_update","trg_c06_ppme_no_delete","rx.execution_id=NEW.category_execution_id"):
+        need(invariant in photo_execution_up,"photo minimization execution boundary missing "+invariant)
+    need("WHERE p.effect_code=4" in photo_execution_down and "history must be preserved" in photo_execution_down,
+         "photo minimization must preserve proof history")
+    photo_terminal=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationTerminal.cs").read_text(encoding="utf-8")
+    for invariant in ("IsolationLevel.Serializable","C06PrivacyResolutionPolicy.CanExecute(evidence)",
+                      "StageAfterMfaAsync(evidence,challengeHmac,intentHmac,bindingHmac",
+                      "INSERT INTO c05_identity_audit","INSERT INTO c06_privacy_profile_photo_minimization_execution",
+                      "INSERT INTO c06_privacy_notice_event","pf.photo_state=0 AND pf.photo_png IS NULL",
+                      "C06PrivacyResolutionPolicy.Decide","throw Denied()"):
+        need(invariant in photo_terminal,"photo minimization terminal boundary missing "+invariant)
+    need(photo_terminal.index("StageAfterMfaAsync(evidence,challengeHmac,intentHmac,bindingHmac")<photo_terminal.index("INSERT INTO c05_identity_audit")
+         <photo_terminal.index("INSERT INTO c06_privacy_profile_photo_minimization_execution")<photo_terminal.index("INSERT INTO c06_privacy_notice_event")
+         <photo_terminal.index("return C06PrivacyResolutionPolicy.Decide") and "CommitAsync(" not in photo_terminal and "BeginTransaction" not in photo_terminal,
+         "photo minimization terminal must stage then audit then execute then publish in caller transaction")
+    for invariant in ("photo minimization execution empty reversal","photo minimization execution cannot reuse rectification proof",
+                      "photo minimization execution rejected proof leaves empty history"):
+        need(invariant in photo_fixture,"photo minimization execution SQL oracle missing "+invariant)
+    need('Link="MySqlC06ProfilePhotoMinimizationTerminal.cs"' in photo_mysql_project and
+         "photo minimization terminal weak isolation denied" in photo_writer_tests and
+         "photo minimization terminal missing consumed proof denied" in photo_writer_tests and
+         all(p in workflow for p in ["database/migrations/047_c06_profile_photo_minimization_execution.sql","database/migrations/047_c06_profile_photo_minimization_execution.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationTerminal.cs"]),"photo minimization terminal real test wiring missing")
     execution_sql=cycle_executable(execution_up)
     need(set(re.findall(r"\bCREATE\s+TABLE\s+(\w+)",execution_sql,re.I))=={"c06_privacy_profile_rectification_execution"}
          and no_authority_change(execution_sql)

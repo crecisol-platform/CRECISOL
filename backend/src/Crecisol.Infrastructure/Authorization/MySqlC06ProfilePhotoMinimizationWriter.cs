@@ -132,7 +132,10 @@ internal sealed class MySqlC06ProfilePhotoMinimizationWriter(MySqlConnection con
         finally{CryptographicOperations.ZeroMemory(storedIntent);CryptographicOperations.ZeroMemory(storedBinding);}
     }
 
-    internal async Task<Guid> StageAfterMfaAsync(C06LockedPrivacyResolutionEvidence? evidence,
+    internal sealed record StagedEffect(Guid RemovalEvidenceId,string AfterProfileCommitment,string AfterCipherSha256)
+    {public override string ToString()=>"StagedEffect[redacted;not_a_receipt]";}
+
+    internal async Task<StagedEffect> StageAfterMfaAsync(C06LockedPrivacyResolutionEvidence? evidence,
         ReadOnlyMemory<byte> challengeHmac,ReadOnlyMemory<byte> intentHmac,ReadOnlyMemory<byte> bindingHmac,
         long keyVersion,ReadOnlyMemory<byte> sourceKey,ReadOnlyMemory<byte> intentKey,CancellationToken ct)
     {
@@ -169,6 +172,8 @@ internal sealed class MySqlC06ProfilePhotoMinimizationWriter(MySqlConnection con
            !CryptographicOperations.FixedTimeEquals(observed.ProtectedProfile,old.ProtectedProfile))throw Denied();
         var after=Snapshot(evidence,observed,keyVersion,sourceKey);
         if(!C06ProfilePhotoMinimizationPolicy.MatchesApplied(evidence,verified.Source,before,mutation,after))throw Denied();
-        return verified.Source.PhotoRemovalEvidenceId;
+        var cipherDigest=SHA256.HashData(observed.ProtectedProfile);
+        try{return new(verified.Source.PhotoRemovalEvidenceId,after!.ProtectedProfileCommitment,Convert.ToHexString(cipherDigest));}
+        finally{CryptographicOperations.ZeroMemory(cipherDigest);}
     }
 }

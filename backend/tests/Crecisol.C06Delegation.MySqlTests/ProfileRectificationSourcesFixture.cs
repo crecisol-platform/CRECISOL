@@ -112,6 +112,23 @@ internal static class ProfileRectificationSourcesFixture
                 "photo minimization writer weak isolation denied");
             await DenyPhotoWriter(IsolationLevel.Serializable,"Exact photo minimization stage denied.",
                 "photo minimization writer missing consumed proof denied");
+            async Task DenyPhotoTerminal(IsolationLevel isolation,string expected,string label)
+            {
+                await using var photoTx=await db.BeginTransactionAsync(isolation,ct);
+                try
+                {
+                    await new MySqlC06ProfilePhotoMinimizationTerminal(db,photoTx).StageAndPublishAsync(null,
+                        ReadOnlyMemory<byte>.Empty,ReadOnlyMemory<byte>.Empty,ReadOnlyMemory<byte>.Empty,
+                        0,ReadOnlyMemory<byte>.Empty,ReadOnlyMemory<byte>.Empty,ReadOnlyMemory<byte>.Empty,ct);
+                    throw new InvalidOperationException("Unexpected photo terminal success.");
+                }
+                catch(InvalidOperationException ex) when(ex.Message==expected){Check(true,label);}
+                await photoTx.RollbackAsync(ct);
+            }
+            await DenyPhotoTerminal(IsolationLevel.ReadCommitted,"Serializable photo minimization terminal transaction required.",
+                "photo minimization terminal weak isolation denied");
+            await DenyPhotoTerminal(IsolationLevel.Serializable,"Exact photo minimization terminal denied.",
+                "photo minimization terminal missing consumed proof denied");
             Console.WriteLine($"PASS C06-11 PROFILE RECTIFICATION TERMINAL NEGATIVE MYSQL checks={checks}; no effect");
             return;
         }
