@@ -1,4 +1,4 @@
-import {afterNextRender,ChangeDetectionStrategy,Component,computed,effect,ElementRef,inject,Injector,input,OnDestroy,signal,untracked,viewChild} from '@angular/core';
+import {afterNextRender,ChangeDetectionStrategy,ChangeDetectorRef,Component,computed,effect,ElementRef,inject,Injector,input,OnDestroy,signal,untracked,viewChild} from '@angular/core';
 import {IdentityApiService} from '../identity/identity-api.service';
 import {identityDateLabel,identityReferenceLabel} from '../identity/identity-presentation';
 import {privacyCategoryLabel,type PrivacyCategory} from '../identity/privacy-request-client.model';
@@ -26,6 +26,7 @@ import {OperationFeedbackComponent} from '../ui/feedback/operation-feedback.comp
 export class PrivacyReviewComponent implements OnDestroy{
   private readonly identity=inject(IdentityApiService);
   private readonly injector=inject(Injector);
+  private readonly changeDetector=inject(ChangeDetectorRef);
   private readonly dialog=viewChild<InstitutionalModalComponent>('review');
   private readonly heading=viewChild<ElementRef<HTMLElement>>('queueHeading');
   readonly mode=input<PrivacyWorkflowMode>('review');
@@ -99,7 +100,12 @@ export class PrivacyReviewComponent implements OnDestroy{
   ngOnDestroy():void{this.destroyed=true;this.reset();}
   // A cached document must not keep private metadata, a pending MFA proof or a receipt.
   // Restoration starts a fresh authorization probe, never a replay of a write.
-  onPageHide():void{this.suspended=true;this.reset();}
+  onPageHide():void{
+    if(this.destroyed)return;
+    this.suspended=true;this.reset();
+    // Do not depend on a later rendering turn before the browser freezes the document.
+    this.changeDetector.detectChanges();
+  }
   onPageShow(event:PageTransitionEvent):void{
     if(this.destroyed||!event.persisted)return;
     this.suspended=false;this.reset();
