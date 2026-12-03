@@ -84,6 +84,52 @@ internal static class C06ProfileRectificationCommitment
         finally{CryptographicOperations.ZeroMemory(stream.GetBuffer());}
     }
 
+    // Stable across preparation and confirmation: bind the challenge to
+    // the exact independent source, profile version, replacement and keys,
+    // as well as all server-owned authorization versions. Exclude clock and
+    // consumed-proof fields, which must instead be revalidated on each call.
+    internal static byte[]? ConfirmationIntent(ReadOnlySpan<byte> key,C06LockedPrivacyResolutionEvidence? e,
+        C06ProfileRectificationBinding? b,long commitmentKeyVersion,long replacementKeyVersion,
+        ReadOnlySpan<byte> sourceCommitment)
+    {
+        if(key.Length!=32||key.IndexOfAnyExcept((byte)0)<0||sourceCommitment.Length!=32||
+           sourceCommitment.IndexOfAnyExcept((byte)0)<0||commitmentKeyVersion<=0||replacementKeyVersion<=0||
+           e is null||b is null||!ValidBinding(b)||
+           (e.Proof is null?!C06PrivacyResolutionPolicy.CanPrepare(e):!C06PrivacyResolutionPolicy.CanExecute(e))||
+           !C06ProfileRectificationPolicy.CanOverwriteWithoutPreservation(e.Basis,e.NowUtc))return null;
+        var i=e.Intent;var identity=e.Identity;var target=e.Target;
+        if(i.Scope!=b.Scope||i.Plan!=b.Plan||i.Target!=b.Target||i.Handler!=b.Handler||
+           i.Effect!=C06PrivacyResolutionEffect.CategoryRectification||e.Plan.ApprovalEvidenceId!=b.PlanApprovalEvidenceId||
+           target is null||target.VerificationEvidenceId!=b.TargetVerificationEvidenceId||b.ProfileUpdatedAtUtc>=e.NowUtc)return null;
+        using var stream=new MemoryStream(1024);
+        try
+        {
+            using(var output=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true))
+            {
+                void G(Guid id)=>output.Write(id.ToByteArray(bigEndian:true));
+                void V(C06PrivacyVersionRef value){G(value.Id);output.Write(value.Revision);}
+                output.Write("CRECISOL/C06/profile-rectification/confirmation-intent/v1"u8);output.Write((byte)0);
+                WriteBinding(output,b);
+                output.Write(commitmentKeyVersion);output.Write(replacementKeyVersion);output.Write(sourceCommitment);
+                G(identity.ActorId.Value);G(identity.MembershipId);G(e.SessionId);
+                output.Write(identity.SessionRevision);output.Write(identity.AccountRevision);output.Write(identity.MembershipRevision);
+                output.Write(identity.HostRevision);output.Write(identity.TenantCatalogRevision);
+                V(i.Assessment);V(i.Attestation);V(i.Policy);V(i.Basis);V(i.Authority);V(i.Recipient);V(i.ResponseTemplate);
+                output.Write((int)i.Effect);output.Write((int)e.LatestAttestation.Outcome);
+                G(i.PreviousResolutionId);output.Write(i.ExpectedResolutionRevision);
+                foreach(var reviewer in new[]{e.AssessorAuthority,e.AttesterAuthority})
+                {
+                    G(reviewer.Reviewer.Value);G(reviewer.MembershipId);G(reviewer.AuthorityId);
+                    output.Write(reviewer.Revision);output.Write(reviewer.AccountRevision);output.Write(reviewer.MembershipRevision);
+                }
+                G(e.Policy.ApprovalEvidenceId);G(e.Basis.VerificationEvidenceId);
+                G(e.Authority.ApprovalEvidenceId);G(e.Recipient.VerificationEvidenceId);
+            }
+            return HMACSHA256.HashData(key,stream.GetBuffer().AsSpan(0,checked((int)stream.Length)));
+        }
+        finally{CryptographicOperations.ZeroMemory(stream.GetBuffer());}
+    }
+
     internal static bool Matches(ReadOnlySpan<byte> key,C06ProfileRectificationBinding? binding,
         ReadOnlySpan<byte> profileEnvelope,ReadOnlySpan<byte> photo,ReadOnlySpan<byte> replacementEnvelope,
         ReadOnlySpan<byte> approvedCommitment)

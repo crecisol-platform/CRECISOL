@@ -1688,7 +1688,7 @@ def main():
                       "CanOverwriteWithoutPreservation(evidence.Basis,evidence.NowUtc)",
                       "WHERE tenant_id=@t AND account_id=@a FOR UPDATE",
                       "C06ProtectedContent.NormalizePhoto(photo)",".ReadVerifiedAsync(scope,evidence.Plan,evidence.Target",
-                      "verified.OpenAuthorized(connection,transaction,evidence,true",
+                      "verified.OpenAuthorized(connection,transaction,evidence,afterMfa",
                       "C06ProfileRectificationPolicy.PlanAfterMfa(evidence,source,before)",
                       "C06ProfileRectificationProfileCodec.EncodeAfterMfa",
                       "SET protected_profile=@new,updated_at_utc=@now","AND updated_at_utc=@oldtime AND protected_profile=@old",
@@ -1776,6 +1776,30 @@ def main():
     need("run_rectification_replacement terminal" in rectification_fixture and "backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationTerminal.cs" in workflow and
          'Link="MySqlC06ProfileRectificationTerminal.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj").read_text(encoding="utf-8"),
          "rectification terminal exact source gate missing")
+    rectification_commitment=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs").read_text(encoding="utf-8")
+    for invariant in ("CRECISOL/C06/profile-rectification/confirmation-intent/v1","WriteBinding(output,b)",
+                      "output.Write(commitmentKeyVersion);output.Write(replacementKeyVersion);output.Write(sourceCommitment)",
+                      "G(identity.ActorId.Value);G(identity.MembershipId);G(e.SessionId)",
+                      "V(i.Assessment);V(i.Attestation);V(i.Policy);V(i.Basis);V(i.Authority);V(i.Recipient);V(i.ResponseTemplate)",
+                      "G(e.Policy.ApprovalEvidenceId);G(e.Basis.VerificationEvidenceId)",
+                      "G(e.Authority.ApprovalEvidenceId);G(e.Recipient.VerificationEvidenceId)"):
+        need(invariant in rectification_commitment,"rectification confirmation intent invariant missing "+invariant)
+    for invariant in ("PrepareIntentAsync","LoadAsync(evidence,false,commitmentKeyVersion",
+                      "C06ProfileRectificationPolicy.CanPrepare(evidence,prepared.Source,prepared.Before)",
+                      "LoadAsync(evidence,true,commitmentKeyVersion","prepared.Verified.ConfirmationIntent(connection,transaction,evidence,intentKey.Span)",
+                      "CryptographicOperations.FixedTimeEquals(actual,expectedIntent.Span)"):
+        need(invariant in rectification_writer,"rectification confirmation binding invariant missing "+invariant)
+    need("intentKey,intentHmac,ct))throw Denied()" in terminal and
+         "source.ConfirmationIntent(intentKey,evidence,encryptionKeyVersion)" in replacement_provider,
+         "rectification terminal must bind consumed MFA to exact replacement")
+    for invariant in ("rectification confirmation exact intent stable before and after MFA",
+                      "rectification confirmation commitment key version bound","rectification confirmation replacement key version bound",
+                      "rectification confirmation source MAC bound","rectification confirmation replacement reference bound",
+                      "rectification confirmation prior profile version bound","rectification confirmation authority approval bound",
+                      "rectification confirmation recipient verification bound","rectification confirmation foreign proof denied",
+                      "rectification confirmation active hold denied"):
+        need(invariant in resolution_tests,"rectification confirmation intent oracle missing "+invariant)
+
 
 
 

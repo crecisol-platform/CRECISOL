@@ -53,6 +53,11 @@ internal sealed class C06VerifiedProfileReplacement
         return C06ProfileRectificationReplacementEnvelope.OpenAuthorized(evidence,source.Binding,checkedAtUtc,
             afterMfa,replacementKeyVersion,replacementKey,envelope);
     }
+    internal byte[]? ConfirmationIntent(MySqlConnection callerConnection,MySqlTransaction callerTransaction,
+        C06LockedPrivacyResolutionEvidence evidence,ReadOnlySpan<byte> intentKey)=>
+        IsActiveIn(callerConnection,callerTransaction)&&evidence.NowUtc==checkedAtUtc?
+            source.ConfirmationIntent(intentKey,evidence,encryptionKeyVersion):null;
+
     public override string ToString()=>"C06VerifiedProfileReplacement[redacted;not_a_grant]";
 }
 

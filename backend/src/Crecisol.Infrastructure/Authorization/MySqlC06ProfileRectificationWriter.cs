@@ -56,38 +56,78 @@ internal sealed class MySqlC06ProfileRectificationWriter(MySqlConnection connect
         return new(encrypted,updated,photoState,photo);
     }
 
-    // Caller must hold live resolver/assessor/attester evidence and consume
-    // MFA in this same transaction before calling. The operation is NOT wired
-    // to runtime until the terminal publication/audit transaction is complete.
-    // Any failure after CAS throws; the caller MUST roll back the outer unit.
-    internal async Task<bool> StageAfterMfaAsync(C06LockedPrivacyResolutionEvidence? evidence,
+    private sealed record Prepared(LockedRow Old,C06ProfileRectificationSnapshot Before,
+        C06ProfileRectificationSource Source,C06VerifiedProfileReplacement Verified)
+    {
+        public override string ToString()=>"Prepared[redacted;not_a_grant]";
+    }
+
+    private static bool SeparateIntentKey(ReadOnlySpan<byte> key,ReadOnlySpan<byte> commitment,ReadOnlySpan<byte> replacement)=>
+        key.Length==32&&key.IndexOfAnyExcept((byte)0)>=0&&
+        !CryptographicOperations.FixedTimeEquals(key,commitment)&&!CryptographicOperations.FixedTimeEquals(key,replacement);
+
+    private async Task<Prepared?> LoadAsync(C06LockedPrivacyResolutionEvidence? evidence,bool afterMfa,
         long commitmentKeyVersion,ReadOnlyMemory<byte> commitmentKey,long replacementKeyVersion,
         ReadOnlyMemory<byte> replacementKey,CancellationToken ct)
     {
         RequireTransaction();
-        if(!C06PrivacyResolutionPolicy.CanExecute(evidence)||evidence is null||evidence.Target is null||
+        if(evidence is null||evidence.Target is null||
+           (afterMfa?!C06PrivacyResolutionPolicy.CanExecute(evidence):
+             evidence.Proof is not null||!C06PrivacyResolutionPolicy.CanPrepare(evidence))||
            evidence.Intent.Effect!=C06PrivacyResolutionEffect.CategoryRectification||
            evidence.Intent.Scope.Right!="rectify"||evidence.Intent.Scope.Category!="profile"||
            evidence.Intent.Handler!=C06ProfileRectificationPolicy.Handler||
-           !C06ProfileRectificationPolicy.CanOverwriteWithoutPreservation(evidence.Basis,evidence.NowUtc))return false;
+           !C06ProfileRectificationPolicy.CanOverwriteWithoutPreservation(evidence.Basis,evidence.NowUtc))return null;
         var scope=evidence.Intent.Scope;
         var old=await ReadLockedAsync(scope,ct);
-        if(old is null||old.Updated>=evidence.NowUtc)return false;
-
-        // Resolve by independently approved plan, never an HTTP value.
+        if(old is null||old.Updated>=evidence.NowUtc)return null;
         var verified=await new MySqlC06ProfileRectificationReplacementSources(connection,transaction)
             .ReadVerifiedAsync(scope,evidence.Plan,evidence.Target,evidence.NowUtc,
                 commitmentKeyVersion,commitmentKey,old.Encrypted,old.Photo,ct);
         if(verified is null||verified.Binding.ProfileUpdatedAtUtc!=old.Updated||
-           verified.Binding.PhotoState!=old.PhotoState)return false;
-        var replacement=verified.OpenAuthorized(connection,transaction,evidence,true,commitmentKeyVersion,
+           verified.Binding.PhotoState!=old.PhotoState)return null;
+        var replacement=verified.OpenAuthorized(connection,transaction,evidence,afterMfa,commitmentKeyVersion,
             commitmentKey.Span,old.Encrypted,old.Photo,replacementKeyVersion,replacementKey.Span);
-        if(replacement is null)return false;
+        if(replacement is null)return null;
         var before=C06ProfileRectificationProfileCodec.Decode(scope,old.Updated,old.Encrypted,old.PhotoState,old.Photo,unprotect);
-        if(before is null)return false;
+        if(before is null)return null;
         var b=verified.Binding;
         var source=new C06ProfileRectificationSource(scope,b.Plan,b.Target,b.Handler,b.PlanApprovalEvidenceId,
             b.TargetVerificationEvidenceId,b.ReplacementEvidenceId,before,replacement.Value,evidence.NowUtc,true);
+        return new(old,before,source,verified);
+    }
+
+    // No plaintext, capability or MFA consumption leaves preparation.
+    // The caller must independently check the live sources and bind the
+    // resulting HMAC to the existing one-use confirmation and factor.
+    internal async Task<byte[]?> PrepareIntentAsync(C06LockedPrivacyResolutionEvidence? evidence,
+        long commitmentKeyVersion,ReadOnlyMemory<byte> commitmentKey,long replacementKeyVersion,
+        ReadOnlyMemory<byte> replacementKey,ReadOnlyMemory<byte> intentKey,CancellationToken ct)
+    {
+        if(!SeparateIntentKey(intentKey.Span,commitmentKey.Span,replacementKey.Span))return null;
+        var prepared=await LoadAsync(evidence,false,commitmentKeyVersion,commitmentKey,
+            replacementKeyVersion,replacementKey,ct);
+        if(prepared is null||evidence is null||
+           !C06ProfileRectificationPolicy.CanPrepare(evidence,prepared.Source,prepared.Before))return null;
+        return prepared.Verified.ConfirmationIntent(connection,transaction,evidence,intentKey.Span);
+    }
+
+    // Caller must consume real MFA in this same transaction. The commitment
+    // is reconstructed again from locked sources before the first mutation.
+    // Any failure after CAS throws; caller MUST roll back the outer unit.
+    internal async Task<bool> StageAfterMfaAsync(C06LockedPrivacyResolutionEvidence? evidence,
+        long commitmentKeyVersion,ReadOnlyMemory<byte> commitmentKey,long replacementKeyVersion,
+        ReadOnlyMemory<byte> replacementKey,ReadOnlyMemory<byte> intentKey,ReadOnlyMemory<byte> expectedIntent,CancellationToken ct)
+    {
+        if(!SeparateIntentKey(intentKey.Span,commitmentKey.Span,replacementKey.Span)||expectedIntent.Length!=32)return false;
+        var prepared=await LoadAsync(evidence,true,commitmentKeyVersion,commitmentKey,
+            replacementKeyVersion,replacementKey,ct);
+        if(prepared is null||evidence is null)return false;
+        var actual=prepared.Verified.ConfirmationIntent(connection,transaction,evidence,intentKey.Span);
+        try{if(actual is null||!CryptographicOperations.FixedTimeEquals(actual,expectedIntent.Span))return false;}
+        finally{if(actual is not null)CryptographicOperations.ZeroMemory(actual);}
+        var scope=evidence.Intent.Scope;
+        var old=prepared.Old;var before=prepared.Before;var source=prepared.Source;
         var mutation=C06ProfileRectificationPolicy.PlanAfterMfa(evidence,source,before);
         if(mutation is null)return false;
         var encrypted=C06ProfileRectificationProfileCodec.EncodeAfterMfa(evidence,source,before,mutation,old.Photo,protect,unprotect);

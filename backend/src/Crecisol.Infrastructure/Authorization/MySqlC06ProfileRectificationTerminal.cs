@@ -98,7 +98,7 @@ internal sealed class MySqlC06ProfileRectificationTerminal(MySqlConnection conne
     internal async Task<C06PrivacyResolutionEvent> StageAndPublishAsync(C06LockedPrivacyResolutionEvidence? evidence,
         ReadOnlyMemory<byte> challengeHmac,ReadOnlyMemory<byte> intentHmac,ReadOnlyMemory<byte> bindingHmac,
         long commitmentKeyVersion,ReadOnlyMemory<byte> commitmentKey,long replacementKeyVersion,
-        ReadOnlyMemory<byte> replacementKey,ReadOnlyMemory<byte> auditKey,CancellationToken ct)
+        ReadOnlyMemory<byte> replacementKey,ReadOnlyMemory<byte> intentKey,ReadOnlyMemory<byte> auditKey,CancellationToken ct)
     {
         if(connection.State!=ConnectionState.Open||transaction.Connection!=connection||
            transaction.IsolationLevel!=IsolationLevel.Serializable)
@@ -108,10 +108,13 @@ internal sealed class MySqlC06ProfileRectificationTerminal(MySqlConnection conne
            evidence.Intent.Handler!=C06ProfileRectificationPolicy.Handler||
            !C06ProfileRectificationPolicy.CanOverwriteWithoutPreservation(evidence.Basis,evidence.NowUtc)||
            !Digest(challengeHmac.Span)||!Digest(intentHmac.Span)||!Digest(bindingHmac.Span)||
-           !Digest(commitmentKey.Span)||!Digest(replacementKey.Span)||!Digest(auditKey.Span)||
+           !Digest(commitmentKey.Span)||!Digest(replacementKey.Span)||!Digest(intentKey.Span)||!Digest(auditKey.Span)||
            commitmentKeyVersion<=0||replacementKeyVersion<=0||
            CryptographicOperations.FixedTimeEquals(auditKey.Span,commitmentKey.Span)||
            CryptographicOperations.FixedTimeEquals(auditKey.Span,replacementKey.Span)||
+           CryptographicOperations.FixedTimeEquals(auditKey.Span,intentKey.Span)||
+           CryptographicOperations.FixedTimeEquals(intentKey.Span,commitmentKey.Span)||
+           CryptographicOperations.FixedTimeEquals(intentKey.Span,replacementKey.Span)||
            CryptographicOperations.FixedTimeEquals(commitmentKey.Span,replacementKey.Span))throw Denied();
         var i=evidence.Intent;var scope=i.Scope;
         if(!await new MySqlC06PrivacyResolutionSources(connection,transaction).MatchesCurrentAsync(scope,
@@ -121,7 +124,8 @@ internal sealed class MySqlC06ProfileRectificationTerminal(MySqlConnection conne
             .ReadExactAsync(scope,evidence.Plan,evidence.Target,evidence.NowUtc,ct);
         if(source is null)throw Denied();
         if(!await new MySqlC06ProfileRectificationWriter(connection,transaction,protect,unprotect)
-            .StageAfterMfaAsync(evidence,commitmentKeyVersion,commitmentKey,replacementKeyVersion,replacementKey,ct))throw Denied();
+            .StageAfterMfaAsync(evidence,commitmentKeyVersion,commitmentKey,replacementKeyVersion,replacementKey,
+                intentKey,intentHmac,ct))throw Denied();
 
         // The writer has independently decoded and re-read the exact applied
         // mutation. From this point any failure must rollback the prior CAS

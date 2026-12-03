@@ -30,6 +30,10 @@ internal sealed class C06ProfileRectificationStoredSource
         C06ProfileRectificationCommitment.Matches(dedicatedKey,Binding,currentProfile,currentPhoto,
             approvedReplacement,commitment);
 
+    internal byte[]? ConfirmationIntent(ReadOnlySpan<byte> intentKey,C06LockedPrivacyResolutionEvidence evidence,
+        long replacementKeyVersion)=>C06ProfileRectificationCommitment.ConfirmationIntent(intentKey,evidence,Binding,
+            CommitmentKeyVersion,replacementKeyVersion,commitment);
+
     public override string ToString()=>"C06ProfileRectificationStoredSource[redacted;not_a_grant]";
 }
 

@@ -81,7 +81,7 @@ internal static class ProfileRectificationSourcesFixture
                     await new MySqlC06ProfileRectificationTerminal(db,terminalTx,RejectProtector,RejectProtector)
                         .StageAndPublishAsync(null,ReadOnlyMemory<byte>.Empty,ReadOnlyMemory<byte>.Empty,
                             ReadOnlyMemory<byte>.Empty,0,ReadOnlyMemory<byte>.Empty,0,
-                            ReadOnlyMemory<byte>.Empty,ReadOnlyMemory<byte>.Empty,ct);
+                            ReadOnlyMemory<byte>.Empty,ReadOnlyMemory<byte>.Empty,ReadOnlyMemory<byte>.Empty,ct);
                     throw new InvalidOperationException("Unexpected terminal success.");
                 }
                 catch(InvalidOperationException ex) when(ex.Message==expected){Check(true,label);}

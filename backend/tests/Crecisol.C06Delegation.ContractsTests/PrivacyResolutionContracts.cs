@@ -606,6 +606,53 @@ internal static class PrivacyResolutionContracts
                 check(!Opens(correction,authorizedBinding with {Plan=Ref()},true,now),"rectification replacement substituted live plan denied");
                 check(!Opens(correction,authorizedBinding with {PlanApprovalEvidenceId=Guid.NewGuid()},true,now),
                     "rectification replacement substituted live approval denied");
+
+                var intentKey=RandomNumberGenerator.GetBytes(32);
+                var sourceMac=RandomNumberGenerator.GetBytes(32);
+                byte[]? prepIntent=null;byte[]? confirmedIntent=null;
+                try
+                {
+                    byte[]? Intent(C06LockedPrivacyResolutionEvidence e,C06ProfileRectificationBinding b,long cv,long rv,byte[] mac)=>
+                        C06ProfileRectificationCommitment.ConfirmationIntent(intentKey,e,b,cv,rv,mac);
+                    prepIntent=Intent(correction with {Proof=null},authorizedBinding,1,4,sourceMac);
+                    confirmedIntent=Intent(correction,authorizedBinding,1,4,sourceMac);
+                    check(prepIntent is {Length:32}&&confirmedIntent is {Length:32}&&
+                        CryptographicOperations.FixedTimeEquals(prepIntent,confirmedIntent),
+                        "rectification confirmation exact intent stable before and after MFA");
+                    void Different(C06LockedPrivacyResolutionEvidence e,C06ProfileRectificationBinding b,long cv,long rv,byte[] mac,string label)
+                    {
+                        var actual=Intent(e,b,cv,rv,mac);
+                        try{check(actual is null||!CryptographicOperations.FixedTimeEquals(actual,prepIntent!),label);}
+                        finally{if(actual is not null)CryptographicOperations.ZeroMemory(actual);}
+                    }
+                    Different(correction,authorizedBinding,2,4,sourceMac,"rectification confirmation commitment key version bound");
+                    Different(correction,authorizedBinding,1,5,sourceMac,"rectification confirmation replacement key version bound");
+                    var otherMac=(byte[])sourceMac.Clone();otherMac[0]^=1;
+                    Different(correction,authorizedBinding,1,4,otherMac,"rectification confirmation source MAC bound");
+                    Different(correction,authorizedBinding with {ReplacementEvidenceId=Guid.NewGuid()},1,4,sourceMac,
+                        "rectification confirmation replacement reference bound");
+                    Different(correction,authorizedBinding with {ProfileUpdatedAtUtc=authorizedBinding.ProfileUpdatedAtUtc.AddTicks(-10)},1,4,sourceMac,
+                        "rectification confirmation prior profile version bound");
+                    Different(correction with {Authority=correction.Authority with {ApprovalEvidenceId=Guid.NewGuid()}},authorizedBinding,1,4,sourceMac,
+                        "rectification confirmation authority approval bound");
+                    Different(correction with {Recipient=correction.Recipient with {VerificationEvidenceId=Guid.NewGuid()}},authorizedBinding,1,4,sourceMac,
+                        "rectification confirmation recipient verification bound");
+                    check(Intent(correction with {Proof=correction.Proof! with {SessionId=Guid.NewGuid()}},authorizedBinding,1,4,sourceMac) is null,
+                        "rectification confirmation foreign proof denied");
+                    check(Intent(correction with {Basis=correction.Basis with {Hold=C06PrivacyHold.Active}},authorizedBinding,1,4,sourceMac) is null,
+                        "rectification confirmation active hold denied");
+                    check(Intent(correction,authorizedBinding,0,4,sourceMac) is null,
+                        "rectification confirmation invalid version denied");
+                    check(C06ProfileRectificationCommitment.ConfirmationIntent(new byte[32],correction,authorizedBinding,1,4,sourceMac) is null,
+                        "rectification confirmation zero key denied");
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(intentKey);CryptographicOperations.ZeroMemory(sourceMac);
+                    if(prepIntent is not null)CryptographicOperations.ZeroMemory(prepIntent);
+                    if(confirmedIntent is not null)CryptographicOperations.ZeroMemory(confirmedIntent);
+                }
+
             }
             finally{CryptographicOperations.ZeroMemory(authorizedEnvelope);}
 
