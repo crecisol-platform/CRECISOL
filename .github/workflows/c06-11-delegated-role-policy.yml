@@ -116,6 +116,8 @@ on:
       - 'database/tests/c06_11_privacy_notice_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyNotice.cs'
       - 'backend/tests/Crecisol.C06Delegation.FlowTests/PrivacyNoticeFixture.cs'
+      - 'backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs'
+      - 'database/tests/c06_11_profile_rectification_flow_fixture.sh'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeHttpContract.cs'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeWriteHttpContract.cs'
       - 'docs/c06/C06_11_CATALOGO_PUBLICACION_AVISOS_V1.json'
@@ -315,6 +317,7 @@ jobs:
       - run: bash -n database/tests/c06_11_privacy_review_mfa_fixture.sh
       - run: bash -n database/tests/c06_11_privacy_resolution_sources_fixture.sh
       - run: bash -n database/tests/c06_11_privacy_notice_fixture.sh
+      - run: bash -n database/tests/c06_11_profile_rectification_flow_fixture.sh
       - run: bash -n database/tests/c06_11_profile_rectification_source_fixture.sh
       - run: C06_DELEGATION_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: C06_OWNER_ROLE_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh

@@ -27,7 +27,7 @@ PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRect
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs"}
 PATHS=PATHS | {"database/migrations/044_c06_profile_rectification_replacement.sql","database/migrations/044_c06_profile_rectification_replacement.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs"}
 PATHS=PATHS | {"database/migrations/045_c06_profile_rectification_execution.sql","database/migrations/045_c06_profile_rectification_execution.down.sql"}
-PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationTerminal.cs","backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationKeys.cs"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationTerminal.cs","backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationKeys.cs","backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs","database/tests/c06_11_profile_rectification_flow_fixture.sh"}
 PATHS=PATHS | {"database/migrations/043_c06_profile_rectification_source.sql","database/migrations/043_c06_profile_rectification_source.down.sql","database/tests/c06_11_profile_rectification_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/ProfileRectificationSourcesFixture.cs"}
 
@@ -1815,6 +1815,21 @@ def main():
 
 
 
+    rectification_flow_test=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs").read_text(encoding="utf-8")
+    rectification_flow_fixture=(ROOT/"database/tests/c06_11_profile_rectification_flow_fixture.sh").read_text(encoding="utf-8")
+    for invariant in ("rectification genuine intake MFA","rectification genuine assessment MFA",
+                      "rectification independent attestation MFA","rectification exact source staged",
+                      "rectification authenticated replacement staged","rectification invalid TOTP preserves all state",
+                      "rectification late failure rolls back CAS MFA audit execution and publication",
+                      "rectification concurrent confirmation succeeds once","rectification only approved name changes",
+                      "rectification exact photo bytes preserved","rectification replay preserves committed state"):
+        need(invariant in rectification_flow_test,"rectification actual flow oracle missing "+invariant)
+    need('source "$ROOT/database/tests/c06_11_profile_rectification_flow_fixture.sh"' in notice_fixture and
+         "await ProfileRectificationFlowFixture.Run();" in notice_runner and
+         "bash -n database/tests/c06_11_profile_rectification_flow_fixture.sh" in workflow and
+         "populated rectification execution reversal denied" in rectification_flow_fixture and
+         "SHOW GRANTS FOR 'c05_identity_local_runtime'" in rectification_flow_fixture,
+         "rectification positive isolated fixture must execute after historical source oracles")
     rectification_keys=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationKeys.cs").read_text(encoding="utf-8")
     for invariant in ("CloneFor(params byte[][] operationalKeys)","CryptographicOperations.FixedTimeEquals",
                       "ObjectDisposedException.ThrowIf","CryptographicOperations.ZeroMemory",
