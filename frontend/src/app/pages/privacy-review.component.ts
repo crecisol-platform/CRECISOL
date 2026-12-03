@@ -20,7 +20,7 @@ import {OperationFeedbackComponent} from '../ui/feedback/operation-feedback.comp
 @Component({
   selector:'cs-privacy-review,cs-privacy-notice-resolver,cs-privacy-profile-resolver,cs-privacy-rectification-resolver,cs-privacy-photo-minimization-resolver',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,
   imports:[InstitutionalModalComponent,InstitutionalStateComponent,OperationFeedbackComponent],
-  host:{'[class.review-host-visible]':'available()'},
+  host:{'[class.review-host-visible]':'available()','(window:pagehide)':'onPageHide()','(window:pageshow)':'onPageShow($event)'},
   templateUrl:'./privacy-review.component.html',styleUrl:'./privacy-review.component.css'
 })
 export class PrivacyReviewComponent implements OnDestroy{
@@ -84,6 +84,7 @@ export class PrivacyReviewComponent implements OnDestroy{
   private expiryTimer:ReturnType<typeof setTimeout>|undefined;
   private refreshOnClose=false;
   private destroyed=false;
+  private suspended=false;
 
   constructor(){
     effect(()=>{
@@ -91,13 +92,22 @@ export class PrivacyReviewComponent implements OnDestroy{
       untracked(()=>{
         this.reset();
         this.context=context;this.workflowMode=mode;
-        if(state==='authenticated')void this.probe();
+        if(state==='authenticated'&&!this.suspended)void this.probe();
       });
     });
   }
   ngOnDestroy():void{this.destroyed=true;this.reset();}
+  // A cached document must not keep private metadata, a pending MFA proof or a receipt.
+  // Restoration starts a fresh authorization probe, never a replay of a write.
+  onPageHide():void{this.suspended=true;this.reset();}
+  onPageShow(event:PageTransitionEvent):void{
+    if(this.destroyed||!event.persisted)return;
+    this.suspended=false;this.reset();
+    this.context=this.identity.delegationContext();this.workflowMode=this.mode();
+    if(this.identity.state()==='authenticated')void this.probe();
+  }
   private current(g:number):boolean{
-    return !this.destroyed&&g===this.generation&&this.identity.state()==='authenticated'&&
+    return !this.destroyed&&!this.suspended&&g===this.generation&&this.identity.state()==='authenticated'&&
       this.context===this.identity.delegationContext()&&this.workflowMode===this.mode();
   }
   private reset():void{
