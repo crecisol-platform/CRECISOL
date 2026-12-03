@@ -1625,6 +1625,12 @@ def main():
     replacement_down=(ROOT/"database/migrations/044_c06_profile_rectification_replacement.down.sql").read_text(encoding="utf-8")
     replacement_provider=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs").read_text(encoding="utf-8")
     replacement_exec=cycle_executable(replacement_up)
+    replacement_trigger_names=set(re.findall(r"\bCREATE\s+TRIGGER\s+(\w+)",replacement_exec,re.I))
+    previous_privacy_triggers=set(re.findall(r"\bCREATE\s+TRIGGER\s+(\w+)",
+        cycle_executable((ROOT/"database/migrations/032_c06_privacy_resolution_evidence.sql").read_text(encoding="utf-8"))+rectification_exec,re.I))
+    need(replacement_trigger_names=={"trg_c06_prreplace_insert","trg_c06_prreplace_no_update","trg_c06_prreplace_no_delete"}
+         and replacement_trigger_names.isdisjoint(previous_privacy_triggers),
+         "replacement triggers must not collide with recipient/source ledger")
     need(set(re.findall(r"\bCREATE\s+TABLE\s+(\w+)",replacement_exec,re.I))=={"c06_privacy_profile_rectification_replacement"} and
          no_authority_change(replacement_exec) and
          not re.search(r"\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|TRUNCATE)\b",replacement_exec,re.I),
@@ -1651,6 +1657,8 @@ def main():
                       "CanOverwriteWithoutPreservation(evidence.Basis,checkedAtUtc)","intent.Plan!=binding.Plan"):
         need(invariant in rectification_envelope,"replacement authorization invariant missing "+invariant)
     for invariant in ("replacement empty reversal","replacement rollback leaves no payload","replacement exact immutable envelope",
+                      "replacement exact distinct triggers installed","replacement reversal removes only its triggers",
+                      "replacement exact distinct triggers restored","replacement preserves all prior trigger definitions across apply/down/reapply",
                       "replacement denies all existing principals","run_rectification_replacement missing",
                       "run_rectification_replacement current","run_rectification_replacement withdrawn",
                       "replacement populated reversal preserves envelope"):

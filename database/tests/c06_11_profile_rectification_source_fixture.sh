@@ -15,11 +15,26 @@ apply "$rect_up"
 rect_replacement_up="$ROOT/database/migrations/044_c06_profile_rectification_replacement.sql"
 rect_replacement_down="$ROOT/database/migrations/044_c06_profile_rectification_replacement.down.sql"
 rect_replacement_table="c06_privacy_profile_rectification_replacement"
+# Trigger identifiers are unique across the MySQL schema, not only a table.
+# Preserve all prior trigger definitions, including the recipient ledger's
+# trg_c06_prr_insert and trg_c06_prr_no_delete, during apply/down/reapply.
+rect_old_triggers_sql="SELECT CONCAT(TRIGGER_NAME,':',EVENT_OBJECT_TABLE,':',ACTION_TIMING,':',EVENT_MANIPULATION,':',SHA2(ACTION_STATEMENT,256)) FROM information_schema.triggers WHERE trigger_schema=DATABASE() AND event_object_table<>'$rect_replacement_table' ORDER BY trigger_name"
+rect_replacement_triggers_sql="SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE() AND event_object_table='$rect_replacement_table' AND ((trigger_name='trg_c06_prreplace_insert' AND event_manipulation='INSERT') OR (trigger_name='trg_c06_prreplace_no_update' AND event_manipulation='UPDATE') OR (trigger_name='trg_c06_prreplace_no_delete' AND event_manipulation='DELETE')) AND action_timing='BEFORE'"
+rect_old_triggers="$(sql "$rect_old_triggers_sql")"
+[[ "$rect_old_triggers" == *"trg_c06_prr_insert:c06_privacy_resolution_recipient:BEFORE:INSERT:"* &&
+   "$rect_old_triggers" == *"trg_c06_prr_no_delete:c06_privacy_resolution_recipient:BEFORE:DELETE:"* ]]
 apply "$rect_replacement_up"
 assert "SELECT COUNT(*) FROM $rect_replacement_table" "0" "replacement has no seed"
+assert "$rect_replacement_triggers_sql" "3" "replacement exact distinct triggers installed"
+[[ "$(sql "$rect_old_triggers_sql")" == "$rect_old_triggers" ]]
 apply "$rect_replacement_down"
 assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='$rect_replacement_table'" "0" "replacement empty reversal"
+assert "$rect_replacement_triggers_sql" "0" "replacement reversal removes only its triggers"
+[[ "$(sql "$rect_old_triggers_sql")" == "$rect_old_triggers" ]]
 apply "$rect_replacement_up"
+assert "$rect_replacement_triggers_sql" "3" "replacement exact distinct triggers restored"
+[[ "$(sql "$rect_old_triggers_sql")" == "$rect_old_triggers" ]]
+echo "PASS C06-11 replacement preserves all prior trigger definitions across apply/down/reapply"
 assert "SELECT COUNT(*) FROM c06_privacy_review_provenance WHERE tenant_id=$T AND request_id=$Q2" "2" "rectification source uses genuine review MFA provenance"
 assert "SELECT COUNT(*) FROM c06_privacy_review_basis WHERE tenant_id=$T AND request_id=$Q2 AND hold_state=2 AND retention_state=3" "1" "rectification fixture preserves active hold and mandatory retention"
 

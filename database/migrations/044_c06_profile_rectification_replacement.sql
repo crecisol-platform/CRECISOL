@@ -11,19 +11,19 @@ CREATE TABLE c06_privacy_profile_rectification_replacement (
  replacement_envelope VARBINARY(285) NOT NULL,
  recorded_at_utc DATETIME(6) NOT NULL,
  PRIMARY KEY(tenant_id,request_id,plan_revision),
- UNIQUE KEY uq_c06_prr_replacement(tenant_id,replacement_evidence_id),
- CONSTRAINT fk_c06_prr_source FOREIGN KEY(tenant_id,request_id,plan_revision)
+ UNIQUE KEY uq_c06_prreplace_replacement(tenant_id,replacement_evidence_id),
+ CONSTRAINT fk_c06_prreplace_source FOREIGN KEY(tenant_id,request_id,plan_revision)
    REFERENCES c06_privacy_profile_rectification_source(tenant_id,request_id,plan_revision),
- CONSTRAINT fk_c06_prr_reference FOREIGN KEY(tenant_id,replacement_evidence_id)
+ CONSTRAINT fk_c06_prreplace_reference FOREIGN KEY(tenant_id,replacement_evidence_id)
    REFERENCES c06_privacy_profile_rectification_source(tenant_id,replacement_evidence_id),
- CONSTRAINT ck_c06_prr_ref CHECK(plan_revision>0 AND encryption_key_version>0
+ CONSTRAINT ck_c06_prreplace_ref CHECK(plan_revision>0 AND encryption_key_version>0
    AND replacement_evidence_id<>UNHEX(REPEAT('00',16))),
- CONSTRAINT ck_c06_prr_envelope CHECK(OCTET_LENGTH(replacement_envelope)=285
+ CONSTRAINT ck_c06_prreplace_envelope CHECK(OCTET_LENGTH(replacement_envelope)=285
    AND SUBSTRING(replacement_envelope,1,1)=X'01')
 ) ENGINE=InnoDB;
 
 DELIMITER $$
-CREATE TRIGGER trg_c06_prr_insert BEFORE INSERT ON c06_privacy_profile_rectification_replacement FOR EACH ROW
+CREATE TRIGGER trg_c06_prreplace_insert BEFORE INSERT ON c06_privacy_profile_rectification_replacement FOR EACH ROW
 BEGIN
  IF NEW.recorded_at_utc>UTC_TIMESTAMP(6)
  OR EXISTS(SELECT 1 FROM c06_privacy_profile_rectification_replacement prior
@@ -65,8 +65,8 @@ BEGIN
        AND ne.request_id=p.request_id AND ne.revision>p.attestation_revision))
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 rectification replacement scope or version denied'; END IF;
 END$$
-CREATE TRIGGER trg_c06_prr_no_update BEFORE UPDATE ON c06_privacy_profile_rectification_replacement FOR EACH ROW
+CREATE TRIGGER trg_c06_prreplace_no_update BEFORE UPDATE ON c06_privacy_profile_rectification_replacement FOR EACH ROW
 BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 rectification replacement immutable'; END$$
-CREATE TRIGGER trg_c06_prr_no_delete BEFORE DELETE ON c06_privacy_profile_rectification_replacement FOR EACH ROW
+CREATE TRIGGER trg_c06_prreplace_no_delete BEFORE DELETE ON c06_privacy_profile_rectification_replacement FOR EACH ROW
 BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 rectification replacement history requires approved retention'; END$$
 DELIMITER ;
