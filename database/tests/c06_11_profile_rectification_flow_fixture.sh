@@ -11,10 +11,13 @@ for i in 0 1 2 3; do
   rect_login="$(openssl rand -hex 32)"
   rect_accounts+=("$rect_actor")
   rect_members+=("$rect_member")
-  sql "INSERT INTO c05_identity_account(account_id,login_lookup_hmac,mailbox_ciphertext,mailbox_nonce,mailbox_tag,mailbox_key_version,password_phc,mailbox_verified_at_utc,account_state,created_at_utc,updated_at_utc)
-   VALUES(UNHEX('$rect_actor'),UNHEX('$rect_login'),X'00',REPEAT(X'00',12),REPEAT(X'00',16),1,'synthetic',UTC_TIMESTAMP(6),1,UTC_TIMESTAMP(6));
+  sql "START TRANSACTION;
+   INSERT INTO c05_identity_account(account_id,login_lookup_hmac,mailbox_ciphertext,mailbox_nonce,mailbox_tag,mailbox_key_version,password_phc,mailbox_verified_at_utc,account_state,created_at_utc,updated_at_utc)
+   VALUES(UNHEX('$rect_actor'),UNHEX('$rect_login'),X'00',REPEAT(X'00',12),REPEAT(X'00',16),1,'synthetic',UTC_TIMESTAMP(6),1,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6));
    INSERT INTO c05_identity_membership(tenant_id,membership_id,account_id,membership_state,role_code,granted_at_utc,expires_at_utc,created_at_utc)
-   VALUES($T,UNHEX('$rect_member'),UNHEX('$rect_actor'),1,'MEMBER',UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,UTC_TIMESTAMP(6)+INTERVAL 1 DAY,UTC_TIMESTAMP(6));"
+   VALUES($T,UNHEX('$rect_member'),UNHEX('$rect_actor'),1,'MEMBER',UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,UTC_TIMESTAMP(6)+INTERVAL 1 DAY,UTC_TIMESTAMP(6));
+   COMMIT;"
+  assert "SELECT COUNT(*) FROM c05_identity_account a JOIN c05_identity_membership m ON m.account_id=a.account_id WHERE a.account_id=UNHEX('$rect_actor') AND m.tenant_id=$T AND m.membership_id=UNHEX('$rect_member') AND a.created_at_utc=a.updated_at_utc AND a.account_state=1 AND m.membership_state=1 AND m.expires_at_utc>UTC_TIMESTAMP(6)" "1" "rectification synthetic identity and membership committed $i"
 done
 # Existing disposable notice principals previously proved unable to read
 # these tables. Grant only the exact new privileges now, in the isolated DB.

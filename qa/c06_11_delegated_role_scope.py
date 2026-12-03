@@ -1820,6 +1820,27 @@ def main():
 
     rectification_flow_test=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs").read_text(encoding="utf-8")
     rectification_flow_fixture=(ROOT/"database/tests/c06_11_profile_rectification_flow_fixture.sh").read_text(encoding="utf-8")
+    # Both synthetic identity inserts must be structurally complete before
+    # running the real MySQL fixture. Count commas only outside function calls.
+    def rectification_sql_arity(value):
+        depth=0
+        count=1
+        for char in value:
+            if char=="(": depth+=1
+            elif char==")": depth-=1
+            elif char=="," and depth==0: count+=1
+            need(depth>=0,"rectification seed unbalanced SQL expression")
+        need(depth==0,"rectification seed unbalanced SQL expression")
+        return count
+    rect_seed=re.findall(r"INSERT INTO (c05_identity_account|c05_identity_membership)\(([^\n]+)\)\s*VALUES\(([^\n]+)\);",rectification_flow_fixture)
+    need(len(rect_seed)==2 and {table for table,_,_ in rect_seed}=={"c05_identity_account","c05_identity_membership"},
+         "rectification seed must insert both exact synthetic identity rows")
+    for table,columns,values in rect_seed:
+        need(rectification_sql_arity(columns)==rectification_sql_arity(values),
+             "rectification seed column/value count mismatch "+table)
+    need("START TRANSACTION;" in rectification_flow_fixture and "COMMIT;" in rectification_flow_fixture and
+         "rectification synthetic identity and membership committed" in rectification_flow_fixture,
+         "rectification seed must commit and verify each synthetic membership")
     for invariant in ("rectification genuine intake MFA","rectification genuine assessment MFA",
                       "rectification independent attestation MFA","rectification exact source staged",
                       "rectification authenticated replacement staged","rectification invalid TOTP preserves all state",
