@@ -1190,6 +1190,33 @@ internal static class PrivacyNoticeFixture
             Check(await ProfileEvents()==1&&await ProfileConsumed()==1&&!Equals(paCounter,await Counter())&&await ProfileSuccessAudit()==1,
                 "profile one immutable publication and one real MFA proof");
             Console.WriteLine($"PASS C06-11 PROFILE ACCESS MFA MYSQL cumulative checks={checks}; isolated profile only");
+            const string rectPrepare="privacy/profile-rectification/prepare",rectConfirm="privacy/profile-rectification/confirm";
+            const string rectFlag="CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED";
+            var rectKeys=Enumerable.Range(0,4).Select(_=>RandomNumberGenerator.GetBytes(32)).ToArray();
+            try
+            {
+                using var config=new Crecisol.Infrastructure.Authorization.C06ProfileRectificationKeys(
+                    1,rectKeys[0],1,rectKeys[1],rectKeys[2],rectKeys[3]);
+                using var rectFlow=new MySqlOperationalIdentityFlow(runtime.ConnectionString,tokenKey,encryption,login,
+                    crypto,new OperationalPasskeyCrypto(),mailbox,config);
+                Environment.SetEnvironmentVariable(rectFlag,null);
+                Check(!(await Call(rectPrepare,paCurrent,4,target:rectFlow)).Allowed,"rectification default disabled");
+                Environment.SetEnvironmentVariable(rectFlag,"true");
+                Check(!(await Call(rectPrepare,paCurrent,4)).Allowed,"rectification enabled without keys denied");
+                Check(!(await Call(rectPrepare,paCurrent,4,target:rectFlow)).Allowed,"rectification cannot reuse access authority");
+                Check(!(await Call(rectConfirm,Confirm(paCurrent,paProof2,Code(2)),4,target:rectFlow)).Allowed,
+                    "rectification cannot consume access confirmation");
+                Check(!(await Call(rectPrepare,paCurrent,4,host:"delegation-b.example.test",target:rectFlow)).Allowed,
+                    "rectification foreign tenant denied");
+                using(var response=await profileResolverWire.Send(rectPrepare,paCurrent,tokens[4]))
+                    Check(response.StatusCode==HttpStatusCode.NotFound,"rectification no HTTP route even with keys and flag");
+                Check(await ProfileEvents()==1&&await ProfileConsumed()==1,"rectification denials preserve access proof and event");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(rectFlag,null);
+                foreach(var key in rectKeys)CryptographicOperations.ZeroMemory(key);
+            }
 
         }
         finally

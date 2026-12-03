@@ -5,9 +5,54 @@ using System.Security.Cryptography;
 
 internal static class PrivacyResolutionContracts
 {
+    private static void TestRectificationKeyConfiguration(Action<bool,string> check)
+    {
+        var keys=Enumerable.Range(0,8).Select(_=>RandomNumberGenerator.GetBytes(32)).ToArray();
+        void Denied(Action action,string label)
+        {
+            try{action();}
+            catch(InvalidOperationException){check(true,label);return;}
+            check(false,label);
+        }
+        try
+        {
+            using var config=new C06ProfileRectificationKeys(3,keys[0],7,keys[1],keys[2],keys[3]);
+            using var copy=config.CloneFor(keys[4],keys[5],keys[6],keys[7]);
+            check(copy.CommitmentVersion==3&&copy.ReplacementVersion==7&&
+                copy.Commitment.Span.SequenceEqual(keys[0]),"rectification keys exact versioned composition");
+            for(int i=0;i<4;i++)
+            {
+                var reused=keys.Skip(4).ToArray();reused[i]=keys[i];
+                Denied(()=>{using var invalid=config.CloneFor(reused);},"rectification keys reject identity key reuse "+i);
+            }
+            Denied(()=>{using var invalid=new C06ProfileRectificationKeys(0,keys[0],7,keys[1],keys[2],keys[3]);},
+                "rectification keys reject zero version");
+            Denied(()=>{using var invalid=new C06ProfileRectificationKeys(3,keys[0],7,keys[1],keys[2],keys[2]);},
+                "rectification keys reject cross-purpose reuse");
+            Denied(()=>{using var invalid=new C06ProfileRectificationKeys(3,keys[0],7,new byte[32],keys[2],keys[3]);},
+                "rectification keys reject zero material");
+            var old=keys[0].ToArray();
+            try
+            {
+                keys[0][0]^=1;
+                check(config.Commitment.Span.SequenceEqual(old)&&copy.Commitment.Span.SequenceEqual(old),
+                    "rectification keys reject caller alias mutation");
+                var owned=config.Commitment;
+                config.Dispose();
+                check(owned.Span.IndexOfAnyExcept((byte)0)<0&&copy.Commitment.Span.SequenceEqual(old),
+                    "rectification keys zero owned copy without zeroing other owner");
+                Denied(()=>{using var invalid=config.CloneFor(keys[4],keys[5],keys[6],keys[7]);},
+                    "rectification keys disposed configuration denied");
+            }
+            finally{CryptographicOperations.ZeroMemory(old);}
+        }
+        finally{foreach(var key in keys)CryptographicOperations.ZeroMemory(key);}
+    }
+
     internal static void Run(Action<bool,string> check,C06LockedPrivacyReviewEvidence review,
         C06LockedPrivacyReviewEvidence attesting)
     {
+        TestRectificationKeyConfiguration(check);
         var now=review.NowUtc;var tenant=review.Identity.TenantId;
         var resolver=TenantActorId.From(Guid.NewGuid());var member=Guid.NewGuid();var factor=Guid.NewGuid();
         var session=Guid.NewGuid();

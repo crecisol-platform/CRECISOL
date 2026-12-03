@@ -72,6 +72,9 @@ public sealed partial class MySqlOperationalIdentityFlow
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         if (r.Operation is "privacy/profile-access/catalog" or "privacy/profile-access/inspect" or "privacy/profile-access/prepare" or "privacy/profile-access/confirm" or "privacy/profile-access/read")
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        // Internal-only exact rectification: no route or normative grant.
+        if (r.Operation is "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm")
+            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         // Laboratory role administration: no normative grant.
         if (r.Operation == "owner/roles/catalog")
             return await C06OwnerRoleCatalogRead(u,tenant,actor,account,member,session,factor,idle,r,ct);

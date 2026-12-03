@@ -27,7 +27,7 @@ PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRect
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs"}
 PATHS=PATHS | {"database/migrations/044_c06_profile_rectification_replacement.sql","database/migrations/044_c06_profile_rectification_replacement.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs"}
 PATHS=PATHS | {"database/migrations/045_c06_profile_rectification_execution.sql","database/migrations/045_c06_profile_rectification_execution.down.sql"}
-PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationTerminal.cs"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationTerminal.cs","backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationKeys.cs"}
 PATHS=PATHS | {"database/migrations/043_c06_profile_rectification_source.sql","database/migrations/043_c06_profile_rectification_source.down.sql","database/tests/c06_11_profile_rectification_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationSources.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/ProfileRectificationSourcesFixture.cs"}
 
@@ -488,6 +488,9 @@ HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityM
 
 HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].extend([["  type PrivacyNoticeReceipt, type NoticePage, type NoticeCandidate, type NoticePublicationIntent, type NoticeOutcome } from './privacy-notice-client.model';","  type PrivacyNoticeReceipt, type NoticePage, type NoticeCandidate, type NoticePublicationIntent, type NoticeOutcome,\n  decodeProfileResolverCandidate, decodeProfileResolverPage, decodeProfileResolverReceipt,\n  type ProfileResolverCandidate, type ProfileResolverPage, type ProfileResolverReceipt } from './privacy-notice-client.model';"],["privacyDecisionPost(scope:'review'|'notice',","privacyDecisionPost(scope:'review'|'notice'|'profile-access',"],["  async readPrivate(branchId: string, resourceId: string): Promise<void> {","  async privacyProfileResolverCatalog(cursor:string):Promise<ProfileResolverPage>{\n    return decodeProfileResolverPage(await this.privacyDecisionPost('profile-access','catalog',{cursor}),cursor);\n  }\n  async privacyProfileResolverInspect(requestId:string):Promise<ProfileResolverCandidate>{\n    const result=decodeProfileResolverCandidate(await this.privacyDecisionPost('profile-access','inspect',{requestId}));\n    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('profile_publication_invalid');\n    return result;\n  }\n  async privacyProfileResolverPrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{\n    return decodeDelegationChallenge(await this.privacyDecisionPost('profile-access','prepare',intent));\n  }\n  async privacyProfileResolverConfirm(intent:NoticePublicationIntent,challenge:string,code:string):Promise<ProfileResolverReceipt>{\n    return decodeProfileResolverReceipt(await this.privacyDecisionPost('profile-access','confirm',{...intent,challenge,code}),intent);\n  }\n\n  async readPrivate(branchId: string, resourceId: string): Promise<void> {"]])
 HISTORICAL_EDITS["frontend/src/app/pages/identity-workspace.component.html"].append(["  <cs-privacy-notice-resolver mode=\"notice\" />","  <cs-privacy-notice-resolver mode=\"notice\" />\n  <cs-privacy-profile-resolver mode=\"profile\" />"])
+
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].extend([["    private readonly byte[] tokenKey, encryptionKey, loginKey, mailboxHmacKey;","    private readonly byte[] tokenKey, encryptionKey, loginKey, mailboxHmacKey;\n    private readonly Crecisol.Infrastructure.Authorization.C06ProfileRectificationKeys? rectificationKeys;"],["    public async Task<OperationalIdentityResult> ExecuteAsync(OperationalIdentityRequest request, CancellationToken ct)","    // Explicit server-only composition, not registered in the default API.\n    public MySqlOperationalIdentityFlow(string trustedDsn, byte[] tokenKey,\n        byte[] encryptionKey, byte[] loginKey, IOperationalIdentityCrypto crypto, IOperationalPasskeyCrypto passkeys,\n        byte[] mailboxHmacKey, Crecisol.Infrastructure.Authorization.C06ProfileRectificationKeys rectificationKeys)\n        : this(trustedDsn,tokenKey,encryptionKey,loginKey,crypto,passkeys,mailboxHmacKey)\n    {\n        try\n        {\n            ArgumentNullException.ThrowIfNull(rectificationKeys);\n            this.rectificationKeys=rectificationKeys.CloneFor(this.tokenKey,this.encryptionKey,this.loginKey,this.mailboxHmacKey);\n        }\n        catch\n        {\n            Dispose();\n            throw;\n        }\n    }\n\n    public async Task<OperationalIdentityResult> ExecuteAsync(OperationalIdentityRequest request, CancellationToken ct)"],["            or \"privacy/profile-access/catalog\" or \"privacy/profile-access/inspect\" or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\"","            or \"privacy/profile-access/catalog\" or \"privacy/profile-access/inspect\" or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\"\n            or \"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\""],["        CryptographicOperations.ZeroMemory(mailboxHmacKey);","        CryptographicOperations.ZeroMemory(mailboxHmacKey);\n        rectificationKeys?.Dispose();"],["        public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyResolutionSources PrivacyResolutionSources() => new(db, tx);","        public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyResolutionSources PrivacyResolutionSources() => new(db, tx);\n        public Crecisol.Infrastructure.Authorization.MySqlC06ProfileRectificationWriter RectificationWriter(Func<byte[],string,byte[]> protect,Func<byte[],string,byte[]> unprotect) => new(db,tx,protect,unprotect);\n        public Crecisol.Infrastructure.Authorization.MySqlC06ProfileRectificationTerminal RectificationTerminal(Func<byte[],string,byte[]> protect,Func<byte[],string,byte[]> unprotect) => new(db,tx,protect,unprotect);"]])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].extend([["        // Laboratory role administration: no normative grant.","        // Internal-only exact rectification: no route or normative grant.\n        if (r.Operation is \"privacy/profile-rectification/prepare\" or \"privacy/profile-rectification/confirm\")\n            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);\n        // Laboratory role administration: no normative grant."]])
 
 def main():
     historical_product_end()
@@ -1811,6 +1814,31 @@ def main():
 
 
 
+
+    rectification_keys=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationKeys.cs").read_text(encoding="utf-8")
+    for invariant in ("CloneFor(params byte[][] operationalKeys)","CryptographicOperations.FixedTimeEquals",
+                      "ObjectDisposedException.ThrowIf","CryptographicOperations.ZeroMemory",
+                      "CommitmentVersion","ReplacementVersion"):
+        need(invariant in rectification_keys,"rectification key boundary missing "+invariant)
+    for invariant in ("rectification keys exact versioned composition","rectification keys reject identity key reuse",
+                      "rectification keys reject caller alias mutation","rectification keys zero owned copy",
+                      "rectification keys disposed configuration denied"):
+        need(invariant in resolution_tests,"rectification key oracle missing "+invariant)
+    for invariant in ("CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED",
+                      "rectification&&handler!=C06ProfileRectificationPolicy.Handler",
+                      "RectificationWriter(Protect,Unprotect).PrepareIntentAsync",
+                      "RectificationTerminal(Protect,Unprotect).StageAndPublishAsync",
+                      "reread!=applied","c06-privacy-rectification-challenge"):
+        need(invariant in notice_flow,"rectification integration invariant missing "+invariant)
+    for before,after in (("RectificationWriter(Protect,Unprotect).PrepareIntentAsync","AcceptTotp(u,actor,stepFactor,selection.Code!,activate:false)"),
+                         ("UPDATE c06_privacy_notice_confirmation SET consumed_at_utc=@now,accepted_step=@step","RectificationTerminal(Protect,Unprotect).StageAndPublishAsync")):
+        need(notice_flow.index(before)<notice_flow.index(after),"rectification MFA/effect order drift")
+    need("privacy/profile-rectification/" not in transport,"rectification must remain without HTTP")
+    for invariant in ("rectification default disabled","rectification enabled without keys denied",
+                      "rectification cannot reuse access authority","rectification cannot consume access confirmation",
+                      "rectification foreign tenant denied","rectification no HTTP route even with keys and flag",
+                      "rectification denials preserve access proof and event"):
+        need(invariant in notice_test,"rectification integration negative oracle missing "+invariant)
 
     profile_sql=(ROOT/"database/migrations/042_c06_privacy_profile_access.sql").read_text(encoding="utf-8")
     profile_down=(ROOT/"database/migrations/042_c06_privacy_profile_access.down.sql").read_text(encoding="utf-8")
