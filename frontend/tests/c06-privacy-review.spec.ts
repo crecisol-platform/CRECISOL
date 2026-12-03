@@ -708,6 +708,8 @@ for(const viewport of sizes)for(const denied of [false,true])test('C06 photo min
     await expect(d.getByText(/No se pudo confirmar el resultado/)).toBeVisible();
     await expect(field).toHaveCount(0);await expect(action).toHaveCount(0);
     await expect(s.getByText('Supresión registrada',{exact:true})).toHaveCount(0);
+    await expect(d.getByText('No uses códigos de recuperación para esta verificación. Si continúa el problema, contacta al responsable de seguridad.',{exact:true})).toBeVisible();
+    await expect(d.getByText(/utiliza una opción de recuperación disponible/)).toHaveCount(0);
     await capture(page,info,'photo-minimization-resolver-denied-'+viewport.width);
     await d.getByRole('button',{name:'Cerrar ventana'}).click();
     await expect(d).not.toBeVisible();

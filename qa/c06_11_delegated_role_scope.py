@@ -463,6 +463,7 @@ HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].extend([["
 HISTORICAL_EDITS["frontend/src/app/pages/identity-workspace.component.html"].append(["  <cs-privacy-review />","  <cs-privacy-review />\n  <cs-privacy-notice-resolver mode=\"notice\" />"])
 HISTORICAL_EDITS["frontend/src/app/ui/institutional-modal/institutional-modal.component.css"]=[[".cs-modal__step-announcement {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  padding: 0;\n  margin: -1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n  white-space: nowrap;\n  border: 0;\n}",".cs-modal__step-announcement {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  padding: 0;\n  margin: -1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n  white-space: nowrap;\n  border: 0;\n}\n\n/* C06-11: opt-in compact wizard for short desktop/landscape viewports.\n   The default institutional dialog, native focus trap, security copy,\n   scroll region and 44px dismissal targets remain unchanged. */\n@media (min-width: 900px) and (min-height: 561px) and (max-height: 900px) {\n  :host(.cs-modal-density-compact) .cs-modal[data-kind=\"wizard\"] {\n    width: min(calc(100% - 2rem), 52rem);\n    max-height: min(calc(100dvh - 2rem), 54rem);\n  }\n  :host(.cs-modal-density-compact) .cs-modal[data-kind=\"wizard\"] .cs-modal__header {\n    padding: .85rem 1.25rem;\n  }\n  :host(.cs-modal-density-compact) .cs-modal[data-kind=\"wizard\"] .cs-modal__description {\n    margin-top: .35rem;\n  }\n  :host(.cs-modal-density-compact) .cs-modal[data-kind=\"wizard\"] .cs-modal__content {\n    padding: .85rem 1.25rem;\n  }\n  :host(.cs-modal-density-compact) .cs-modal[data-kind=\"wizard\"] .cs-modal__stepper {\n    margin-bottom: .7rem;\n  }\n  :host(.cs-modal-density-compact) .cs-modal[data-kind=\"wizard\"] .cs-modal__steps > li {\n    padding: .5rem .7rem;\n  }\n  :host(.cs-modal-density-compact) .cs-modal[data-kind=\"wizard\"] .cs-modal__footer {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    gap: .75rem;\n    padding: .55rem 1.25rem;\n  }\n  :host(.cs-modal-density-compact) .cs-modal[data-kind=\"wizard\"] .cs-modal__footer span {\n    min-width: 0;\n    max-width: none;\n  }\n}"]]
 PATHS=PATHS | {"frontend/src/app/ui/institutional-modal/institutional-modal.component.css"}
+PATHS=PATHS | {"frontend/src/app/ui/feedback/operation-feedback.component.ts","frontend/src/app/ui/feedback/operation-feedback.component.html"}
 HISTORICAL_MODS=frozenset(HISTORICAL_EDITS) | {"qa/c06_02_role_model_audit.py"}
 
 def historical_product_end():
@@ -937,6 +938,16 @@ def main():
          '<cs-operation-feedback kind="error" [text]="message"' in review_template and
          '[error]="error()"' not in review_template,
          "review expiry and denials must use single operation-local feedback")
+    feedback_ui=(ROOT/"frontend/src/app/ui/feedback/operation-feedback.component.ts").read_text(encoding="utf-8")
+    feedback_template=(ROOT/"frontend/src/app/ui/feedback/operation-feedback.component.html").read_text(encoding="utf-8")
+    need("readonly errorGuidance = input('')" in feedback_ui and
+         "errorGuidance() || (context()" in feedback_template and
+         "errorGuidance=\"No uses códigos de recuperación para esta verificación. Si continúa el problema, contacta al responsable de seguridad.\"" in review_template and
+         "No uses códigos de recuperación para esta verificación. Si continúa el problema, contacta al responsable de seguridad." in review_spec and
+         "utiliza una opción de recuperación disponible/)).toHaveCount(0)" in review_spec and
+         all(p in workflow for p in ["frontend/src/app/ui/feedback/operation-feedback.component.ts","frontend/src/app/ui/feedback/operation-feedback.component.html"]),
+         "privacy denial guidance must match TOTP-only verification without changing unrelated defaults")
+
     need("unclippedPrepare(page)" in review_spec and "await expect(expired).toHaveCount(1)" in review_spec and
          "Fecha y versiones verificadas" in review_template and
          review_template.index("Preparar verificación")<review_template.index("Fecha y versiones verificadas"),

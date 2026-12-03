@@ -83,7 +83,8 @@
       <!-- Local asynchronous expiry is not a server submission result.
            Present all local errors here exactly once, even after proof cleanup. -->
       @if (error(); as message) {
-        <cs-operation-feedback kind="error" [text]="message" [context]="minimizationMode()?'Supresión protegida':rectificationMode()?'Rectificación protegida':publicationMode()?'Publicación protegida':'Evaluación protegida'" />
+        <cs-operation-feedback kind="error" [text]="message" [context]="minimizationMode()?'Supresión protegida':rectificationMode()?'Rectificación protegida':publicationMode()?'Publicación protegida':'Evaluación protegida'"
+          errorGuidance="No uses códigos de recuperación para esta verificación. Si continúa el problema, contacta al responsable de seguridad." />
       }
       @if (selected(); as row) {
         <div class="review-wizard">

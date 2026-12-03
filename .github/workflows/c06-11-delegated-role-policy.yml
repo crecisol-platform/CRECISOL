@@ -22,6 +22,8 @@ on:
       - 'frontend/src/app/identity/privacy-review-client.model.ts'
       - 'frontend/src/app/pages/privacy-review.component.ts'
       - 'frontend/src/app/pages/privacy-review.component.html'
+      - 'frontend/src/app/ui/feedback/operation-feedback.component.ts'
+      - 'frontend/src/app/ui/feedback/operation-feedback.component.html'
       - 'frontend/src/app/pages/privacy-review.component.css'
       - 'frontend/tests/c06-privacy-review.spec.ts'
       - 'frontend/src/app/ui/institutional-modal/institutional-modal.component.css'
