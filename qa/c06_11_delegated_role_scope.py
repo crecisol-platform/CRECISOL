@@ -24,6 +24,7 @@ PATHS=PATHS | {"database/migrations/042_c06_privacy_profile_access.sql","databas
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Domain/Authorization/C06ProfilePhotoMinimizationPolicy.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs"}
+PATHS=PATHS | {"database/migrations/046_c06_profile_photo_minimization_source.sql","database/migrations/046_c06_profile_photo_minimization_source.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationSources.cs","database/tests/c06_11_profile_photo_minimization_source_fixture.sh"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs"}
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs"}
@@ -1228,6 +1229,26 @@ def main():
     need("backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs" in workflow and
          'Link="C06ProfilePhotoMinimizationCommitment.cs"' in (ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/Crecisol.C06Delegation.ContractsTests.csproj").read_text(encoding="utf-8"),
          "photo minimization commitment exact code must run in contract gate")
+    photo_source=(ROOT/"database/migrations/046_c06_profile_photo_minimization_source.sql").read_text(encoding="utf-8")
+    photo_down=(ROOT/"database/migrations/046_c06_profile_photo_minimization_source.down.sql").read_text(encoding="utf-8")
+    photo_reader=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationSources.cs").read_text(encoding="utf-8")
+    photo_fixture=(ROOT/"database/tests/c06_11_profile_photo_minimization_source_fixture.sh").read_text(encoding="utf-8")
+    for invariant in ("q.right_code='erase'","p.effect_code=4","7F060011A00140008000000000000003",
+                      "b.hold_state=1","b.retention_state=1","b.applicability=1","pf.photo_state=2",
+                      "profile_commitment<>photo_commitment","trg_c06_ppms_no_update","trg_c06_ppms_no_delete"):
+        need(invariant in photo_source,"photo minimization source DDL boundary missing "+invariant)
+    need("IF EXISTS(SELECT 1 FROM c06_privacy_profile_photo_minimization_source)" in photo_down and
+         "history must be preserved" in photo_down,"photo minimization history rollback boundary")
+    for invariant in ("IsolationLevel.Serializable","LIMIT 1 FOR SHARE","q.right_code='erase'","p.effect_code=4",
+                      "MatchesSource(sourceKey.Span,source,lockedSnapshot,mac)","C06ProfilePhotoMinimizationPolicy.PlanAfterMfa"):
+        need(invariant in photo_reader,"photo minimization source reader boundary missing "+invariant)
+    for invariant in ("photo minimization source has no seed","photo minimization empty reversal",
+                      "photo minimization cannot reuse rectification source","photo minimization rejected source remains empty",
+                      "SHOW GRANTS FOR 'c05_identity_local_runtime'"):
+        need(invariant in photo_fixture,"photo minimization SQL oracle missing "+invariant)
+    need('source "$ROOT/database/tests/c06_11_profile_photo_minimization_source_fixture.sh"' in (ROOT/"database/tests/c06_11_privacy_notice_fixture.sh").read_text(encoding="utf-8") and
+         "bash -n database/tests/c06_11_profile_photo_minimization_source_fixture.sh" in workflow and all(p in workflow for p in ["database/migrations/046_c06_profile_photo_minimization_source.sql","database/migrations/046_c06_profile_photo_minimization_source.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationSources.cs","database/tests/c06_11_profile_photo_minimization_source_fixture.sh"]),
+         "photo minimization source gate missing")
     rectification_binding=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs").read_text(encoding="utf-8")
     for invariant in ('"CRECISOL/C06/profile-rectification-source/v1"u8',
                       "V(b.Plan);V(b.Target);V(b.Handler);","G(b.ReplacementEvidenceId)",
