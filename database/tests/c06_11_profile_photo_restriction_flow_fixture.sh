@@ -6,6 +6,47 @@ gate_up="$ROOT/database/migrations/050_c06_profile_photo_restriction_gate.sql"
 gate_down="$ROOT/database/migrations/050_c06_profile_photo_restriction_gate.down.sql"
 gate_column="SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='c05_identity_scoped_profile' AND column_name='c06_photo_restriction_gate_version' AND extra='VIRTUAL GENERATED'"
 assert "$gate_column" "0" "restriction gate absent before migration"
+# Prove the exclusive maintenance protocol on this disposable database.
+# A pre-050 process using the OLD principal must be unable to read, even
+# with a previously authenticated connection. Do not reuse its credentials
+# for the upgraded runtime. This is a test, not production provisioning.
+legacy_photo_password="$(openssl rand -hex 24)"
+sql "CREATE USER 'c06_photo_legacy_cutover_test'@'localhost' IDENTIFIED BY '$legacy_photo_password';
+     GRANT 'c05_identity_local_runtime' TO 'c06_photo_legacy_cutover_test'@'localhost';
+     SET DEFAULT ROLE 'c05_identity_local_runtime' TO 'c06_photo_legacy_cutover_test'@'localhost';"
+legacy_photo_sql() {
+  docker exec -e "MYSQL_PWD=$legacy_photo_password" "$NAME" mysql --protocol=SOCKET --skip-reconnect --connect-timeout=5 \
+    -uc06_photo_legacy_cutover_test -N -B -D crecisol_c05 -e "$1"
+}
+legacy_count="$(legacy_photo_sql "SELECT COUNT(*) FROM c05_identity_scoped_profile")"
+[[ "$legacy_count" =~ ^[0-9]+$ ]]
+echo "PASS C06-11 D legacy principal has ordinary profile access before fence"
+legacy_photo_sql "START TRANSACTION; SELECT COUNT(*) FROM c05_identity_scoped_profile; SELECT SLEEP(45); SELECT COUNT(*) FROM c05_identity_scoped_profile; COMMIT" >/dev/null 2>&1 &
+legacy_photo_pid=$!
+legacy_photo_connection=""
+for _ in $(seq 1 100); do
+  legacy_photo_connection="$(sql "SELECT ID FROM information_schema.PROCESSLIST WHERE USER='c06_photo_legacy_cutover_test' AND INFO LIKE 'SELECT SLEEP(%'")"
+  [[ "$legacy_photo_connection" =~ ^[0-9]+$ ]] && break
+  sleep 0.1
+done
+[[ "$legacy_photo_connection" =~ ^[0-9]+$ ]]
+# Lock first: no new connection may race the drain of existing sessions.
+sql "ALTER USER 'c06_photo_legacy_cutover_test'@'localhost' ACCOUNT LOCK"
+assert "SELECT account_locked FROM mysql.user WHERE User='c06_photo_legacy_cutover_test' AND Host='localhost'" "Y" "legacy principal locked before cutover"
+assert_legacy_photo_locked() {
+  local error
+  if error="$(legacy_photo_sql "SELECT COUNT(*) FROM c05_identity_scoped_profile" 2>&1)"; then
+    echo "FAIL C06-11 D legacy connection reopened after fence" >&2; exit 1
+  fi
+  [[ "$error" == *"ERROR 3118 "* ]] || { echo "FAIL C06-11 D unexpected legacy account lock error" >&2; exit 1; }
+  echo "PASS C06-11 D legacy reconnect denied by locked principal"
+}
+assert_legacy_photo_locked
+sql "KILL CONNECTION $legacy_photo_connection"
+if wait "$legacy_photo_pid"; then echo "FAIL C06-11 D legacy transaction survived connection drain" >&2; exit 1; fi
+assert "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER='c06_photo_legacy_cutover_test'" "0" "legacy sessions drained before schema change"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation c JOIN c06_privacy_resolution_plan p ON p.tenant_id=c.tenant_id AND p.request_id=c.request_id AND p.revision=c.plan_revision AND p.plan_id=c.plan_id WHERE p.effect_code=5" "0" "no restriction proof before cutover"
+assert_legacy_photo_locked
 apply "$gate_up"
 assert "$gate_column" "1" "restriction gate schema capability installed"
 apply "$gate_down"
@@ -43,6 +84,13 @@ C06_PRIVACY_NOTICE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;U
 C06_PRIVACY_NOTICE_ROLLBACK_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_privacy_notice_rollback_test;Password=$notice_rollback_password;SslMode=None;Pooling=False" \
   dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj"
 assert "SELECT COUNT(*) FROM c06_privacy_profile_photo_restriction_execution" "1" "one genuine restriction ledger execution"
+# The existing MFA/HTTP fixture above is the positive upgraded runtime control.
+assert_legacy_photo_locked
+assert "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER='c06_photo_legacy_cutover_test'" "0" "legacy sessions absent after genuine restriction"
+assert "SELECT account_locked FROM mysql.user WHERE User='c06_photo_legacy_cutover_test' AND Host='localhost'" "Y" "legacy principal remains fenced"
+sql "DROP USER 'c06_photo_legacy_cutover_test'@'localhost'"
+unset legacy_photo_password legacy_photo_connection legacy_photo_pid legacy_count
+unset -f legacy_photo_sql assert_legacy_photo_locked
 assert "SELECT COUNT(*) FROM c06_privacy_notice_event" "5" "one additional restriction publication"
 assert "SELECT COUNT(*) FROM c06_privacy_notice_confirmation WHERE consumed_at_utc IS NOT NULL" "5" "one additional restriction MFA proof"
 assert "SELECT COUNT(*) FROM c06_privacy_review_provenance" "20" "two additional genuine restriction reviews"

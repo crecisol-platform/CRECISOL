@@ -2395,6 +2395,17 @@ def main():
     need("No compartas el código." in wizard_footer and "No compartas códigos ni partes." not in wizard_footer and
          "No compartas el código" in restriction_browser and "frontend/src/app/ui/institutional-modal/institutional-modal.component.html" in workflow,
          "wizard verification guidance or responsive regression missing")
+    for invariant in ("legacy principal has ordinary profile access before fence", "ACCOUNT LOCK",
+                      "KILL CONNECTION $legacy_photo_connection", "ERROR 3118",
+                      "legacy sessions drained before schema change", "no restriction proof before cutover",
+                      "legacy sessions absent after genuine restriction", "legacy principal remains fenced",
+                      "DROP USER 'c06_photo_legacy_cutover_test'@'localhost'"):
+        need(invariant in restriction_flow_fixture,"exclusive maintenance cutover oracle missing "+invariant)
+    need(restriction_flow_fixture.index("ACCOUNT LOCK")<restriction_flow_fixture.index("KILL CONNECTION $legacy_photo_connection")<
+         restriction_flow_fixture.index('apply "$gate_up"')<
+         restriction_flow_fixture.index("one genuine restriction ledger execution")<
+         restriction_flow_fixture.index("legacy principal remains fenced"),
+         "legacy credential fencing, schema change and positive upgraded runtime control out of order")
     need("populated restriction gate reversal denied" in restriction_flow_fixture and
          all(p in workflow for p in ["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Profile.cs","database/migrations/050_c06_profile_photo_restriction_gate.sql","database/migrations/050_c06_profile_photo_restriction_gate.down.sql"]),
          "ordinary enforcement fixture and workflow wiring missing")
