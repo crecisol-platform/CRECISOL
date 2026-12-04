@@ -552,6 +552,9 @@ HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].extend([["
 HISTORICAL_EDITS["frontend/src/app/pages/identity-workspace.component.html"].extend([["<div class=\"institutional-task\">\n  <button type=\"button\" class=\"institutional-task__trigger\" [disabled]=\"busy() || identity.restoring()\" (click)=\"workspaceModal12.open()\">","@if (identity.photoRestrictionKnown()) {\n  <div class=\"institutional-task\">\n    <cs-ui-state kind=\"empty\" heading=\"Carga de fotografía restringida\"\n      message=\"Tu recibo de oposición confirma que no se permite añadir ni actualizar la fotografía en esta empresa.\" />\n  </div>\n} @else {\n<div class=\"institutional-task\">\n  <button type=\"button\" class=\"institutional-task__trigger\" [disabled]=\"busy() || identity.restoring()\" (click)=\"workspaceModal12.open()\">"],["  </cs-institutional-modal>\n</div>\n@if (identity.photo()) {\n<div class=\"institutional-task\">","  </cs-institutional-modal>\n</div>\n}\n@if (identity.photo()) {\n<div class=\"institutional-task\">"]])
 HISTORICAL_MODS=frozenset(HISTORICAL_EDITS) | {"qa/c06_02_role_model_audit.py"}
 
+# Exact isolated source and test harness; no new HTTP route.
+PATHS=PATHS | {"database/migrations/051_c06_identity_membership_access_source.sql","database/migrations/051_c06_identity_membership_access_source.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06IdentityMembershipAccessSource.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/IdentityMembershipAccessSourceFixture.cs","database/tests/c06_11_identity_membership_access_source_fixture.sh"}
+
 def main():
     historical_product_end()
     need(subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT).returncode==0,"missing verified base")
@@ -1273,6 +1276,29 @@ def main():
          'methods.HttpMethods.SequenceEqual(new[]{"POST"},StringComparer.Ordinal)' in wire_fixture,
          "actual Kestrel route comparison not wired")
     print("PASS C06-11 normative source classification 25/25; seven current C06 obligations preserved; actual route checks require E2")
+    def verify_identity_member_source():
+        schema=(ROOT/"database/migrations/051_c06_identity_membership_access_source.sql").read_text(encoding="utf-8")
+        reversal=(ROOT/"database/migrations/051_c06_identity_membership_access_source.down.sql").read_text(encoding="utf-8")
+        reader=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06IdentityMembershipAccessSource.cs").read_text(encoding="utf-8")
+        fixture=(ROOT/"database/tests/c06_11_identity_membership_access_source_fixture.sh").read_text(encoding="utf-8")
+        need(all(s in schema for s in ("q.category_code='identity'","q.right_code='access'",
+            "m.membership_id=q.membership_id","a.security_revision=NEW.account_revision",
+            "m.approval_revision=NEW.membership_revision","trg_c06_pimt_no_update",
+            "trg_c06_pimt_no_delete","n.revision>t.revision")) and
+            not re.search(r"(?im)^\s*(GRANT|ALTER TABLE|INSERT INTO)\s",schema) and
+            "history must be preserved" in reversal,
+            "identity membership source must remain exact, immutable and non-authorizing")
+        need(all(s in reader for s in ("IsolationLevel.Serializable","FOR SHARE","t.handler_id=@handler",
+            "CryptographicOperations.FixedTimeEquals","s.subject_account_id=@subject",
+            "n.revision>t.revision","not_authorization")) and all(s not in reader for s in
+            ("password_phc","mailbox_ciphertext","token_hmac","SELECT *")),
+            "identity membership projection must remain bounded and fail-closed")
+        need("identity_member_test current" in fixture and "identity_member_test stale" in fixture and
+            "populated reversal denied" in fixture and
+            'source "$ROOT/database/tests/c06_11_identity_membership_access_source_fixture.sh"' in (ROOT/"database/tests/c06_11_privacy_notice_fixture.sh").read_text(encoding="utf-8") and
+            all(s in workflow for s in ["database/migrations/051_c06_identity_membership_access_source.sql","database/migrations/051_c06_identity_membership_access_source.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06IdentityMembershipAccessSource.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/IdentityMembershipAccessSourceFixture.cs","database/tests/c06_11_identity_membership_access_source_fixture.sh"]),
+            "identity membership source MySQL harness missing")
+    verify_identity_member_source()
     # Resolution is a domain-only successor. Preserve the review policy's
     # exact behavior and all actual historical route/ledger checks.
     prior_review=git("show","abb18efc41213e212f7bab893c08b29285f5ba69:backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs")

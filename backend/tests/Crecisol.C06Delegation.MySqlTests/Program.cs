@@ -10,6 +10,11 @@ using MySqlConnector;
 // Select the dedicated fixture whenever its phase is explicitly supplied.
 // The fixture owns the closed phase vocabulary and rejects unknown values.
 // Never fall through to another database writer on a mistyped root phase.
+if(Environment.GetEnvironmentVariable("C06_IDENTITY_MEMBER_PHASE") is { } memberPhase)
+{
+    await IdentityMembershipAccessSourceFixture.Run(memberPhase);
+    return;
+}
 if(Environment.GetEnvironmentVariable("C06_PROFILE_PHOTO_RESTRICTION_STATE_TESTS") is { } stateMode)
 {
     if(stateMode!="1")throw new InvalidOperationException("Unknown restriction state fixture mode.");

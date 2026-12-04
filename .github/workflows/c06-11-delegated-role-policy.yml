@@ -38,6 +38,11 @@ on:
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationKeys.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoRestrictionKeys.cs'
       - 'database/tests/c06_11_profile_photo_restriction_flow_fixture.sh'
+      - 'database/migrations/051_c06_identity_membership_access_source.sql'
+      - 'database/migrations/051_c06_identity_membership_access_source.down.sql'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06IdentityMembershipAccessSource.cs'
+      - 'backend/tests/Crecisol.C06Delegation.MySqlTests/IdentityMembershipAccessSourceFixture.cs'
+      - 'database/tests/c06_11_identity_membership_access_source_fixture.sh'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationKeys.cs'
       - 'backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs'
@@ -360,6 +365,7 @@ jobs:
       - run: bash -n database/tests/c06_11_profile_photo_restriction_source_fixture.sh
       - run: bash -n database/tests/c06_11_profile_photo_restriction_execution_fixture.sh
       - run: bash -n database/tests/c06_11_profile_photo_restriction_flow_fixture.sh
+      - run: bash -n database/tests/c06_11_identity_membership_access_source_fixture.sh
       - run: C06_DELEGATION_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: C06_OWNER_ROLE_FLOW_TESTS=1 bash database/tests/c06_11_delegated_role_mysql.sh
       - run: bash -n database/tests/c06_11_owner_ceiling_flow_fixture.sh
