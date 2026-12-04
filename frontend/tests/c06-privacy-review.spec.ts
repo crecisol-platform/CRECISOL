@@ -810,6 +810,8 @@ for(const viewport of sizes)for(const denied of [false,true])test('C06 photo res
   await d.getByRole('button',{name:'Preparar verificación'}).click();
   const field=d.getByLabel('Código de seis dígitos'),action=d.getByRole('button',{name:'Confirmar oposición'});
   await expect(field).toBeVisible();
+  await expect(d.getByText(/No compartas el código\./)).toBeVisible();
+  await expect(d.getByText(/No compartas códigos ni partes/)).toHaveCount(0);
   const region=d.getByRole('region',{name:'Contenido de la operación'});
   await expect.poll(async()=>{
     const frame=await region.boundingBox(),button=await action.boundingBox(),code=await field.boundingBox();

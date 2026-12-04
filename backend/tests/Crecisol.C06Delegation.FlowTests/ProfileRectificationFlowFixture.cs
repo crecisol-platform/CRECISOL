@@ -428,10 +428,29 @@ internal static class ProfileRectificationFlowFixture
                     await Unchanged("restriction late failure rolls back MFA audit execution and publication");
                     await CheckOrdinaryProjection(true,"restriction rollback leaves ordinary projection available");
                     Check((await Call("profile/photo",emptyFields,3)).Allowed,"restriction rollback leaves raster available");
+                    // The real photo path and the confirmation compete for the same
+                    // durable subject state. A pre-commit read may succeed, but it
+                    // must be the exact authorized raster; a denial is neutral.
+                    string originalRaster;
+                    using(var ordinaryBeforeRace=await resolutionWire.Send("profile/photo",emptyFields,tokens[3],browser:true))
+                    {
+                        Check(ordinaryBeforeRace.StatusCode==HttpStatusCode.OK&&
+                            ordinaryBeforeRace.Headers.CacheControl is {NoStore:true,Private:true},
+                            "restriction pre-race real HTTP raster available");
+                        originalRaster=await ordinaryBeforeRace.Content.ReadAsStringAsync(ct);
+                    }
                     var command=Confirm(fields,proof,Code(2));
-                    var attempts=await Task.WhenAll(
-                        resolutionWire.Send(confirm,command,tokens[2],browser:true),
-                        resolutionWire.Send(confirm,command,tokens[2],browser:true));
+                    var launch=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    async Task<HttpResponseMessage> StartTogether(string operation,Dictionary<string,string> input,int who)
+                    {
+                        await launch.Task;
+                        return await resolutionWire.Send(operation,input,tokens[who],browser:true);
+                    }
+                    var pending=new[]{StartTogether(confirm,command,2),StartTogether(confirm,command,2)}
+                        .Concat(Enumerable.Range(0,3).Select(_=>StartTogether("profile/photo",emptyFields,3))).ToArray();
+                    launch.SetResult(true);
+                    var racing=await Task.WhenAll(pending);
+                    var attempts=racing.Take(2).ToArray();
                     string committedReceipt;
                     try
                     {
@@ -450,8 +469,16 @@ internal static class ProfileRectificationFlowFixture
                             receipt.GetProperty("effect").GetString()=="profile-photo-restriction"&&
                             winner.Headers.CacheControl is {NoStore:true,Private:true},
                             "restriction exact committed HTTP receipt without private content");
+                        foreach(var ordinary in racing.Skip(2))
+                        {
+                            var body=await ordinary.Content.ReadAsStringAsync(ct);
+                            Check(ordinary.Headers.CacheControl is {NoStore:true,Private:true}&&
+                                ((ordinary.StatusCode==HttpStatusCode.OK&&body==originalRaster)||
+                                 (ordinary.StatusCode==HttpStatusCode.Unauthorized&&string.IsNullOrWhiteSpace(body))),
+                                "restriction concurrent ordinary read exact or neutral");
+                        }
                     }
-                    finally{foreach(var response in attempts)response.Dispose();}
+                    finally{foreach(var response in racing)response.Dispose();}
                     Check(await Events()==1&&await Executions()==1&&await Consumed()==1&&await Effects()==1&&
                         !Equals(counter,await Counter()),"restriction exactly one genuine committed MFA audit execution publication");
                     Check(Equals(before,await ProfileHash())&&Convert.ToInt64(await Scalar("""
@@ -517,6 +544,21 @@ internal static class ProfileRectificationFlowFixture
                                 string.IsNullOrWhiteSpace(await denied.Content.ReadAsStringAsync(ct)),
                                 "restriction real HTTP neutral denial "+operation);
                         }
+                        // Every request in this batch starts after the committed receipt.
+                        // Exercise read and upload concurrently on the same subject,
+                        // without relaxing the quota or any ordinary authorization.
+                        var blocked=await Task.WhenAll(Enumerable.Range(0,4).SelectMany(_=>new[]{
+                            ordinaryWire.Send("profile/photo",emptyFields,tokens[3],browser:true),
+                            ordinaryWire.Send("profile/photo-upload",uploadFields,tokens[3],browser:true)}));
+                        try
+                        {
+                            foreach(var response in blocked)
+                                Check(response.StatusCode==HttpStatusCode.Unauthorized&&
+                                    response.Headers.CacheControl is {NoStore:true,Private:true}&&
+                                    string.IsNullOrWhiteSpace(await response.Content.ReadAsStringAsync(ct)),
+                                    "restriction post-commit concurrent treatment denied");
+                        }
+                        finally{foreach(var response in blocked)response.Dispose();}
                         using var foreign=await ordinaryWire.Send("profile/photo",emptyFields,tokens[3],host:"delegation-b.example.test");
                         Check(foreign.StatusCode==HttpStatusCode.Unauthorized,"restriction foreign host cannot bypass gate");
                     }
@@ -524,6 +566,12 @@ internal static class ProfileRectificationFlowFixture
                         (await Call("profile/photo-upload",uploadFields,0,target:plainFlow)).Allowed&&
                         (await Call("profile/photo",emptyFields,0,target:plainFlow)).Allowed,
                         "restriction isolated to exact subject");
+                    // Same wire peer and route must still serve a different,
+                    // authorized subject: the previous denials are not exhaustion.
+                    using(var control=await resolutionWire.Send("profile/photo",emptyFields,tokens[0],browser:true))
+                        Check(control.StatusCode==HttpStatusCode.OK&&control.Headers.CacheControl is {NoStore:true,Private:true},
+                            "restriction concurrent batch did not deny unrelated subject by quota");
+                    Check(Equals(before,await ProfileHash()),"restriction concurrent treatments preserve retained profile");
                     await CheckOrdinaryProjection(true,"restriction other subject",plainFlow,0);
                     Check((await Call("profile/save",profile,3,target:plainFlow)).Allowed,
                         "restriction permits non-photo profile edit");
