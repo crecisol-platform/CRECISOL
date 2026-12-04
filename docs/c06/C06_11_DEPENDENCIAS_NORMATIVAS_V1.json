@@ -66,10 +66,27 @@
         "C30-04"
       ],
       "c06_obligation": true,
-      "reason_not_activated": "bounded_delegation_overlay_only_general_role_management_pending",
+      "reason_not_activated": "bounded_local_effect_validated_general_scope_not_closed",
       "normative_route_registered": false,
       "general_grantable": false,
-      "status": "closed_not_activated"
+      "status": "closed_not_activated",
+      "local_validation": {
+        "scope": "exact_identity_private_read_grant_and_approved_role_registration",
+        "catalogs": [
+          "docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json",
+          "docs/c06/C06_11_CATALOGO_DELEGACION_V3.json"
+        ],
+        "routes": [
+          "/api/v1/identity/owner/roles/confirm",
+          "/api/v1/identity/delegation/confirm",
+          "/api/v1/identity/delegation/read"
+        ],
+        "groups": [
+          "delegation",
+          "roles"
+        ],
+        "gap": "general_configurable_roles_and_action_catalog_outside_bounded_identity_private_read; approved_authority_and_commercial_context_sources"
+      }
     },
     {
       "action_id": "authorization.role.delegate",
@@ -90,10 +107,27 @@
         "C30-04"
       ],
       "c06_obligation": true,
-      "reason_not_activated": "explicit_ceiling_administration_pending",
+      "reason_not_activated": "bounded_local_effect_validated_general_scope_not_closed",
       "normative_route_registered": false,
       "general_grantable": false,
-      "status": "closed_not_activated"
+      "status": "closed_not_activated",
+      "local_validation": {
+        "scope": "exact_owner_ceiling_issue_and_subordinate_grant_with_live_root_provenance",
+        "catalogs": [
+          "docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json",
+          "docs/c06/C06_11_CATALOGO_DELEGACION_V3.json"
+        ],
+        "routes": [
+          "/api/v1/identity/owner/ceilings/confirm",
+          "/api/v1/identity/delegation/confirm",
+          "/api/v1/identity/delegation/read"
+        ],
+        "groups": [
+          "ceilings",
+          "delegation"
+        ],
+        "gap": "general_ceiling_administration_outside_single_reviewed_action; independent_root_governance_operational_composition"
+      }
     },
     {
       "action_id": "authorization.role.revoke",
@@ -114,10 +148,29 @@
         "C30-08"
       ],
       "c06_obligation": true,
-      "reason_not_activated": "bounded_grant_revocation_only_general_role_management_pending",
+      "reason_not_activated": "bounded_local_effect_validated_general_scope_not_closed",
       "normative_route_registered": false,
       "general_grantable": false,
-      "status": "closed_not_activated"
+      "status": "closed_not_activated",
+      "local_validation": {
+        "scope": "exact_grant_revocation_role_retirement_ceiling_withdrawal_and_following_read_denial",
+        "catalogs": [
+          "docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json",
+          "docs/c06/C06_11_CATALOGO_DELEGACION_V3.json"
+        ],
+        "routes": [
+          "/api/v1/identity/owner/roles/confirm",
+          "/api/v1/identity/owner/ceilings/confirm",
+          "/api/v1/identity/delegation/confirm",
+          "/api/v1/identity/delegation/read"
+        ],
+        "groups": [
+          "delegation",
+          "roles",
+          "ceilings"
+        ],
+        "gap": "general_revocation_outside_reviewed_role_and_scope; integration_with_general_authority_sources"
+      }
     },
     {
       "action_id": "case.close",
@@ -499,10 +552,25 @@
         "C23-07"
       ],
       "c06_obligation": true,
-      "reason_not_activated": "intake_and_review_only_verified_subject_response_pending",
+      "reason_not_activated": "bounded_local_effect_validated_general_scope_not_closed",
       "normative_route_registered": false,
       "general_grantable": false,
-      "status": "closed_not_activated"
+      "status": "closed_not_activated",
+      "local_validation": {
+        "scope": "own_profile_projection_after_independent_resolution",
+        "catalogs": [
+          "docs/c06/C06_11_CATALOGO_ACCESO_PERFIL_V1.json",
+          "docs/c06/C06_11_CATALOGO_RESOLUTOR_PERFIL_V1.json"
+        ],
+        "routes": [
+          "/api/v1/identity/privacy/profile-access/confirm",
+          "/api/v1/identity/privacy/profile-access/read"
+        ],
+        "groups": [
+          "access"
+        ],
+        "gap": "other_existing_personal_data_categories_and_verified_recipients_outside_active_membership; approved_applicability_and_retention"
+      }
     },
     {
       "action_id": "privacy.subject.erase",
@@ -524,10 +592,24 @@
         "C32-08"
       ],
       "c06_obligation": true,
-      "reason_not_activated": "intake_and_review_only_category_disposition_pending_no_automatic_erasure",
+      "reason_not_activated": "bounded_local_effect_validated_general_scope_not_closed",
       "normative_route_registered": false,
       "general_grantable": false,
-      "status": "closed_not_activated"
+      "status": "closed_not_activated",
+      "local_validation": {
+        "scope": "exact_optional_photo_minimization_with_retention_hold_checks_and_own_receipt",
+        "catalogs": [
+          "docs/c06/C06_11_CATALOGO_SUPRESION_FOTO_V1.json"
+        ],
+        "routes": [
+          "/api/v1/identity/privacy/profile-photo-minimization/confirm",
+          "/api/v1/identity/privacy/profile-photo-minimization/read"
+        ],
+        "groups": [
+          "erase"
+        ],
+        "gap": "category_specific_disposition_for_other_applicable_current_data_and_lawful_retention; no_universal_purge_claim"
+      }
     },
     {
       "action_id": "privacy.subject.object",
@@ -548,10 +630,24 @@
         "C23-05"
       ],
       "c06_obligation": true,
-      "reason_not_activated": "intake_and_review_only_verified_treatment_response_pending",
+      "reason_not_activated": "bounded_local_effect_validated_general_scope_not_closed",
       "normative_route_registered": false,
       "general_grantable": false,
-      "status": "closed_not_activated"
+      "status": "closed_not_activated",
+      "local_validation": {
+        "scope": "exact_optional_photo_processing_restriction_ordinary_treatment_enforcement_and_own_receipt",
+        "catalogs": [
+          "docs/c06/C06_11_CATALOGO_OPOSICION_FOTO_V1.json"
+        ],
+        "routes": [
+          "/api/v1/identity/privacy/profile-photo-restriction/confirm",
+          "/api/v1/identity/privacy/profile-photo-restriction/read"
+        ],
+        "groups": [
+          "object"
+        ],
+        "gap": "other_applicable_current_processing_purposes_and_categories; approved_independent_category_sources"
+      }
     },
     {
       "action_id": "privacy.subject.rectify",
@@ -573,10 +669,24 @@
         "C23-07"
       ],
       "c06_obligation": true,
-      "reason_not_activated": "intake_and_review_only_verified_correction_response_pending",
+      "reason_not_activated": "bounded_local_effect_validated_general_scope_not_closed",
       "normative_route_registered": false,
       "general_grantable": false,
-      "status": "closed_not_activated"
+      "status": "closed_not_activated",
+      "local_validation": {
+        "scope": "exact_authorized_scoped_profile_replacement_and_own_receipt",
+        "catalogs": [
+          "docs/c06/C06_11_CATALOGO_RECTIFICACION_PERFIL_V1.json"
+        ],
+        "routes": [
+          "/api/v1/identity/privacy/profile-rectification/confirm",
+          "/api/v1/identity/privacy/profile-rectification/read"
+        ],
+        "groups": [
+          "rectify"
+        ],
+        "gap": "other_applicable_current_data_fields_and_categories; approved_independent_category_sources"
+      }
     },
     {
       "action_id": "quote.request",
@@ -664,5 +774,57 @@
     "C06 retains seven normative role/privacy obligations; C23 legal sources and C30 later general capability engine do not waive C06 technical acceptance.",
     "All other chapter assignments are proposed traceability from the current plan, not permission to start those chapters or claim implementation.",
     "Existing bounded laboratory overlays use distinct operation identifiers and do not activate the 25 normative actions."
-  ]
+  ],
+  "local_validation_snapshot": {
+    "status": "bounded_local_effects_verified_not_certification_or_general_activation",
+    "head_sha": "2a47daa81d2660fb4db5b9fdcc4ac38d61485d70",
+    "run_id": 47417205032,
+    "job_id": 145335977592,
+    "catalog_blobs": {
+      "docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json": "804a3ae356abb76b55b16c2e0ab77f3c44eddcfc",
+      "docs/c06/C06_11_CATALOGO_DELEGACION_V3.json": "0767b7bcf31cc179f13a2bf3b6d42084771f7970",
+      "docs/c06/C06_11_CATALOGO_ACCESO_PERFIL_V1.json": "42010d2987993745b56e05da6a1fb11c60a63a9e",
+      "docs/c06/C06_11_CATALOGO_RESOLUTOR_PERFIL_V1.json": "eb8eafea81fc8879bb968678a66a9bd0524e3c18",
+      "docs/c06/C06_11_CATALOGO_RECTIFICACION_PERFIL_V1.json": "92df67b9882b6f85d5928d0c06e72f41cf05bc0b",
+      "docs/c06/C06_11_CATALOGO_SUPRESION_FOTO_V1.json": "6f4ab99a00e0cb017d5f3949fe3192310ae364f9",
+      "docs/c06/C06_11_CATALOGO_OPOSICION_FOTO_V1.json": "07d205c5c64b06b048075680711978564a6459b2"
+    },
+    "check_groups": {
+      "delegation": {
+        "marker": "PASS C06-11 FLOW MYSQL checks=275;",
+        "checks": 275,
+        "cumulative": false
+      },
+      "roles": {
+        "marker": "PASS C06-11 OWNER ROLE FLOW MYSQL checks=159;",
+        "checks": 159,
+        "cumulative": false
+      },
+      "ceilings": {
+        "marker": "PASS C06-11 OWNER CEILING FLOW checks=277;",
+        "checks": 277,
+        "cumulative": false
+      },
+      "access": {
+        "marker": "PASS C06-11 PROFILE ACCESS MFA MYSQL cumulative checks=471;",
+        "checks": 471,
+        "cumulative": true
+      },
+      "rectify": {
+        "marker": "PASS C06-11 RECTIFICATION FLOW MYSQL checks=103;",
+        "checks": 103,
+        "cumulative": false
+      },
+      "erase": {
+        "marker": "PASS C06-11 PHOTO MINIMIZATION FLOW MYSQL checks=101;",
+        "checks": 101,
+        "cumulative": false
+      },
+      "object": {
+        "marker": "PASS C06-11 PHOTO RESTRICTION FLOW MYSQL checks=118;",
+        "checks": 118,
+        "cumulative": false
+      }
+    }
+  }
 }

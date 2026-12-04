@@ -1065,6 +1065,64 @@ def main():
                      "unverified proposed dependency "+locator)
         seen.add(aid)
     need(seen==set(expected_norm),"unclassified normative actions")
+    # An immutable evidence snapshot, NOT a permission grant or proof for a later SHA.
+    # Preserve the seven unresolved general obligations and distinguish their
+    # already executed bounded effects from the eighteen future actions.
+    snapshot=deps["local_validation_snapshot"]
+    need(snapshot["status"]=="bounded_local_effects_verified_not_certification_or_general_activation" and
+         re.fullmatch(r"[0-9a-f]{40}",snapshot["head_sha"]) is not None and
+         git("merge-base","HEAD",snapshot["head_sha"])==snapshot["head_sha"] and
+         type(snapshot["run_id"]) is int and snapshot["run_id"]>0 and
+         type(snapshot["job_id"]) is int and snapshot["job_id"]>0,
+         "invalid historical local evidence identity")
+    group_contract={"delegation":("PASS C06-11 FLOW MYSQL checks=",False),
+        "roles":("PASS C06-11 OWNER ROLE FLOW MYSQL checks=",False),
+        "ceilings":("PASS C06-11 OWNER CEILING FLOW checks=",False),
+        "access":("PASS C06-11 PROFILE ACCESS MFA MYSQL cumulative checks=",True),
+        "rectify":("PASS C06-11 RECTIFICATION FLOW MYSQL checks=",False),
+        "erase":("PASS C06-11 PHOTO MINIMIZATION FLOW MYSQL checks=",False),
+        "object":("PASS C06-11 PHOTO RESTRICTION FLOW MYSQL checks=",False)}
+    need(set(snapshot["check_groups"])==set(group_contract),"local evidence group inventory changed")
+    for name,(marker,cumulative) in group_contract.items():
+        evidence=snapshot["check_groups"][name]
+        need(type(evidence["checks"]) is int and evidence["checks"]>0 and
+             evidence["marker"]==marker+str(evidence["checks"])+";" and
+             evidence["cumulative"] is cumulative,"invalid or overlapping local evidence group "+name)
+    expected_groups={"authorization.role.assign":["delegation","roles"],
+        "authorization.role.delegate":["ceilings","delegation"],
+        "authorization.role.revoke":["delegation","roles","ceilings"],
+        "privacy.subject.access":["access"],"privacy.subject.rectify":["rectify"],
+        "privacy.subject.erase":["erase"],"privacy.subject.object":["object"]}
+    expected_routes_by_action={"authorization.role.assign":["owner/roles/confirm","delegation/confirm","delegation/read"],
+        "authorization.role.delegate":["owner/ceilings/confirm","delegation/confirm","delegation/read"],
+        "authorization.role.revoke":["owner/roles/confirm","owner/ceilings/confirm","delegation/confirm","delegation/read"],
+        "privacy.subject.access":["privacy/profile-access/confirm","privacy/profile-access/read"],
+        "privacy.subject.rectify":["privacy/profile-rectification/confirm","privacy/profile-rectification/read"],
+        "privacy.subject.erase":["privacy/profile-photo-minimization/confirm","privacy/profile-photo-minimization/read"],
+        "privacy.subject.object":["privacy/profile-photo-restriction/confirm","privacy/profile-photo-restriction/read"]}
+    mapped=set()
+    for row in deps["actions"]:
+        if not row["c06_obligation"]:
+            need("local_validation" not in row,"future action falsely marked validated")
+            continue
+        aid=row["action_id"]; validation=row["local_validation"]
+        need(aid in expected_groups and validation["groups"]==expected_groups[aid] and
+             validation["routes"]==["/api/v1/identity/"+r for r in expected_routes_by_action[aid]] and
+             bool(validation["scope"]) and bool(validation["gap"]) and
+             row["reason_not_activated"]=="bounded_local_effect_validated_general_scope_not_closed",
+             "missing bounded effect or unresolved general scope "+aid)
+        known_routes=set()
+        for path in validation["catalogs"]:
+            blob=snapshot["catalog_blobs"][path]
+            need(git("rev-parse",snapshot["head_sha"]+":"+path)==blob==git("rev-parse","HEAD:"+path),
+                 "local validation catalog changed without refreshed evidence "+path)
+            catalog=load_catalog(path)
+            need(catalog["activated_normative"]==[],"local validation cannot confer a general grant")
+            known_routes.update(x["http_route"] for x in catalog["actions"])
+            mapped.add(path)
+        need(set(validation["routes"])<=known_routes,"local evidence route mismatch "+aid)
+    need(mapped==set(snapshot["catalog_blobs"]),"unmapped local evidence catalog")
+    print("PASS C06-11 historical evidence map: 7 bounded effects; 7 general obligations still open; 18 future actions unchanged")
     expected_routes=[{r["http_route"] for r in norm["api_actions"] if
                       r["source_file"]=="backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"}]+[
                      {r["http_route"] for r in overlay["actions"]} for overlay in overlays]
