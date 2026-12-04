@@ -20,9 +20,14 @@ IFS=$'\t' read -r im_t im_q im_a im_m <<< "$(sql "SELECT HEX(q.tenant_id),HEX(q.
  AND m.membership_state=1 AND m.granted_at_utc<=UTC_TIMESTAMP(6) AND m.expires_at_utc>UTC_TIMESTAMP(6)
  AND a.account_state=1 AND a.mailbox_verified_at_utc IS NOT NULL
  AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_target t WHERE t.tenant_id=q.tenant_id AND t.request_id=q.request_id)
- AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_plan p WHERE p.tenant_id=q.tenant_id AND p.request_id=q.request_id)
+ AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_plan p WHERE p.tenant_id=q.tenant_id AND p.request_id=q.request_id AND p.effect_code<>1)
+ AND NOT EXISTS(SELECT 1 FROM c06_privacy_notice_event e WHERE e.tenant_id=q.tenant_id AND e.request_id=q.request_id)
  ORDER BY q.tenant_id,q.request_id LIMIT 1")"
 for im_id in "$im_t" "$im_q" "$im_a" "$im_m"; do [[ "$im_id" =~ ^[0-9A-F]{32}$ ]]; done
+# Existing catalog intakes may already have a notice-only plan. Do not
+# rewrite it or use a request with any data effect or published receipt.
+im_plan_scope="tenant_id=UNHEX('$im_t') AND request_id=UNHEX('$im_q')"
+im_old_plans="$(sql "SELECT COUNT(*) FROM c06_privacy_resolution_plan WHERE $im_plan_scope")"
 im_target="$(sql "SELECT HEX(UUID_TO_BIN(UUID()))")"
 im_verify="$(sql "SELECT HEX(UUID_TO_BIN(UUID()))")"
 [[ "$im_target" =~ ^[0-9A-F]{32}$ && "$im_verify" =~ ^[0-9A-F]{32}$ ]]
@@ -59,6 +64,8 @@ identity_member_test stale
 if im_error="$(apply "$im_down" 2>&1)"; then echo "FAIL populated source reversal" >&2; exit 1; fi
 [[ "$im_error" == *"ERROR 1644 "* && "$im_error" == *"C06 identity membership source history must be preserved"* ]]
 assert "SELECT COUNT(*) FROM $im_table" "1" "identity member populated reversal denied"
+assert "SELECT COUNT(*) FROM c06_privacy_resolution_plan WHERE $im_plan_scope" "$im_old_plans" "identity member source preserves prior notice plans"
+assert "SELECT COUNT(*) FROM c06_privacy_notice_event WHERE $im_plan_scope" "0" "identity member source does not manufacture a publication"
 [[ "$(sql "$im_guard_query")" == "$im_guards" ]]
 sql "DROP USER 'c06_identity_member_test'@'%';"
 unset im_key im_commit
