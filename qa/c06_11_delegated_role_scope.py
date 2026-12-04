@@ -1298,6 +1298,9 @@ def main():
             'source "$ROOT/database/tests/c06_11_identity_membership_access_source_fixture.sh"' in (ROOT/"database/tests/c06_11_privacy_notice_fixture.sh").read_text(encoding="utf-8") and
             all(s in workflow for s in ["database/migrations/051_c06_identity_membership_access_source.sql","database/migrations/051_c06_identity_membership_access_source.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06IdentityMembershipAccessSource.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/IdentityMembershipAccessSourceFixture.cs","database/tests/c06_11_identity_membership_access_source_fixture.sh"]),
             "identity membership source MySQL harness missing")
+        need('<Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06IdentityMembershipAccessSource.cs" Link="MySqlC06IdentityMembershipAccessSource.cs" />' in
+            (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj").read_text(encoding="utf-8"),
+            "identity membership fixture must compile the exact internal source without exposing it")
     verify_identity_member_source()
     # Resolution is a domain-only successor. Preserve the review policy's
     # exact behavior and all actual historical route/ledger checks.
