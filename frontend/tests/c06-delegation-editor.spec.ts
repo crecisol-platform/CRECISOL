@@ -1,7 +1,7 @@
 /** C06-11 browser presentation tests; synthetic wire, not live authorization.
  * Real MySQL/MFA HTTP is independently exercised by the .NET E2 suite.
  */
-import { test, expect, type Page, type TestInfo } from '@playwright/test';
+import { type Locator, test, expect, type Page, type TestInfo } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { decodeDelegationPage, decodeInspection, decodeOwnerRoleCatalog, decodeOwnerRoleReceipt, type OwnerRoleChoice, decodeOwnerCeilingPage, decodeOwnerCeilingReceipt, narrowOwnerCeiling, delegationExpiry, type OwnerCeilingChoice } from '../src/app/identity/delegation-client.model';
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
@@ -108,9 +108,38 @@ for(const viewport of sizes)test('C06 editor visual and secure interaction '+vie
   await section.getByRole('button',{name:/Revisar concesión/}).click();
   const dialog=page.getByRole('dialog',{name:'Revisión de permiso'});
   await expect(dialog).toBeVisible();await expect(dialog.getByText(selector.membershipId,{exact:true})).toBeVisible();
+  const reviewContent=dialog.getByRole('region',{name:'Contenido de la operación'});
+  const reason=dialog.getByLabel('Motivo de la operación');
+  const prepare=dialog.getByRole('button',{name:'Preparar confirmación',exact:true});
+  const withinReview=async(field:Locator)=>{
+    const frame=await reviewContent.boundingBox();
+    const box=await field.boundingBox();
+    return !!frame&&!!box&&box.x>=frame.x-1&&box.y>=frame.y-1&&
+      box.x+box.width<=frame.x+frame.width+1&&box.y+box.height<=frame.y+frame.height+1;
+  };
+  // Desktop: inspect the initial viewport, before a click can auto-scroll.
+  if(viewport.width>=1024){
+    await reviewContent.evaluate(element=>{element.scrollTop=0;});
+    const delegationReviewFields=[
+      ...[selector.branchId,selector.resourceId,selector.membershipId].map(id=>dialog.getByText(id,{exact:true})),
+      dialog.getByLabel('Vigencia solicitada'),reason,prepare
+    ];
+    await expect.poll(async()=>{
+      for(const field of delegationReviewFields)if(!await withinReview(field))return false;
+      return (await reviewContent.evaluate(element=>element.scrollTop))===0;
+    }).toBe(true);
+  }
   await capture(page,info,'review-'+viewport.width);
-  await dialog.getByLabel('Motivo de la operación').fill('Finalidad sintética autorizada');
-  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await reason.fill('Finalidad sintética autorizada');
+  await reason.focus();
+  await page.keyboard.press('Tab');
+  await expect(prepare).toBeFocused();
+  await expect.poll(async()=>{
+    const button=await prepare.boundingBox();
+    return !!button&&button.height>=43&&await withinReview(prepare);
+  }).toBe(true);
+  expect(writes).toHaveLength(0);
+  await page.keyboard.press('Enter');
   await expect(dialog.getByLabel('Código de seis dígitos')).toBeVisible();
   await expectMfaInsideContent(page,'Revisión de permiso','Confirmar concesión');
   const scope=dialog.locator('.delegation-confirm-scope');

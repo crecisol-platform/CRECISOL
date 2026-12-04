@@ -58,10 +58,10 @@
       }
       <p class="delegation-footnote">Los permisos se vuelven a verificar al preparar y confirmar. El historial de concesiones y revocaciones se conserva.</p>
     </div>
-    <cs-institutional-modal #review kind="wizard" title="Revisión de permiso" description="Confirma la persona, la sucursal y el expediente exactos."
+    <cs-institutional-modal #review class="cs-modal-density-compact" kind="wizard" title="Revisión de permiso" description="Confirma la persona, la sucursal y el expediente exactos."
       [steps]="steps" [step]="step()" [busy]="busy()" [error]="modalError()" (dismissed)="dismiss()">
       @if (selection(); as selected) {
-        <div class="delegation-review">
+        <div class="delegation-review" [class.delegation-review--initial]="step() === 1">
           <div class="delegation-review__summary" [class.delegation-review__summary--compact]="step() === 2">
             <strong>{{ selected.inspection.canAssign ? 'Conceder consulta privada' : 'Revocar consulta privada' }}</strong>
             <p>{{ roleLabel(selected.inspection.roleCode) }}</p>

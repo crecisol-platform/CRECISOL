@@ -53,3 +53,15 @@ summary { cursor: pointer; min-height: var(--cs-hit-target); display: list-item;
   .delegation-form { gap: .55rem; }
   .delegation-form .delegation-help { margin-top: 0; }
 }
+
+/* The existing compact institutional wizard is opt-in. Reclaim spacing in
+   the first delegation step only; retain exact scope, labels, hit targets,
+   full reason control and native scrolling at narrow sizes and text zoom. */
+@media (min-width: 900px) and (min-height: 561px) and (max-height: 900px) {
+  .delegation-review--initial { gap: .75rem; }
+  .delegation-review--initial .delegation-review__summary { padding: .75rem 1rem; }
+  .delegation-review--initial .delegation-review__summary p { margin: .25rem 0 .65rem; }
+  .delegation-review--initial .delegation-exact { gap: .4rem; }
+  .delegation-review--initial .delegation-form { gap: .55rem; }
+  .delegation-review--initial .delegation-help { margin-top: 0; }
+}

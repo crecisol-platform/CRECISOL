@@ -3712,7 +3712,14 @@ def main():
          'close.width>=43&&close.height>=43' in owner_spec and
          'Conceder estas facultades no otorga acceso directo' in owner_spec,
          "compact owner ceiling variant must preserve initial full review and accessible dismissal")
+    need('class="cs-modal-density-compact"' in template and
+         '[class.delegation-review--initial]="step() === 1"' in template and
+         'const delegationReviewFields=[' in owner_spec and
+         'await expect(prepare).toBeFocused()' in owner_spec and
+         'reviewContent.evaluate(element=>element.scrollTop))===0' in owner_spec,
+         "delegation compact review must preserve exact scope, initial desktop geometry and keyboard action")
     need(git("grep","-l","cs-modal-density-compact","HEAD","--","frontend/src/app").splitlines()==[
+         "HEAD:frontend/src/app/pages/delegation-editor.component.html",
          "HEAD:frontend/src/app/pages/owner-ceiling-editor.component.html",
          "HEAD:frontend/src/app/ui/institutional-modal/institutional-modal.component.css"],
          "compact wizard variant unexpectedly activated elsewhere")
