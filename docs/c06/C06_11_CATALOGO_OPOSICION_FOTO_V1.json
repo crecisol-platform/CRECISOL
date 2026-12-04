@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "authority": "LAB_ONLY_NOT_GRANTABLE",
+  "scope": "independent_exact_optional_photo_restriction_only",
+  "default_enabled": false,
+  "activated_normative": [],
+  "required_flags": [
+    "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED"
+  ],
+  "actions": [
+    {
+      "operation_code": "privacy/profile-photo-restriction/catalog",
+      "http_route": "/api/v1/identity/privacy/profile-photo-restriction/catalog",
+      "method": "POST",
+      "required_fields": [
+        "cursor"
+      ],
+      "response_fields": [
+        "items",
+        "nextCursor"
+      ],
+      "required_http_flag": "CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED",
+      "requires_independent_resolver": true,
+      "requires_subject": false,
+      "requires_fresh_mfa": false,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty",
+      "required_resolver_flag": "CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED"
+    },
+    {
+      "operation_code": "privacy/profile-photo-restriction/inspect",
+      "http_route": "/api/v1/identity/privacy/profile-photo-restriction/inspect",
+      "method": "POST",
+      "required_fields": [
+        "requestId"
+      ],
+      "response_fields": [
+        "requestId",
+        "right",
+        "category",
+        "submittedAtUtc",
+        "expectedRevision",
+        "planRevision",
+        "recipientRevision",
+        "authorityRevision",
+        "attestationRevision",
+        "outcome",
+        "disposition"
+      ],
+      "required_http_flag": "CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED",
+      "requires_independent_resolver": true,
+      "requires_subject": false,
+      "requires_fresh_mfa": false,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty",
+      "required_resolver_flag": "CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED"
+    },
+    {
+      "operation_code": "privacy/profile-photo-restriction/prepare",
+      "http_route": "/api/v1/identity/privacy/profile-photo-restriction/prepare",
+      "method": "POST",
+      "required_fields": [
+        "requestId",
+        "expectedRevision",
+        "planRevision",
+        "recipientRevision",
+        "authorityRevision",
+        "attestationRevision"
+      ],
+      "response_fields": [
+        "challenge",
+        "expiresAtUtc"
+      ],
+      "required_http_flag": "CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED",
+      "requires_independent_resolver": true,
+      "requires_subject": false,
+      "requires_fresh_mfa": false,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty",
+      "required_resolver_flag": "CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED"
+    },
+    {
+      "operation_code": "privacy/profile-photo-restriction/confirm",
+      "http_route": "/api/v1/identity/privacy/profile-photo-restriction/confirm",
+      "method": "POST",
+      "required_fields": [
+        "requestId",
+        "expectedRevision",
+        "planRevision",
+        "recipientRevision",
+        "authorityRevision",
+        "attestationRevision",
+        "challenge",
+        "code"
+      ],
+      "response_fields": [
+        "requestId",
+        "publicationId",
+        "revision",
+        "recordedAtUtc",
+        "status",
+        "disposition",
+        "effect"
+      ],
+      "required_http_flag": "CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED",
+      "requires_independent_resolver": true,
+      "requires_subject": false,
+      "requires_fresh_mfa": true,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty",
+      "required_resolver_flag": "CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED"
+    },
+    {
+      "operation_code": "privacy/profile-photo-restriction/read",
+      "http_route": "/api/v1/identity/privacy/profile-photo-restriction/read",
+      "method": "POST",
+      "required_fields": [
+        "requestId"
+      ],
+      "response_fields": [
+        "requestId",
+        "publicationId",
+        "revision",
+        "recordedAtUtc",
+        "status",
+        "disposition",
+        "effect"
+      ],
+      "required_http_flag": "CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RECEIPT_HTTP_LAB_ENABLED",
+      "requires_independent_resolver": false,
+      "requires_subject": true,
+      "requires_fresh_mfa": false,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty",
+      "required_resolver_flag": null
+    }
+  ],
+  "page_size": 3,
+  "maximum_candidate_rows": 32,
+  "cursor": "distinct_photo_restriction_host_session_bound_5_minutes",
+  "required_server_keys_for_resolver": true,
+  "required_schema_version": 50
+}

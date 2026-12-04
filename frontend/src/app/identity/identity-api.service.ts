@@ -1,8 +1,26 @@
 import { canonicalPhotoPixels } from './canonical-photo-pixels';
+import { decodeDelegationPage, decodeInspection, decodeDelegationChallenge, decodeDelegationAccepted,
+  exactSelection, type DelegationSelection, type DelegationIntent, type DelegationPage,
+  type DelegationInspection, type DelegationChallenge } from './delegation-client.model';
+import { decodeOwnerRoleCatalog, decodeOwnerRoleReceipt, exactOwnerRoleChoice, type OwnerRoleChoice, decodeOwnerCeilingPage, decodeOwnerCeilingReceipt, exactOwnerCeilingChoice, type OwnerCeilingChoice, type OwnerCeilingPage } from './delegation-client.model';
+import { decodePrivacyPage, decodePrivacyReceipt, type PrivacyIntent, type PrivacyPage, type PrivacyReceipt } from './privacy-request-client.model';
+import { decodePrivacyNotice, decodeNoticePage, decodeNoticeCandidate, decodeNoticePublicationReceipt,
+  type PrivacyNoticeReceipt, type NoticePage, type NoticeCandidate, type NoticePublicationIntent, type NoticeOutcome,
+  decodeProfileResolverCandidate, decodeProfileResolverPage, decodeProfileResolverReceipt,
+  type ProfileResolverCandidate, type ProfileResolverPage, type ProfileResolverReceipt,
+  decodeRectificationCandidate, decodeRectificationPage, decodeRectificationReceipt,
+  type RectificationCandidate, type RectificationPage, type RectificationReceipt,
+  decodePhotoMinimizationCandidate, decodePhotoMinimizationPage, decodePhotoMinimizationReceipt,
+  type PhotoMinimizationCandidate, type PhotoMinimizationPage, type PhotoMinimizationReceipt,
+  decodePhotoRestrictionCandidate, decodePhotoRestrictionPage, decodePhotoRestrictionReceipt,
+  type PhotoRestrictionCandidate, type PhotoRestrictionPage, type PhotoRestrictionReceipt } from './privacy-notice-client.model';
+import { decodeReviewPage, decodeReviewCandidate, decodeReviewReceipt, type ReviewIntent, type ReviewCandidate,
+  type ReviewPage, type ReviewReceipt } from './privacy-review-client.model';
+import { decodePrivacyProfileAccess, type PrivacyProfileAccess } from './privacy-profile-access-client.model';
 import { createTotpQr } from './totp-setup-qr';
 import { BrowserSessionWindow } from './browser-session-window';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom, timeout } from 'rxjs';
 
 export type IdentityState = 'anonymous' | 'challenge' | 'authenticated';
@@ -33,6 +51,9 @@ export class IdentityApiService {
   private csrfValue: string | null = null;
   // Invalidate responses created under an older session or MFA enrollment.
   private sessionRevision = 0;
+  private profilePhotoEpoch = 0;
+  private readonly delegationContextValue = signal(0);
+  readonly delegationContext = this.delegationContextValue.asReadonly();
   // A later denial or decision invalidates older pending-approval responses.
   private pendingRequestRevision = 0;
   private enrollmentRevision = 0;
@@ -80,6 +101,7 @@ export class IdentityApiService {
         this.sessionWindow.establish(result.expiresAtUtc, result.idleMinutes);
         this.idleMinutes.set(result.idleMinutes);
         this.activityLastSent = Date.now();
+        this.delegationContextValue.update(v => v + 1);
         this.stateValue.set('authenticated');
       }
     } catch { if (revision === this.sessionRevision) this.clear(); }
@@ -104,6 +126,16 @@ export class IdentityApiService {
   readonly assistedReference = signal('');
   readonly profile = signal<{ displayName: string; language: string; timeZone: string } | null>(null);
   readonly photo = signal('');
+  // Presentation only. A current, decoded own receipt can suppress a redundant
+  // photo action. Never use this hint to grant an operation or persist it.
+  private readonly photoRestrictionContext = signal<number | null>(null);
+  readonly photoRestrictionKnown = computed(() => this.state() === 'authenticated' &&
+    this.photoRestrictionContext() === this.delegationContext());
+  rememberOwnPhotoRestriction(context: number): void {
+    if (this.state() !== 'authenticated' || context !== this.delegationContext()) return;
+    ++this.profilePhotoEpoch; this.photo.set('');
+    this.photoRestrictionContext.set(context);
+  }
   // A suspended tab must not log out another active tab sharing this HttpOnly cookie.
   // Server expiry/revocation is enforced independently on every API call.
   private readonly sessionWindow = new BrowserSessionWindow(() => {
@@ -193,13 +225,13 @@ export class IdentityApiService {
     await this.post('factor/recover-passkey', { token, newPassword }); this.clear();
   }
   async loadProfile(): Promise<void> {
-    const revision = this.sessionRevision;
+    const revision = this.sessionRevision, context = this.delegationContext(), epoch = ++this.profilePhotoEpoch;
     const result = await this.post<{ displayName: string; language: string; timeZone: string; hasPhoto: boolean }>('profile/read', {});
-    if (revision !== this.sessionRevision || this.state() !== 'authenticated') return;
+    if (revision !== this.sessionRevision || context !== this.delegationContext() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch) return;
     this.profile.set(result); this.photo.set('');
-    if (result.hasPhoto) {
+    if (result.hasPhoto && !this.photoRestrictionKnown()) {
       const image = await this.post<{ png: string; mime: string; width: number; height: number }>('profile/photo', {});
-      if (revision !== this.sessionRevision || this.state() !== 'authenticated') return;
+      if (revision !== this.sessionRevision || context !== this.delegationContext() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch || this.photoRestrictionKnown()) return;
       if (image.mime !== 'image/png' || image.width !== 64 || image.height !== 64 || image.png.length > 32768 || !/^[A-Za-z0-9+/=]+$/.test(image.png))
         throw new Error('identity_unavailable');
       this.photo.set('data:image/png;base64,' + image.png);
@@ -209,10 +241,18 @@ export class IdentityApiService {
     await this.post('profile/save', { displayName, language, timeZone }); await this.loadProfile();
   }
   async uploadPhoto(file: File): Promise<void> {
-    await this.post('profile/photo-upload', { pixels: await canonicalPhotoPixels(file) }); await this.loadProfile();
+    const revision = this.sessionRevision, context = this.delegationContext();
+    const current = () => revision === this.sessionRevision && context === this.delegationContext() &&
+      this.state() === 'authenticated' && !this.photoRestrictionKnown();
+    if (!current()) throw new Error('identity_unavailable');
+    const pixels = await canonicalPhotoPixels(file);
+    if (!current()) throw new Error('identity_unavailable');
+    // The authenticated backend still decides every upload independently.
+    await this.post('profile/photo-upload', { pixels });
+    if (current()) await this.loadProfile();
   }
 
-  async removePhoto(): Promise<void> { await this.post('profile/photo-remove', {}); this.photo.set(''); }
+  async removePhoto(): Promise<void> { await this.post('profile/photo-remove', {}); ++this.profilePhotoEpoch; this.photo.set(''); }
 
   async acceptTerms(): Promise<void> {
     const terms = this.terms();
@@ -290,6 +330,7 @@ export class IdentityApiService {
     this.enrollmentSecret.set('');
     this.enrollmentQr.set('');
     this.enrollmentRequired.set(false);
+    this.delegationContextValue.update(v => v + 1);
     this.stateValue.set('authenticated');
     this.sessionWindow.establish(result.expiresAtUtc, result.idleMinutes);
     this.idleMinutes.set(result.idleMinutes);
@@ -459,6 +500,211 @@ export class IdentityApiService {
     try { await this.loadPendingMemberships(); } catch { /* The approved decision stays committed; reload can be retried. */ }
   }
 
+  // Only the four closed operations are callable by this editor. Check
+  // both C05 session revision and context epoch before accepting a response.
+  private async delegationPost(operation: 'catalog'|'inspect'|'prepare'|'confirm', body: object): Promise<unknown> {
+    const revision=this.sessionRevision, context=this.delegationContext();
+    if(this.state()!=='authenticated') throw new Error('identity_unavailable');
+    const response=await this.post<unknown>('delegation/'+operation,body);
+    if(revision!==this.sessionRevision || context!==this.delegationContext() ||
+        this.state()!=='authenticated') throw new Error('identity_unavailable');
+    return response;
+  }
+  async delegationCatalog(cursor: string): Promise<DelegationPage> {
+    return decodeDelegationPage(await this.delegationPost('catalog',{cursor}));
+  }
+  async delegationInspect(selection: DelegationSelection): Promise<DelegationInspection> {
+    return decodeInspection(await this.delegationPost('inspect',exactSelection(selection)));
+  }
+  async delegationPrepare(intent: DelegationIntent): Promise<DelegationChallenge> {
+    return decodeDelegationChallenge(await this.delegationPost('prepare',intent));
+  }
+  async delegationConfirm(intent: DelegationIntent, challenge: string, code: string): Promise<void> {
+    decodeDelegationAccepted(await this.delegationPost('confirm',{...intent,challenge,code}));
+  }
+
+  private async ownerRolePost(operation:'catalog'|'prepare'|'confirm',body:object):Promise<unknown>{
+    const revision=this.sessionRevision,context=this.delegationContext();
+    if(this.state()!=='authenticated')throw new Error('identity_unavailable');
+    const response=await this.post<unknown>('owner/roles/'+operation,body);
+    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+      throw new Error('identity_unavailable');
+    return response;
+  }
+  async ownerRoleCatalog():Promise<readonly OwnerRoleChoice[]>{
+    return decodeOwnerRoleCatalog(await this.ownerRolePost('catalog',{}));
+  }
+  async ownerRolePrepare(choice:OwnerRoleChoice):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.ownerRolePost('prepare',exactOwnerRoleChoice(choice)));
+  }
+  async ownerRoleConfirm(choice:OwnerRoleChoice,challenge:string,code:string):Promise<void>{
+    decodeOwnerRoleReceipt(await this.ownerRolePost('confirm',{...exactOwnerRoleChoice(choice),challenge,code}),choice);
+  }
+
+  private async ownerCeilingPost(operation:'catalog'|'prepare'|'confirm',body:object):Promise<unknown>{
+    const revision=this.sessionRevision,context=this.delegationContext();
+    if(this.state()!=='authenticated')throw new Error('identity_unavailable');
+    const response=await this.post<unknown>('owner/ceilings/'+operation,body);
+    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+      throw new Error('identity_unavailable');
+    return response;
+  }
+  async ownerCeilingCatalog(cursor='start'):Promise<OwnerCeilingPage>{
+    return decodeOwnerCeilingPage(await this.ownerCeilingPost('catalog',{cursor}));
+  }
+  async ownerCeilingPrepare(choice:OwnerCeilingChoice):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.ownerCeilingPost('prepare',exactOwnerCeilingChoice(choice)));
+  }
+  async ownerCeilingConfirm(choice:OwnerCeilingChoice,challenge:string,code:string):Promise<void>{
+    decodeOwnerCeilingReceipt(await this.ownerCeilingPost('confirm',{...exactOwnerCeilingChoice(choice),challenge,code}),choice);
+  }
+
+  private async privacyPost(operation:'list'|'prepare'|'confirm',body:object):Promise<unknown>{
+    const revision=this.sessionRevision,context=this.delegationContext();
+    if(this.state()!=='authenticated')throw new Error('identity_unavailable');
+    const response=await this.post<unknown>('privacy/requests/'+operation,body);
+    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+      throw new Error('identity_unavailable');
+    return response;
+  }
+  async privacyRequests(cursor:string):Promise<PrivacyPage>{
+    return decodePrivacyPage(await this.privacyPost('list',{cursor}));
+  }
+  async privacyPrepare(intent:PrivacyIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyPost('prepare',intent));
+  }
+  async privacyConfirm(intent:PrivacyIntent,challenge:string,code:string):Promise<PrivacyReceipt>{
+    return decodePrivacyReceipt(await this.privacyPost('confirm',{...intent,challenge,code}));
+  }
+
+  async privacyNotice(requestId:string):Promise<PrivacyNoticeReceipt>{
+    const revision=this.sessionRevision,context=this.delegationContext();
+    if(this.state()!=='authenticated')throw new Error('identity_unavailable');
+    const response=await this.post<unknown>('privacy/notice/read',{requestId});
+    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+      throw new Error('identity_unavailable');
+    return decodePrivacyNotice(response,requestId);
+  }
+
+  async privacyProfileAccess(requestId:string):Promise<PrivacyProfileAccess>{
+    const revision=this.sessionRevision,context=this.delegationContext();
+    if(this.state()!=='authenticated')throw new Error('identity_unavailable');
+    const response=await this.post<unknown>('privacy/profile-access/read',{requestId});
+    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+      throw new Error('identity_unavailable');
+    return decodePrivacyProfileAccess(response,requestId);
+  }
+
+  // The review and notice resolver share transport/session lifecycle only.
+  // Their API contracts and independent backend authority remain separate.
+  private async privacyDecisionPost(scope:'review'|'notice'|'profile-access'|'profile-rectification'|'profile-photo-minimization'|'profile-photo-restriction',operation:'catalog'|'inspect'|'prepare'|'confirm'|'read',body:object):Promise<unknown>{
+    const revision=this.sessionRevision,context=this.delegationContext();
+    if(this.state()!=='authenticated')throw new Error('identity_unavailable');
+    const response=await this.post<unknown>('privacy/'+scope+'/'+operation,body);
+    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+      throw new Error('identity_unavailable');
+    return response;
+  }
+  async privacyReviewCatalog(cursor:string):Promise<ReviewPage>{
+    return decodeReviewPage(await this.privacyDecisionPost('review','catalog',{cursor}));
+  }
+  async privacyReviewInspect(requestId:string):Promise<ReviewCandidate>{
+    return decodeReviewCandidate(await this.privacyDecisionPost('review','inspect',{requestId}));
+  }
+  async privacyReviewPrepare(intent:ReviewIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyDecisionPost('review','prepare',intent));
+  }
+  async privacyReviewConfirm(intent:ReviewIntent,challenge:string,code:string):Promise<ReviewReceipt>{
+    return decodeReviewReceipt(await this.privacyDecisionPost('review','confirm',{...intent,challenge,code}),intent);
+  }
+
+  async privacyNoticeCatalog(cursor:string):Promise<NoticePage>{
+    return decodeNoticePage(await this.privacyDecisionPost('notice','catalog',{cursor}),cursor);
+  }
+  async privacyNoticeInspect(requestId:string):Promise<NoticeCandidate>{
+    const result=decodeNoticeCandidate(await this.privacyDecisionPost('notice','inspect',{requestId}));
+    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('notice_publication_invalid');
+    return result;
+  }
+  async privacyNoticePrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyDecisionPost('notice','prepare',intent));
+  }
+  async privacyNoticeConfirm(intent:NoticePublicationIntent,outcome:NoticeOutcome,challenge:string,code:string):Promise<PrivacyNoticeReceipt>{
+    return decodeNoticePublicationReceipt(await this.privacyDecisionPost('notice','confirm',{...intent,challenge,code}),intent,outcome);
+  }
+
+  async privacyRectificationCatalog(cursor:string):Promise<RectificationPage>{
+    return decodeRectificationPage(await this.privacyDecisionPost('profile-rectification','catalog',{cursor}),cursor);
+  }
+  async privacyRectificationInspect(requestId:string):Promise<RectificationCandidate>{
+    const result=decodeRectificationCandidate(await this.privacyDecisionPost('profile-rectification','inspect',{requestId}));
+    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('rectification_invalid');
+    return result;
+  }
+  async privacyRectificationPrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyDecisionPost('profile-rectification','prepare',intent));
+  }
+  async privacyRectificationConfirm(intent:NoticePublicationIntent,challenge:string,code:string):Promise<RectificationReceipt>{
+    return decodeRectificationReceipt(await this.privacyDecisionPost('profile-rectification','confirm',{...intent,challenge,code}),intent.requestId,intent.expectedRevision);
+  }
+  async privacyRectificationReceipt(requestId:string):Promise<RectificationReceipt>{
+    return decodeRectificationReceipt(await this.privacyDecisionPost('profile-rectification','read',{requestId}),requestId);
+  }
+
+  async privacyPhotoMinimizationCatalog(cursor:string):Promise<PhotoMinimizationPage>{
+    return decodePhotoMinimizationPage(await this.privacyDecisionPost('profile-photo-minimization','catalog',{cursor}),cursor);
+  }
+  async privacyPhotoMinimizationInspect(requestId:string):Promise<PhotoMinimizationCandidate>{
+    const result=decodePhotoMinimizationCandidate(await this.privacyDecisionPost('profile-photo-minimization','inspect',{requestId}));
+    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('photo_minimization_invalid');
+    return result;
+  }
+  async privacyPhotoMinimizationPrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyDecisionPost('profile-photo-minimization','prepare',intent));
+  }
+  async privacyPhotoMinimizationConfirm(intent:NoticePublicationIntent,challenge:string,code:string):Promise<PhotoMinimizationReceipt>{
+    return decodePhotoMinimizationReceipt(await this.privacyDecisionPost('profile-photo-minimization','confirm',{...intent,challenge,code}),intent.requestId,intent.expectedRevision);
+  }
+  async privacyPhotoMinimizationReceipt(requestId:string):Promise<PhotoMinimizationReceipt>{
+    return decodePhotoMinimizationReceipt(await this.privacyDecisionPost('profile-photo-minimization','read',{requestId}),requestId);
+  }
+
+  async privacyPhotoRestrictionCatalog(cursor:string):Promise<PhotoRestrictionPage>{
+    return decodePhotoRestrictionPage(await this.privacyDecisionPost('profile-photo-restriction','catalog',{cursor}),cursor);
+  }
+  async privacyPhotoRestrictionInspect(requestId:string):Promise<PhotoRestrictionCandidate>{
+    const result=decodePhotoRestrictionCandidate(await this.privacyDecisionPost('profile-photo-restriction','inspect',{requestId}));
+    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('photo_restriction_invalid');
+    return result;
+  }
+  async privacyPhotoRestrictionPrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyDecisionPost('profile-photo-restriction','prepare',intent));
+  }
+  async privacyPhotoRestrictionConfirm(intent:NoticePublicationIntent,challenge:string,code:string):Promise<PhotoRestrictionReceipt>{
+    return decodePhotoRestrictionReceipt(await this.privacyDecisionPost('profile-photo-restriction','confirm',{...intent,challenge,code}),intent.requestId,intent.expectedRevision);
+  }
+  async privacyPhotoRestrictionReceipt(requestId:string):Promise<PhotoRestrictionReceipt>{
+    const receipt=decodePhotoRestrictionReceipt(await this.privacyDecisionPost('profile-photo-restriction','read',{requestId}),requestId);
+    // A verified own receipt invalidates the ordinary photo already held in this session.
+    ++this.profilePhotoEpoch;this.photo.set('');
+    return receipt;
+  }
+
+  async privacyProfileResolverCatalog(cursor:string):Promise<ProfileResolverPage>{
+    return decodeProfileResolverPage(await this.privacyDecisionPost('profile-access','catalog',{cursor}),cursor);
+  }
+  async privacyProfileResolverInspect(requestId:string):Promise<ProfileResolverCandidate>{
+    const result=decodeProfileResolverCandidate(await this.privacyDecisionPost('profile-access','inspect',{requestId}));
+    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('profile_publication_invalid');
+    return result;
+  }
+  async privacyProfileResolverPrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyDecisionPost('profile-access','prepare',intent));
+  }
+  async privacyProfileResolverConfirm(intent:NoticePublicationIntent,challenge:string,code:string):Promise<ProfileResolverReceipt>{
+    return decodeProfileResolverReceipt(await this.privacyDecisionPost('profile-access','confirm',{...intent,challenge,code}),intent);
+  }
+
   async readPrivate(branchId: string, resourceId: string): Promise<void> {
     const revision = this.sessionRevision;
     this.privateReference.set('');
@@ -532,6 +778,7 @@ export class IdentityApiService {
   clear(): void {
     this.sessionEndedNotice.set(false);
     ++this.sessionRevision;
+    this.delegationContextValue.update(v => v + 1);
     ++this.pendingRequestRevision;
     ++this.enrollmentRevision;
     ++this.pairingRevision;
@@ -557,7 +804,7 @@ export class IdentityApiService {
     this.pendingNextCursor.set(null);
     this.pendingLoaded.set(false);
     this.pendingDenied.set(false);
-    this.profile.set(null); this.photo.set('');
+    this.profile.set(null); this.photo.set(''); this.photoRestrictionContext.set(null);
   }
 
   static publicError(error: unknown): string {

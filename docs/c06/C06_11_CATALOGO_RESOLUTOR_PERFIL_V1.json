@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "authority": "LAB_ONLY_NOT_GRANTABLE",
+  "scope": "independent_profile_access_resolver_only",
+  "default_enabled": false,
+  "activated_normative": [],
+  "required_flags": [
+    "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+    "CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED",
+    "CRECISOL_C06_PRIVACY_PROFILE_RESOLVER_HTTP_LAB_ENABLED"
+  ],
+  "actions": [
+    {
+      "operation_code": "privacy/profile-access/catalog",
+      "http_route": "/api/v1/identity/privacy/profile-access/catalog",
+      "method": "POST",
+      "required_fields": [
+        "cursor"
+      ],
+      "response_fields": [
+        "items",
+        "nextCursor"
+      ],
+      "requires_independent_resolver": true,
+      "requires_fresh_mfa": false,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty"
+    },
+    {
+      "operation_code": "privacy/profile-access/inspect",
+      "http_route": "/api/v1/identity/privacy/profile-access/inspect",
+      "method": "POST",
+      "required_fields": [
+        "requestId"
+      ],
+      "response_fields": [
+        "requestId",
+        "right",
+        "category",
+        "submittedAtUtc",
+        "expectedRevision",
+        "planRevision",
+        "recipientRevision",
+        "authorityRevision",
+        "attestationRevision",
+        "outcome",
+        "disposition"
+      ],
+      "requires_independent_resolver": true,
+      "requires_fresh_mfa": false,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty"
+    },
+    {
+      "operation_code": "privacy/profile-access/prepare",
+      "http_route": "/api/v1/identity/privacy/profile-access/prepare",
+      "method": "POST",
+      "required_fields": [
+        "requestId",
+        "expectedRevision",
+        "planRevision",
+        "recipientRevision",
+        "authorityRevision",
+        "attestationRevision"
+      ],
+      "response_fields": [
+        "challenge",
+        "expiresAtUtc"
+      ],
+      "requires_independent_resolver": true,
+      "requires_fresh_mfa": false,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty"
+    },
+    {
+      "operation_code": "privacy/profile-access/confirm",
+      "http_route": "/api/v1/identity/privacy/profile-access/confirm",
+      "method": "POST",
+      "required_fields": [
+        "requestId",
+        "expectedRevision",
+        "planRevision",
+        "recipientRevision",
+        "authorityRevision",
+        "attestationRevision",
+        "challenge",
+        "code"
+      ],
+      "response_fields": [
+        "requestId",
+        "publicationId",
+        "revision",
+        "recordedAtUtc",
+        "status",
+        "disposition"
+      ],
+      "requires_independent_resolver": true,
+      "requires_fresh_mfa": true,
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty"
+    }
+  ],
+  "page_size": 3,
+  "maximum_candidate_rows": 32,
+  "cursor": "distinct_profile_host_session_bound_5_minutes"
+}

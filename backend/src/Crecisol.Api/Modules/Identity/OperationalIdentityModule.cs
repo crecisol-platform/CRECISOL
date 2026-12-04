@@ -132,6 +132,184 @@ public static class OperationalIdentityModule
                 endpoints.MapPost("/api/v1/platform-identity/" + selected[9..],
                     (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
             }
+        // Owner administration is a separate, default-disabled laboratory
+        // surface. It neither registers a normative action nor confers authority.
+        if (C06OwnerAdminHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06OwnerAdminHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06OwnerAdminHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||
+            C06OwnerAdminHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||
+            C06OwnerAdminHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||
+            C06OwnerAdminHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Owner administration route inventory collision.");
+        foreach (var operation in C06OwnerAdminHttpContract.Operations.Where(C06OwnerAdminHttpContract.EnabledFor))
+        {
+            var selected = operation;
+            endpoints.MapPost("/api/v1/identity/" + selected,
+                (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+        }
+        // Structured publication has its own independent HTTP gate. The
+        // subject's read surface and the review overlay confer no resolver authority.
+        if (C06PrivacyNoticeWriteHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||
+            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||
+            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||
+            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||
+            C06PrivacyNoticeWriteHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Privacy notice publication route inventory collision.");
+        if (C06PrivacyNoticeWriteHttpContract.Enabled)
+            foreach (var operation in C06PrivacyNoticeWriteHttpContract.Operations)
+            {
+                var selected = operation;
+                endpoints.MapPost("/api/v1/identity/" + selected,
+                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+            }
+        // Profile access is its own default-off subject-only projection.
+        if (C06PrivacyProfileAccessHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06PrivacyProfileAccessHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06PrivacyProfileAccessHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||
+            C06PrivacyProfileAccessHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||
+            C06PrivacyProfileAccessHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||
+            C06PrivacyProfileAccessHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||
+            C06PrivacyProfileAccessHttpContract.Operations.Any(C06PrivacyNoticeWriteHttpContract.Operations.Contains) ||
+            C06PrivacyProfileAccessHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Privacy profile access route inventory collision.");
+        if (C06PrivacyProfileAccessHttpContract.Enabled)
+            foreach (var operation in C06PrivacyProfileAccessHttpContract.Operations)
+            {
+                var selected = operation;
+                endpoints.MapPost("/api/v1/identity/" + selected,
+                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+            }
+        // Profile resolver has a separate opt-in surface from subject access.
+        if (C06PrivacyProfileResolverHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyNoticeWriteHttpContract.Operations.Contains) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains) ||
+            C06PrivacyProfileResolverHttpContract.Operations.Any(C06PrivacyProfileAccessHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Privacy profile resolver route inventory collision.");
+        if (C06PrivacyProfileResolverHttpContract.Enabled)
+            foreach (var operation in C06PrivacyProfileResolverHttpContract.Operations)
+            {
+                var selected = operation;
+                endpoints.MapPost("/api/v1/identity/" + selected,
+                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+            }
+        // Rectification resolver and subject receipt are independently opt-in.
+        if (C06PrivacyProfileRectificationHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||
+            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||
+            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||
+            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||
+            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06PrivacyNoticeWriteHttpContract.Operations.Contains) ||
+            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains) ||
+            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06PrivacyProfileAccessHttpContract.Operations.Contains) ||
+            C06PrivacyProfileRectificationHttpContract.Operations.Any(C06PrivacyProfileResolverHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Privacy rectification route inventory collision.");
+        foreach (var operation in C06PrivacyProfileRectificationHttpContract.Operations)
+        {
+            if(!C06PrivacyProfileRectificationHttpContract.EnabledFor(operation))continue;
+            var selected=operation;
+            endpoints.MapPost("/api/v1/identity/" + selected,
+                (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+        }
+        // Optional photo minimization resolver and receipt are separately opt-in.
+        if (C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyNoticeWriteHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyProfileAccessHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyProfileResolverHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Any(C06PrivacyProfileRectificationHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Privacy photo minimization route inventory collision.");
+        foreach (var operation in C06PrivacyProfilePhotoMinimizationHttpContract.Operations)
+        {
+            if(!C06PrivacyProfilePhotoMinimizationHttpContract.EnabledFor(operation))continue;
+            var selected=operation;
+            endpoints.MapPost("/api/v1/identity/" + selected,
+                (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+        }
+        // Optional photo restriction resolver and receipt are separately opt-in.
+        if (C06PrivacyProfilePhotoRestrictionHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06PrivacyProfilePhotoRestrictionHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06PrivacyProfilePhotoRestrictionHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoRestrictionHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoRestrictionHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoRestrictionHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoRestrictionHttpContract.Operations.Any(C06PrivacyNoticeWriteHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoRestrictionHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoRestrictionHttpContract.Operations.Any(C06PrivacyProfileAccessHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoRestrictionHttpContract.Operations.Any(C06PrivacyProfileResolverHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoRestrictionHttpContract.Operations.Any(C06PrivacyProfileRectificationHttpContract.Operations.Contains) ||
+            C06PrivacyProfilePhotoRestrictionHttpContract.Operations.Any(C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Privacy photo restriction route inventory collision.");
+        foreach (var operation in C06PrivacyProfilePhotoRestrictionHttpContract.Operations)
+        {
+            if(!C06PrivacyProfilePhotoRestrictionHttpContract.EnabledFor(operation))continue;
+            var selected=operation;
+            endpoints.MapPost("/api/v1/identity/" + selected,
+                (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+        }
+        // Notice discovery is a separate read-only laboratory surface.
+        if (C06PrivacyNoticeHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06PrivacyNoticeHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06PrivacyNoticeHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||
+            C06PrivacyNoticeHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||
+            C06PrivacyNoticeHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Privacy notice route inventory collision.");
+        if (C06PrivacyNoticeHttpContract.Enabled)
+            foreach (var operation in C06PrivacyNoticeHttpContract.Operations)
+            {
+                var selected = operation;
+                endpoints.MapPost("/api/v1/identity/" + selected,
+                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+            }
+        // Review is independent of intake, delegation and platform roles.
+        if (C06PrivacyReviewHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06PrivacyReviewHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06PrivacyReviewHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||
+            C06PrivacyReviewHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Privacy review route inventory collision.");
+        if (C06PrivacyReviewHttpContract.Enabled)
+            foreach (var operation in C06PrivacyReviewHttpContract.Operations)
+            {
+                var selected = operation;
+                endpoints.MapPost("/api/v1/identity/" + selected,
+                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+            }
+        // Separate self-service privacy intake overlay. No delegation or
+        // platform claim can authorize a request about another subject.
+        if (C06PrivacyRequestHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06PrivacyRequestHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||
+            C06PrivacyRequestHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains))
+            throw new InvalidOperationException("Privacy request route inventory collision.");
+        if (C06PrivacyRequestHttpContract.Enabled)
+            foreach (var operation in C06PrivacyRequestHttpContract.Operations)
+            {
+                var selected = operation;
+                endpoints.MapPost("/api/v1/identity/" + selected,
+                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+            }
+        // C06-11 overlay: exact separate inventory, opt-in only.
+        if (C06DelegationHttpContract.Operations.Any(Operations.ContainsKey) ||
+            C06DelegationHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey))
+            throw new InvalidOperationException("Delegation route inventory collision.");
+        if (C06DelegationHttpContract.Enabled)
+            foreach (var operation in C06DelegationHttpContract.Operations)
+            {
+                var selected = operation;
+                endpoints.MapPost("/api/v1/identity/" + selected,
+                    (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));
+            }
     }
 
     private static async Task<IResult> Handle(HttpContext context, IOperationalIdentityFlow flow, string operation, CancellationToken ct)
@@ -140,10 +318,32 @@ public static class OperationalIdentityModule
         var exceptional = C06BreakglassOperations.TryGetValue(operation, out var exceptionalFields);
         if (exceptional && Environment.GetEnvironmentVariable("CRECISOL_C06_BREAKGLASS_ENABLED") != "true")
             return Results.NotFound();
-        var expectedFields = exceptional ? exceptionalFields! : Operations[operation];
+        var delegated = C06DelegationHttpContract.TryFields(operation, out var delegatedFields);
+        var privacy = C06PrivacyRequestHttpContract.TryFields(operation, out var privacyFields);
+        var review = C06PrivacyReviewHttpContract.TryFields(operation, out var reviewFields);
+        var notice = C06PrivacyNoticeHttpContract.TryFields(operation, out var noticeFields);
+        var ownerAdmin = C06OwnerAdminHttpContract.TryFields(operation, out var ownerFields);
+        var noticeWrite = C06PrivacyNoticeWriteHttpContract.TryFields(operation, out var noticeWriteFields);
+        var profileAccess = C06PrivacyProfileAccessHttpContract.TryFields(operation, out var profileAccessFields);
+        var profileResolver = C06PrivacyProfileResolverHttpContract.TryFields(operation, out var profileResolverFields);
+        var rectification = C06PrivacyProfileRectificationHttpContract.TryFields(operation, out var rectificationFields);
+        var minimization = C06PrivacyProfilePhotoMinimizationHttpContract.TryFields(operation, out var minimizationFields);
+        var restriction = C06PrivacyProfilePhotoRestrictionHttpContract.TryFields(operation, out var restrictionFields);
+        var expectedFields = restriction ? restrictionFields! : minimization ? minimizationFields! : rectification ? rectificationFields! : profileResolver ? profileResolverFields! : profileAccess ? profileAccessFields! : noticeWrite ? noticeWriteFields! : ownerAdmin ? ownerFields! : notice ? noticeFields! : review ? reviewFields! : privacy ? privacyFields! : delegated ? delegatedFields! : exceptional ? exceptionalFields! : Operations[operation];
         // All identity responses, including denials and neutral receipts, are private.
         context.Response.Headers.CacheControl = "no-store, private";
         context.Response.Headers.Pragma = "no-cache";
+        if (delegated && !C06DelegationHttpContract.Enabled) return Results.NotFound();
+        if (privacy && !C06PrivacyRequestHttpContract.Enabled) return Results.NotFound();
+        if (review && !C06PrivacyReviewHttpContract.Enabled) return Results.NotFound();
+        if (notice && !C06PrivacyNoticeHttpContract.Enabled) return Results.NotFound();
+        if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.Enabled) return Results.NotFound();
+        if (profileAccess && !C06PrivacyProfileAccessHttpContract.Enabled) return Results.NotFound();
+        if (profileResolver && !C06PrivacyProfileResolverHttpContract.Enabled) return Results.NotFound();
+        if (rectification && !C06PrivacyProfileRectificationHttpContract.EnabledFor(operation)) return Results.NotFound();
+        if (minimization && !C06PrivacyProfilePhotoMinimizationHttpContract.EnabledFor(operation)) return Results.NotFound();
+        if (restriction && !C06PrivacyProfilePhotoRestrictionHttpContract.EnabledFor(operation)) return Results.NotFound();
+        if (ownerAdmin && !C06OwnerAdminHttpContract.EnabledFor(operation)) return Results.NotFound();
         var browser = OperationalBrowserSessionTransport.IsBrowser(request);
         try
         {
@@ -200,6 +400,14 @@ public static class OperationalIdentityModule
                 foreach (var (name, value) in fields)
                 {
                     if ((name is "challenge" or "token") && (value.Length != 64 || !value.All(Uri.IsHexDigit))) return Results.BadRequest();
+                    if (review && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
+                        return Results.BadRequest();
+                    if (ownerAdmin && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
+                        return Results.BadRequest();
+                    if (noticeWrite && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
+                        return Results.BadRequest();
+                    if ((delegated || privacy) && name == "code" && (value.Length != 6 || !value.All(char.IsAsciiDigit)))
+                        return Results.BadRequest();
                     if (name == "code" && !(operation == "invitations/accept" && value == "enroll") && !((value.Length == 6 && value.All(char.IsAsciiDigit)) ||
                         (value.Length == 32 && value.All(Uri.IsHexDigit)))) return Results.BadRequest();
                     if (name.Contains("Password", StringComparison.OrdinalIgnoreCase) && value.Length > 128) return Results.BadRequest();
@@ -207,9 +415,28 @@ public static class OperationalIdentityModule
                     // an HTML minlength control that an API caller can bypass.
                     if (operation == "memberships/decide" && name == "reason" &&
                         (value.Trim().Length < 8 || value.Length > 240)) return Results.BadRequest();
+                    // Publication revisions use the independent canonical Int64
+                    // parser below; preserve the historic limits for other routes.
+                    if (noticeWrite && name == "expectedRevision") continue;
+                    if (profileResolver && name == "expectedRevision") continue;
+                    if (rectification && name == "expectedRevision") continue;
+                    if (minimization && name == "expectedRevision") continue;
+                    if (restriction && name == "expectedRevision") continue;
                     if (name is "minutes" or "expectedRevision" &&
-                        (value.Length > 10 || !value.All(char.IsAsciiDigit))) return Results.BadRequest();
+                        (value.Length > (review && name == "expectedRevision" ? 19 : 10) || !value.All(char.IsAsciiDigit))) return Results.BadRequest();
                 }
+                if (noticeWrite && !C06PrivacyNoticeWriteHttpContract.IsValidIntent(operation, fields))
+                    return Results.BadRequest();
+                if (profileAccess && !C06PrivacyProfileAccessHttpContract.IsValidIntent(operation, fields))
+                    return Results.BadRequest();
+                if (profileResolver && !C06PrivacyProfileResolverHttpContract.IsValidIntent(operation, fields))
+                    return Results.BadRequest();
+                if (rectification && !C06PrivacyProfileRectificationHttpContract.IsValidIntent(operation, fields))
+                    return Results.BadRequest();
+                if (minimization && !C06PrivacyProfilePhotoMinimizationHttpContract.IsValidIntent(operation, fields))
+                    return Results.BadRequest();
+                if (restriction && !C06PrivacyProfilePhotoRestrictionHttpContract.IsValidIntent(operation, fields))
+                    return Results.BadRequest();
             }
             finally { CryptographicOperations.ZeroMemory(bytes); }
             var peer = context.Connection.RemoteIpAddress?.MapToIPv6().ToString();
@@ -220,10 +447,87 @@ public static class OperationalIdentityModule
             if (operation is "assisted/request" or "platform/operator-recovery/request")
                 return Results.Accepted(value: C06IdentityResponseProjection.NeutralAssisted(result));
             if (operation == "platform/incidents/report") return Results.Accepted(value: new { accepted = true });
-            if (!C06IdentityResponseProjection.TryApply(operation, result, out var safe))
+            if (ownerAdmin)
+            {
+                if (!C06OwnerAdminHttpContract.TryApply(operation, fields, result, out var ownerSafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, ownerSafe, browserSession);
+                return ownerSafe.Allowed ? Results.Ok(ownerSafe.Value) : Results.Unauthorized();
+            }
+            if (rectification)
+            {
+                if (!C06PrivacyProfileRectificationHttpContract.TryApply(operation, fields, result, out var rectificationSafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, rectificationSafe, browserSession);
+                return rectificationSafe.Allowed ? Results.Ok(rectificationSafe.Value) : Results.Unauthorized();
+            }
+            if (minimization)
+            {
+                if (!C06PrivacyProfilePhotoMinimizationHttpContract.TryApply(operation, fields, result, out var minimizationSafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, minimizationSafe, browserSession);
+                return minimizationSafe.Allowed ? Results.Ok(minimizationSafe.Value) : Results.Unauthorized();
+            }
+            if (restriction)
+            {
+                if (!C06PrivacyProfilePhotoRestrictionHttpContract.TryApply(operation, fields, result, out var restrictionSafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, restrictionSafe, browserSession);
+                return restrictionSafe.Allowed ? Results.Ok(restrictionSafe.Value) : Results.Unauthorized();
+            }
+            if (profileResolver)
+            {
+                if (!C06PrivacyProfileResolverHttpContract.TryApply(operation, fields, result, out var profileResolverSafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, profileResolverSafe, browserSession);
+                return profileResolverSafe.Allowed ? Results.Ok(profileResolverSafe.Value) : Results.Unauthorized();
+            }
+            if (profileAccess)
+            {
+                if (!C06PrivacyProfileAccessHttpContract.TryApply(operation, fields, result, out var profileAccessSafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, profileAccessSafe, browserSession);
+                return profileAccessSafe.Allowed ? Results.Ok(profileAccessSafe.Value) : Results.Unauthorized();
+            }
+            if (noticeWrite)
+            {
+                if (!C06PrivacyNoticeWriteHttpContract.TryApply(operation, fields, result, out var publicationSafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, publicationSafe, browserSession);
+                return publicationSafe.Allowed ? Results.Ok(publicationSafe.Value) : Results.Unauthorized();
+            }
+            if (notice)
+            {
+                if (!C06PrivacyNoticeHttpContract.TryApply(operation, fields["requestId"], result, out var noticeSafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, noticeSafe, browserSession);
+                return noticeSafe.Allowed ? Results.Ok(noticeSafe.Value) : Results.Unauthorized();
+            }
+            if (review)
+            {
+                if (!C06PrivacyReviewHttpContract.TryApply(operation, result, out var reviewSafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, reviewSafe, browserSession);
+                return reviewSafe.Allowed ? Results.Ok(reviewSafe.Value) : Results.Unauthorized();
+            }
+            if (privacy)
+            {
+                if (!C06PrivacyRequestHttpContract.TryApply(operation, result, out var privacySafe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, privacySafe, browserSession);
+                return privacySafe.Allowed ? Results.Ok(privacySafe.Value) : Results.Unauthorized();
+            }
+            if (!delegated)
+            {
+                if (!C06IdentityResponseProjection.TryApply(operation, result, out var safe))
+                    return Results.Unauthorized();
+                if (browser) return browserTransport.Receipt(context, operation, safe, browserSession);
+                return safe.Allowed ? Results.Ok(safe.Value) : Results.Unauthorized();
+            }
+            if (!C06DelegationHttpContract.TryApply(operation, result, out var delegationSafe))
                 return Results.Unauthorized();
-            if (browser) return browserTransport.Receipt(context, operation, safe, browserSession);
-            return safe.Allowed ? Results.Ok(safe.Value) : Results.Unauthorized();
+            if (browser) return browserTransport.Receipt(context, operation, delegationSafe, browserSession);
+            return delegationSafe.Allowed ? Results.Ok(delegationSafe.Value) : Results.Unauthorized();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (JsonException) { return Results.BadRequest(); }

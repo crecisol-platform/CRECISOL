@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "authority": "DOCUMENTATION_ONLY_NOT_RUNTIME_AUTHORIZATION",
+  "scope": "laboratory_assigned_privacy_review_only",
+  "feature_gate": "CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED=true_and_C05_LOCAL_IDENTITY_ENABLED=true_and_local_isolation",
+  "page_size": 3,
+  "commands": [
+    "assess",
+    "attest"
+  ],
+  "outcomes": [
+    "needs-evidence",
+    "deferred",
+    "not-applicable",
+    "further-review"
+  ],
+  "actions": [
+    {
+      "operation_code": "privacy/review/catalog",
+      "action_id": "identity.privacy.review.catalog",
+      "http_method": "POST",
+      "http_route": "/api/v1/identity/privacy/review/catalog",
+      "source_file": "backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs",
+      "realm": "tenant",
+      "authorization_from": "backend_only",
+      "denied_payload": "empty",
+      "cache_control": "no-store, private",
+      "required_fields": [
+        "cursor"
+      ],
+      "response_fields": [
+        "items",
+        "nextCursor"
+      ],
+      "boundary": "live_assigned_review_candidates_only"
+    },
+    {
+      "operation_code": "privacy/review/inspect",
+      "action_id": "identity.privacy.review.inspect",
+      "http_method": "POST",
+      "http_route": "/api/v1/identity/privacy/review/inspect",
+      "source_file": "backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs",
+      "realm": "tenant",
+      "authorization_from": "backend_only",
+      "denied_payload": "empty",
+      "cache_control": "no-store, private",
+      "required_fields": [
+        "requestId"
+      ],
+      "response_fields": [
+        "requestId",
+        "right",
+        "category",
+        "submittedAtUtc",
+        "command",
+        "expectedRevision",
+        "policyRevision",
+        "basisRevision",
+        "authorityRevision",
+        "outcome"
+      ],
+      "boundary": "exact_assigned_request_current_eligible_operation"
+    },
+    {
+      "operation_code": "privacy/review/prepare",
+      "action_id": "identity.privacy.review.prepare",
+      "http_method": "POST",
+      "http_route": "/api/v1/identity/privacy/review/prepare",
+      "source_file": "backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs",
+      "realm": "tenant",
+      "authorization_from": "backend_only",
+      "denied_payload": "empty",
+      "cache_control": "no-store, private",
+      "required_fields": [
+        "requestId",
+        "command",
+        "expectedRevision",
+        "policyRevision",
+        "basisRevision",
+        "authorityRevision",
+        "outcome"
+      ],
+      "response_fields": [
+        "challenge",
+        "expiresAtUtc"
+      ],
+      "boundary": "exact_assigned_review_intent_no_evaluation"
+    },
+    {
+      "operation_code": "privacy/review/confirm",
+      "action_id": "identity.privacy.review.confirm",
+      "http_method": "POST",
+      "http_route": "/api/v1/identity/privacy/review/confirm",
+      "source_file": "backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs",
+      "realm": "tenant",
+      "authorization_from": "backend_only",
+      "denied_payload": "empty",
+      "cache_control": "no-store, private",
+      "required_fields": [
+        "requestId",
+        "command",
+        "expectedRevision",
+        "policyRevision",
+        "basisRevision",
+        "authorityRevision",
+        "outcome",
+        "challenge",
+        "code"
+      ],
+      "response_fields": [
+        "requestId",
+        "eventId",
+        "revision",
+        "outcome",
+        "status",
+        "disposition"
+      ],
+      "boundary": "fresh_mfa_exact_review_event_not_disposition"
+    }
+  ],
+  "activated_normative": [],
+  "limitations": [
+    "Evaluation only; no access to private content, fulfilment or legal disposition.",
+    "Metadata and reviewer assignments are approved synthetic fixtures in the isolated laboratory; no legal policy is seeded or inferred.",
+    "The current actionable queue is not a general request directory or a record of decisions already attested."
+  ]
+}
