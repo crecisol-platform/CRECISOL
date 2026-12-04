@@ -539,6 +539,9 @@ async function setupPhotoRestrictionReceipt(page:Page){
 }
 for(const viewport of sizes)test('C06 subject photo restriction receipt responsive '+viewport.width,async({page},info)=>{
   await page.setViewportSize(viewport);const section=await setupPhotoRestrictionReceipt(page);let reads=0;
+  const addPhoto=page.getByRole('button',{name:'Añadir foto de perfil',exact:true});
+  const restricted=page.getByRole('heading',{name:'Carga de fotografía restringida',exact:true});
+  await expect(addPhoto).toBeVisible();await expect(restricted).toHaveCount(0);
   await page.route('**/api/v1/identity/privacy/profile-photo-restriction/read',route=>{
     reads++;expect(route.request().postDataJSON()).toEqual({requestId});
     expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
@@ -551,6 +554,10 @@ for(const viewport of sizes)test('C06 subject photo restriction receipt responsi
   await expect(panel.getByText('Uso ordinario de fotografía restringido',{exact:true})).toBeVisible();
   await expect(panel.getByText(/ni cerrar tu solicitud/)).toBeVisible();
   await expect(panel.getByText(/no equivale a eliminar los datos conservados/)).toBeVisible();
+  await expect(restricted).toBeVisible();
+  await expect(addPhoto).toHaveCount(0);
+  await expect(page.getByLabel('Foto de perfil (PNG, JPEG o WebP, hasta 2 MB)',{exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Editar perfil de mi empresa',exact:true})).toBeVisible();
   await capture(page,info,'privacy-photo-restriction-receipt-'+viewport.width);
   await panel.getByText('Ver referencia de oposición').click();
   await expect(panel.getByText(publicationId,{exact:true})).toBeVisible();
@@ -559,6 +566,10 @@ for(const viewport of sizes)test('C06 subject photo restriction receipt responsi
   const persisted=await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}));
   expect(persisted).not.toContain(publicationId);
   await capture(page,info,'privacy-photo-restriction-receipt-details-'+viewport.width);
+  // Closing the receipt must not revive a forbidden upload in this same session.
+  await section.getByRole('button',{name:'Cerrar recibo de oposición al uso de la fotografía',exact:true}).click();
+  await expect(panel).toHaveCount(0);
+  await expect(restricted).toBeVisible();await expect(addPhoto).toHaveCount(0);
   await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));
   await expect(panel).toHaveCount(0);
   await expect(section.getByRole('button',{name:'Consultar datos del perfil',exact:true})).toHaveCount(0);
@@ -571,6 +582,8 @@ test('C06 photo restriction receipt denial or malformed effect is neutral',async
     await section.getByRole('button',{name:'Consultar recibo de oposición al uso de la fotografía',exact:true}).click();
     await expect(section.getByText(/No hay un recibo de oposición al uso de la fotografía disponible/)).toBeVisible();
     await expect(section.getByText('Uso ordinario de fotografía restringido',{exact:true})).toHaveCount(0);
+    await expect(page.getByRole('heading',{name:'Carga de fotografía restringida',exact:true})).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Añadir foto de perfil',exact:true})).toBeVisible();
     await capture(page,info,'privacy-photo-restriction-'+mode+'-390');
     await section.getByRole('button',{name:'Cerrar recibo de oposición al uso de la fotografía',exact:true}).click();
     await page.unroute('**/api/v1/identity/privacy/profile-photo-restriction/read');
@@ -592,6 +605,7 @@ test('C06 late photo restriction response cannot reopen refreshed panel',async({
   release();await served;
   await expect(section.getByText('Uso ordinario de fotografía restringido',{exact:true})).toHaveCount(0);
   await expect(section.getByRole('button',{name:'Consultar recibo de oposición al uso de la fotografía',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'Carga de fotografía restringida',exact:true})).toHaveCount(0);
 });
 
 test('C06 photo restriction pagehide invalidates delayed receipt for the same reopened request',async({page})=>{

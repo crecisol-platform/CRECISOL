@@ -154,6 +154,7 @@ export class PrivacyRequestsComponent implements OnDestroy {
     try{
       const result=await this.identity.privacyPhotoRestrictionReceipt(requestId);
       if(!current())return;
+      this.identity.rememberOwnPhotoRestriction(context);
       this.photoRestrictionReceipt.set(result);this.photoRestrictionStatus.set('ready');
     }catch{if(current()){this.photoRestrictionReceipt.set(null);this.photoRestrictionStatus.set('unavailable');}}
   }

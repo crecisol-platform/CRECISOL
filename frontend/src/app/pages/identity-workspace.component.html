@@ -80,6 +80,12 @@
             </form>
   </cs-institutional-modal>
 </div>
+@if (identity.photoRestrictionKnown()) {
+  <div class="institutional-task">
+    <cs-ui-state kind="empty" heading="Carga de fotografía restringida"
+      message="Tu recibo de oposición confirma que no se permite añadir ni actualizar la fotografía en esta empresa." />
+  </div>
+} @else {
 <div class="institutional-task">
   <button type="button" class="institutional-task__trigger" [disabled]="busy() || identity.restoring()" (click)="workspaceModal12.open()">
     <span>{{ identity.photo() ? 'Actualizar foto de perfil' : 'Añadir foto de perfil' }}</span><span aria-hidden="true">›</span>
@@ -102,6 +108,7 @@
     </form>
   </cs-institutional-modal>
 </div>
+}
 @if (identity.photo()) {
 <div class="institutional-task">
   <button type="button" class="institutional-task__trigger" [disabled]="busy() || identity.restoring()" (click)="workspaceModal13.open()">

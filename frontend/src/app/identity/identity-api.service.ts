@@ -20,7 +20,7 @@ import { decodePrivacyProfileAccess, type PrivacyProfileAccess } from './privacy
 import { createTotpQr } from './totp-setup-qr';
 import { BrowserSessionWindow } from './browser-session-window';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom, timeout } from 'rxjs';
 
 export type IdentityState = 'anonymous' | 'challenge' | 'authenticated';
@@ -126,6 +126,16 @@ export class IdentityApiService {
   readonly assistedReference = signal('');
   readonly profile = signal<{ displayName: string; language: string; timeZone: string } | null>(null);
   readonly photo = signal('');
+  // Presentation only. A current, decoded own receipt can suppress a redundant
+  // photo action. Never use this hint to grant an operation or persist it.
+  private readonly photoRestrictionContext = signal<number | null>(null);
+  readonly photoRestrictionKnown = computed(() => this.state() === 'authenticated' &&
+    this.photoRestrictionContext() === this.delegationContext());
+  rememberOwnPhotoRestriction(context: number): void {
+    if (this.state() !== 'authenticated' || context !== this.delegationContext()) return;
+    ++this.profilePhotoEpoch; this.photo.set('');
+    this.photoRestrictionContext.set(context);
+  }
   // A suspended tab must not log out another active tab sharing this HttpOnly cookie.
   // Server expiry/revocation is enforced independently on every API call.
   private readonly sessionWindow = new BrowserSessionWindow(() => {
@@ -215,13 +225,13 @@ export class IdentityApiService {
     await this.post('factor/recover-passkey', { token, newPassword }); this.clear();
   }
   async loadProfile(): Promise<void> {
-    const revision = this.sessionRevision, epoch = ++this.profilePhotoEpoch;
+    const revision = this.sessionRevision, context = this.delegationContext(), epoch = ++this.profilePhotoEpoch;
     const result = await this.post<{ displayName: string; language: string; timeZone: string; hasPhoto: boolean }>('profile/read', {});
-    if (revision !== this.sessionRevision || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch) return;
+    if (revision !== this.sessionRevision || context !== this.delegationContext() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch) return;
     this.profile.set(result); this.photo.set('');
-    if (result.hasPhoto) {
+    if (result.hasPhoto && !this.photoRestrictionKnown()) {
       const image = await this.post<{ png: string; mime: string; width: number; height: number }>('profile/photo', {});
-      if (revision !== this.sessionRevision || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch) return;
+      if (revision !== this.sessionRevision || context !== this.delegationContext() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch || this.photoRestrictionKnown()) return;
       if (image.mime !== 'image/png' || image.width !== 64 || image.height !== 64 || image.png.length > 32768 || !/^[A-Za-z0-9+/=]+$/.test(image.png))
         throw new Error('identity_unavailable');
       this.photo.set('data:image/png;base64,' + image.png);
@@ -231,7 +241,15 @@ export class IdentityApiService {
     await this.post('profile/save', { displayName, language, timeZone }); await this.loadProfile();
   }
   async uploadPhoto(file: File): Promise<void> {
-    await this.post('profile/photo-upload', { pixels: await canonicalPhotoPixels(file) }); await this.loadProfile();
+    const revision = this.sessionRevision, context = this.delegationContext();
+    const current = () => revision === this.sessionRevision && context === this.delegationContext() &&
+      this.state() === 'authenticated' && !this.photoRestrictionKnown();
+    if (!current()) throw new Error('identity_unavailable');
+    const pixels = await canonicalPhotoPixels(file);
+    if (!current()) throw new Error('identity_unavailable');
+    // The authenticated backend still decides every upload independently.
+    await this.post('profile/photo-upload', { pixels });
+    if (current()) await this.loadProfile();
   }
 
   async removePhoto(): Promise<void> { await this.post('profile/photo-remove', {}); ++this.profilePhotoEpoch; this.photo.set(''); }
@@ -786,7 +804,7 @@ export class IdentityApiService {
     this.pendingNextCursor.set(null);
     this.pendingLoaded.set(false);
     this.pendingDenied.set(false);
-    this.profile.set(null); this.photo.set('');
+    this.profile.set(null); this.photo.set(''); this.photoRestrictionContext.set(null);
   }
 
   static publicError(error: unknown): string {
