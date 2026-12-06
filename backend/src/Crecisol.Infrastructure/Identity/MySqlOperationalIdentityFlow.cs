@@ -129,6 +129,11 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
 
     private async Task<OperationalIdentityResult> ExecuteCoreAsync(OperationalIdentityRequest request, CancellationToken ct)
     {
+        // Separate opt-in root composition; ordinary runtime principals cannot
+        // enter it and the dedicated root principal cannot enter ordinary C05.
+        if(request.Operation.StartsWith("platform/root-governance/",StringComparison.Ordinal))
+            return await C06RootGovernance(request,ct);
+        if(rootGovernanceKeys is not null)return new(false);
         await using var db = new MySqlConnection(dsn);
         await db.OpenAsync(ct);
         // Isolated review and delegation provenance require serializable
@@ -309,6 +314,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         rectificationKeys?.Dispose();
         photoMinimizationKeys?.Dispose();
         photoRestrictionKeys?.Dispose();
+        DisposeRootGovernanceKeys();
     }
     public override string ToString() => "MySqlOperationalIdentityFlow[redacted]";
     private sealed record ProofPayload(string Mailbox, string Binding);

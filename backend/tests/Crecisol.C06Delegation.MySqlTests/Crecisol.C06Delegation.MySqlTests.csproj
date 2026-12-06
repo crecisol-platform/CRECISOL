@@ -37,5 +37,6 @@
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootMfaProofLedger.cs" Link="MySqlC06RootMfaProofLedger.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceWriter.cs" Link="MySqlC06RootGovernanceWriter.cs" />
     <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceFlow.cs" Link="MySqlC06RootGovernanceFlow.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootApprovedRequestSource.cs" Link="MySqlC06RootApprovedRequestSource.cs" />
   </ItemGroup>
 </Project>

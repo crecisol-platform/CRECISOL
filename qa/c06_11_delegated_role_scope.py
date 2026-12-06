@@ -578,7 +578,8 @@ HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].append([" 
 # Shared workspace exposes only the newly verified resolver catalogue.
 HISTORICAL_EDITS["frontend/src/app/pages/identity-workspace.component.html"].append(["  <cs-privacy-photo-restriction-resolver mode=\"restriction\" />","  <cs-privacy-photo-restriction-resolver mode=\"restriction\" />\n  <cs-privacy-identity-membership-resolver mode=\"membership\" />"])
 
-PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceFlow.cs"}
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceFlow.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootApprovedRequestSource.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.RootGovernance.cs","backend/src/Crecisol.Application/Identity/C06RootGovernanceReceipt.cs","database/migrations/053_c06_root_approved_request.sql","database/migrations/053_c06_root_approved_request.down.sql"}
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].extend([["    private async Task<OperationalIdentityResult> ExecuteCoreAsync(OperationalIdentityRequest request, CancellationToken ct)\n    {\n        await using var db = new MySqlConnection(dsn);","    private async Task<OperationalIdentityResult> ExecuteCoreAsync(OperationalIdentityRequest request, CancellationToken ct)\n    {\n        // Separate opt-in root composition; ordinary runtime principals cannot\n        // enter it and the dedicated root principal cannot enter ordinary C05.\n        if(request.Operation.StartsWith(\"platform/root-governance/\",StringComparison.Ordinal))\n            return await C06RootGovernance(request,ct);\n        if(rootGovernanceKeys is not null)return new(false);\n        await using var db = new MySqlConnection(dsn);"],["        photoRestrictionKeys?.Dispose();","        photoRestrictionKeys?.Dispose();\n        DisposeRootGovernanceKeys();"]])
 
 def main():
     historical_product_end()
@@ -4260,9 +4261,39 @@ def main():
                       "root flow rejects ratification before proposal",
                       "root flow rejects challenge on prepare",
                       "root flow rejects proposer acting as ratifier",
-                      "root flow denies changed committed intent",
+                      "root flow denies unknown approved request",
+                      "root flow denies cancelled approved request",
+                      "root flow denies fabricated bearer",
+                      "root flow denies tenant realm",
+                      "root flow rejects client authority selector",
                       "C06RootFlowOperation.ConfirmRatification"):
         need(invariant in root_mfa_test,"root composition integration oracle missing "+invariant)
+    approved_request=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootApprovedRequestSource.cs").read_text(encoding="utf-8")
+    approved_sql=(ROOT/"database/migrations/053_c06_root_approved_request.sql").read_text(encoding="utf-8")
+    approved_down=(ROOT/"database/migrations/053_c06_root_approved_request.down.sql").read_text(encoding="utf-8")
+    operational_root=(ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.RootGovernance.cs").read_text(encoding="utf-8")
+    for invariant in ("PRIMARY KEY(request_id)","uq_c06_rar_tenant_request","fk_c06_rar_policy",
+                      "fk_c06_rar_scope","trg_c06_rar_no_update","trg_c06_rar_no_delete",
+                      "trg_c06_rac_no_update","trg_c06_rac_no_delete","FOR UPDATE"):
+        need(invariant in approved_sql,"approved root request SQL boundary missing "+invariant)
+    need("GRANT " not in approved_sql.replace("GRANT statements","permission statements") and
+         "C06 root approved request history not empty; preserve evidence" in approved_down,
+         "approved request schema cannot grant privileges or drop history")
+    for invariant in ("r.request_id=@request","c.request_id=r.request_id","e.request_id=r.request_id",
+                      "transaction.IsolationLevel!=IsolationLevel.Serializable","new C06RootIssueTerms",
+                      "new C06OwnerRootApproval","LIMIT 2 FOR SHARE"):
+        need(invariant in approved_request,"approved root source boundary missing "+invariant)
+    need("ReadAsync(approvedRequestId,ct)" in root_flow and
+         "ExecuteAsync(C06RootGovernanceIntent" not in root_flow and
+         root_flow.index("ReadAsync(approvedRequestId,ct)")<root_flow.index("ResolveAuthorityAsync(db,tx,i,stage,sessionHash,ct)"),
+         "root flow must reconstruct approved intent before resolving the actor")
+    for invariant in ('r.Host!="platform-admin.example.test"','r.Fields.Count!=1','r.Fields.Count!=3',
+                      'Digest("platform-session",bearer)','PlatformQuota("root-mfa:"',
+                      "Unprotect","CreateRootGovernanceLab","CryptographicOperations.FixedTimeEquals"):
+        need(invariant in operational_root,"root operational entry boundary missing "+invariant)
+    need("CreateRootGovernanceLab" in root_mfa_test and "approved root request history preserved" in root_mfa_fixture and
+         "GRANT SELECT ON crecisol_c05.c06_root_approved_request " in root_mfa_fixture,
+         "root operational entry must exercise protected read-only approval sources")
     print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
 
 if __name__=="__main__":

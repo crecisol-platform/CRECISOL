@@ -14,15 +14,15 @@ internal sealed record C06RootFlowReceipt(Guid? ChallengeId, bool ProposalRecord
     public override string ToString()=>"RootFlowReceipt[redacted]";
 }
 
-// Server-only laboratory composition. The trusted caller must reconstruct the
-// exact approved intent from institutional sources, never deserialize it from
-// a request. Authority references are selected here, not by that caller or UI.
+// Server-only laboratory composition. The caller supplies only an approved
+// request reference; scope and authority are reconstructed under locks.
+// No deserialized intent or authority reference crosses this boundary.
 // A successful terminal receipt is returned only after the transaction commits.
 internal sealed class MySqlC06RootGovernanceFlow(string trustedDsn,IOperationalIdentityCrypto crypto,
     Func<byte[],string,byte[]> unprotectSeed,Func<TenantActorId,CancellationToken,Task<bool>> reserveAttempt,
     ReadOnlyMemory<byte> factorKey,ReadOnlyMemory<byte> intentKey)
 {
-    internal async Task<C06RootFlowReceipt?> ExecuteAsync(C06RootGovernanceIntent? intent,C06RootFlowOperation operation,
+    internal async Task<C06RootFlowReceipt?> ExecuteAsync(Guid approvedRequestId,C06RootFlowOperation operation,
         ReadOnlyMemory<byte> sessionHash,Guid challengeId,string? code,CancellationToken ct)
     {
         var cfg=new MySqlConnectionStringBuilder(trustedDsn);
@@ -39,13 +39,15 @@ internal sealed class MySqlC06RootGovernanceFlow(string trustedDsn,IOperationalI
         if(factorKey.Length!=32||intentKey.Length!=32||factorKey.Span.IndexOfAnyExcept((byte)0)<0||
            intentKey.Span.IndexOfAnyExcept((byte)0)<0||CryptographicOperations.FixedTimeEquals(factorKey.Span,intentKey.Span))
             throw new InvalidOperationException("Independent protected root keys required.");
-        var digest=C06RootIntentCommitment.Compute(intentKey.Span,intent);
-        if(digest is null)return null;
-        CryptographicOperations.ZeroMemory(digest);
-        var i=intent!;
+        if(approvedRequestId==Guid.Empty)return null;
         await using var db=new MySqlConnection(cfg.ConnectionString);
         await db.OpenAsync(ct);
         await using var tx=await db.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        var i=await new MySqlC06RootApprovedRequestSource(db,tx).ReadAsync(approvedRequestId,ct);
+        if(i is null)return null;
+        var digest=C06RootIntentCommitment.Compute(intentKey.Span,i);
+        if(digest is null)return null;
+        CryptographicOperations.ZeroMemory(digest);
         var reference=await ResolveAuthorityAsync(db,tx,i,stage,sessionHash,ct);
         if(reference is null)return null;
         var ledger=new MySqlC06RootMfaProofLedger(db,tx,crypto,unprotectSeed,reserveAttempt,factorKey,intentKey);
