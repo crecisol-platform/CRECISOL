@@ -96,6 +96,20 @@ reject "$(event_sql "$T" "$Q" "$EV2" 2 1 "$EV3" 2 2 "$BAS1" 1 "$POL" 1 "$AUTH2" 
 attest="$(event_sql "$T" "$Q" "$EV2" 2 1 "$EV1" 2 2 "$BAS1" 1 "$POL" 1 "$AUTH2" 1 "$D" "$MD" "$H2")"
 sql "START TRANSACTION; $attest; ROLLBACK;"
 assert "SELECT COUNT(*) FROM c06_privacy_review_event" "1" "independent attestation rollback"
+# A different reviewer with a newer, independent authority may attest. Both
+# probes are disposable: they must not leave a second reviewer authority or event.
+sql "START TRANSACTION; $(authority_sql "$T" "$Q" "$AUTH3" 2 "$D" "$MD"); $(event_sql "$T" "$Q" "$EV2" 2 1 "$EV1" 2 2 "$BAS1" 1 "$POL" 1 "$AUTH3" 2 "$D" "$MD" "$H2"); ROLLBACK;"
+assert "SELECT COUNT(*) FROM c06_privacy_review_authority WHERE tenant_id=$T AND request_id=$Q AND reviewer_account_id=$D" "1" "independent new authority positive control rolled back"
+assert "SELECT COUNT(*) FROM c06_privacy_review_event" "1" "independent new authority event rolled back"
+# Same new revision and different person, but reusing the first reviewer's
+# authority identity is not independent. Require the exact SQL trigger error.
+if error="$(sql "START TRANSACTION; $(authority_sql "$T" "$Q" "$AUTH1" 2 "$D" "$MD"); $(event_sql "$T" "$Q" "$EV2" 2 1 "$EV1" 2 2 "$BAS1" 1 "$POL" 1 "$AUTH1" 2 "$D" "$MD" "$H2"); ROLLBACK;" 2>&1)"; then
+ echo "FAIL reassigned assessment authority permitted to attest" >&2; exit 1
+fi
+[[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 review predecessor or independence denied"* ]]
+assert "SELECT COUNT(*) FROM c06_privacy_review_authority WHERE tenant_id=$T AND authority_id=$AUTH1" "1" "reassigned assessment authority rolled back"
+assert "SELECT COUNT(*) FROM c06_privacy_review_event" "1" "reassigned assessment event denied"
+echo "PASS C06-11 SQL independent attestation rejects reused authority identity"
 logs="$(mktemp -d)"
 trap 'rm -rf "$logs"; cleanup' EXIT
 attest_alternative="$(event_sql "$T" "$Q" "$EV3" 2 1 "$EV1" 2 2 "$BAS1" 1 "$POL" 1 "$AUTH2" 1 "$D" "$MD" "$H3")"

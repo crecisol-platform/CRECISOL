@@ -834,6 +834,8 @@ def main():
     for invariant in ("q.account_id<>r.reviewer_account_id","p.withdrawn_at_utc IS NULL",
                       "b.revision=NEW.basis_revision","nb.revision>b.revision","np.revision>p.revision",
                       "nr.revision>r.revision","prev.reviewer_account_id<>NEW.reviewer_account_id",
+                      "prev.reviewer_membership_id<>NEW.reviewer_membership_id","prev.authority_id<>NEW.authority_id",
+                      "pa.valid_from_utc<=prev.recorded_at_utc","prev.recorded_at_utc<pa.valid_until_utc",
                       "prev.outcome_code=NEW.outcome_code","pa.revoked_at_utc IS NULL",
                       "newer.revision>pa.revision","b.revision>prev.basis_revision",
                       "b.hold_state=2 OR b.retention_state=3","trg_c06_pre_no_update",
@@ -857,6 +859,9 @@ def main():
          "review persistence oracle not connected to real disposable fixture")
     for invariant in ("no default legal policy","no default reviewer authority","foreign request cannot enter assessment",
                       "same actor cannot attest own assessment","one concurrent attestation winner",
+                      "independent new authority positive control rolled back","independent new authority event rolled back",
+                      "reassigned assessment authority rolled back","reassigned assessment event denied",
+                      "SQL independent attestation rejects reused authority identity",
                       "original reviewer revoked before attestation","withdrawing newest policy cannot restore old version",
                       "intake principal cannot read review ledger","refused reversal preserves all review events",
                       "assessment never mutates intake receipts","no disposition or private record deletion"):

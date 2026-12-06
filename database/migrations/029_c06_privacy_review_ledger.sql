@@ -260,6 +260,7 @@ BEGIN
       AND ((NEW.command_code=1 AND b.revision>prev.basis_revision AND b.basis_id<>prev.basis_id
              AND b.evaluated_at_utc>=prev.recorded_at_utc)
         OR (NEW.command_code=2 AND prev.command_code=1 AND prev.reviewer_account_id<>NEW.reviewer_account_id
+             AND prev.reviewer_membership_id<>NEW.reviewer_membership_id AND prev.authority_id<>NEW.authority_id
              AND prev.basis_revision=NEW.basis_revision AND prev.basis_id=NEW.basis_id
              AND prev.policy_id=NEW.policy_id AND prev.policy_revision=NEW.policy_revision
              AND prev.outcome_code=NEW.outcome_code AND EXISTS(
@@ -272,6 +273,7 @@ BEGIN
                  AND pa.reviewer_account_id=prev.reviewer_account_id AND pa.reviewer_membership_id=prev.reviewer_membership_id
                  AND pa.account_revision=prev.account_revision AND pa.membership_revision=prev.membership_revision
                  AND pa.may_assess=1 AND pa.revoked_at_utc IS NULL
+                 AND pa.valid_from_utc<=prev.recorded_at_utc AND prev.recorded_at_utc<pa.valid_until_utc
                  AND pa.valid_from_utc<=NEW.recorded_at_utc AND pa.valid_until_utc>UTC_TIMESTAMP(6)
                  AND pm.membership_state=1 AND pm.approval_revision=pa.membership_revision
                  AND pm.granted_at_utc<=NEW.recorded_at_utc AND pm.expires_at_utc>UTC_TIMESTAMP(6)
