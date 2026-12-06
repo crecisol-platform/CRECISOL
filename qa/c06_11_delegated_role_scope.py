@@ -4287,6 +4287,24 @@ def main():
     need("GRANT " not in approved_sql.replace("GRANT statements","permission statements") and
          "C06 root approved request history not empty; preserve evidence" in approved_down,
          "approved request schema cannot grant privileges or drop history")
+    # A missing client delimiter would concatenate adjacent trigger definitions.
+    # Verify each definition is its own complete statement, not just that a
+    # trigger name or an END marker appears somewhere in the migration.
+    approved_trigger_names=["trg_c06_rar_insert","trg_c06_rar_no_update","trg_c06_rar_no_delete","trg_c06_rac_insert","trg_c06_rac_no_update","trg_c06_rac_no_delete","trg_c06_rmc_approved","trg_c06_rmp_approved","trg_c06_rge_approved"]
+    approved_sections=approved_sql.split("DELIMITER $$\n")
+    need(len(approved_sections)==2,"approved request delimiter start")
+    approved_tail=approved_sections[1].split("\nDELIMITER ;")
+    need(len(approved_tail)==2 and not approved_tail[1].strip(),"approved request delimiter end")
+    approved_statements=approved_tail[0].split("$$")
+    need(len(approved_statements)==len(approved_trigger_names)+1 and not approved_statements[-1].strip(),
+         "approved request trigger delimiter coverage")
+    for statement,name in zip(approved_statements[:-1],approved_trigger_names):
+        need(re.findall(r"(?m)^CREATE TRIGGER ([a-z0-9_]+)\s",statement)==[name]
+             and re.search(r"\bEND\s*$",statement) is not None,
+             "approved request malformed trigger statement "+name)
+    for marker in ("approved request exact trigger inventory","approved request rollback removes every added trigger",
+                   "approved request reapplication restores every added trigger"):
+        need(marker in root_mfa_fixture,"approved request migration oracle missing "+marker)
     for invariant in ("SQL approved root terms enforced","SQL approved request cancellation enforced"):
         need(invariant in root_mfa_fixture,"approved request SQL oracle missing "+invariant)
     for invariant in ("DROP TRIGGER trg_c06_rge_approved","DROP TRIGGER trg_c06_rmp_approved","DROP TRIGGER trg_c06_rmc_approved"):

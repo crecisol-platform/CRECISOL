@@ -124,7 +124,7 @@ BEGIN
  WHERE c.tenant_id=NEW.tenant_id AND c.request_id=NEW.request_id FOR SHARE;
  IF approved_request IS NULL OR cancelled_request IS NOT NULL
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 root approved request required'; END IF;
-END$
+END$$
 CREATE TRIGGER trg_c06_rmp_approved BEFORE INSERT ON c06_root_mfa_proof
 FOR EACH ROW PRECEDES trg_c06_rmp_insert
 BEGIN
@@ -143,7 +143,7 @@ BEGIN
  WHERE c.tenant_id=NEW.tenant_id AND c.request_id=NEW.request_id FOR SHARE;
  IF approved_request IS NULL OR cancelled_request IS NOT NULL
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 root approved request required'; END IF;
-END$
+END$$
 CREATE TRIGGER trg_c06_rge_approved BEFORE INSERT ON c06_root_governance_event
 FOR EACH ROW PRECEDES trg_c06_rge_apply
 BEGIN
@@ -170,5 +170,5 @@ BEGIN
  WHERE c.tenant_id=NEW.tenant_id AND c.request_id=NEW.request_id FOR SHARE;
  IF approved_request IS NULL OR cancelled_request IS NOT NULL
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 root approved request required'; END IF;
-END$
+END$$
 DELIMITER ;

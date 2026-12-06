@@ -27,8 +27,12 @@ if [[ "$terminal" == 1 ]]; then
  request_down="$ROOT/database/migrations/053_c06_root_approved_request.down.sql"
  apply "$request_up"
  assert "SELECT COUNT(*) FROM c06_root_approved_request" "0" "root approved requests start empty"
+ approved_trigger_count="SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema='crecisol_c05' AND trigger_name IN('trg_c06_rar_insert','trg_c06_rar_no_update','trg_c06_rar_no_delete','trg_c06_rac_insert','trg_c06_rac_no_update','trg_c06_rac_no_delete','trg_c06_rmc_approved','trg_c06_rmp_approved','trg_c06_rge_approved')"
+ assert "$approved_trigger_count" "9" "approved request exact trigger inventory"
  apply "$request_down"
+ assert "$approved_trigger_count" "0" "approved request rollback removes every added trigger"
  apply "$request_up"
+ assert "$approved_trigger_count" "9" "approved request reapplication restores every added trigger"
 fi
 O1="UNHEX(REPEAT('a1',16))"; O2="UNHEX(REPEAT('a2',16))"
 F1="UNHEX(REPEAT('b1',16))"; F2="UNHEX(REPEAT('b2',16))"
