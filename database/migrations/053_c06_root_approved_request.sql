@@ -108,4 +108,67 @@ CREATE TRIGGER trg_c06_rac_no_update BEFORE UPDATE ON c06_root_approved_request_
 BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 root request cancellation immutable'; END$$
 CREATE TRIGGER trg_c06_rac_no_delete BEFORE DELETE ON c06_root_approved_request_cancellation FOR EACH ROW
 BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 root request cancellation immutable'; END$$
+-- Independent SQL approval/cancellation guards; original guards still apply.
+CREATE TRIGGER trg_c06_rmc_approved BEFORE INSERT ON c06_root_mfa_challenge
+FOR EACH ROW PRECEDES trg_c06_rmc_insert
+BEGIN
+ DECLARE approved_request BINARY(16) DEFAULT NULL;
+ DECLARE cancelled_request BINARY(16) DEFAULT NULL;
+ SELECT r.request_id INTO approved_request FROM c06_root_approved_request r
+ WHERE r.tenant_id=NEW.tenant_id AND r.request_id=NEW.request_id
+ AND r.root_reference=NEW.root_reference AND r.command_code=NEW.command_code
+ AND r.policy_revision=NEW.policy_revision AND r.deadline_utc=NEW.deadline_utc
+ AND r.recorded_at_utc<=NEW.issued_at_utc AND NEW.issued_at_utc<r.deadline_utc
+ AND r.deadline_utc>UTC_TIMESTAMP(6) FOR SHARE;
+ SELECT c.request_id INTO cancelled_request FROM c06_root_approved_request_cancellation c
+ WHERE c.tenant_id=NEW.tenant_id AND c.request_id=NEW.request_id FOR SHARE;
+ IF approved_request IS NULL OR cancelled_request IS NOT NULL
+ THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 root approved request required'; END IF;
+END$
+CREATE TRIGGER trg_c06_rmp_approved BEFORE INSERT ON c06_root_mfa_proof
+FOR EACH ROW PRECEDES trg_c06_rmp_insert
+BEGIN
+ DECLARE approved_request BINARY(16) DEFAULT NULL;
+ DECLARE cancelled_request BINARY(16) DEFAULT NULL;
+ SELECT r.request_id INTO approved_request FROM c06_root_approved_request r
+ WHERE r.tenant_id=NEW.tenant_id AND r.request_id=NEW.request_id
+ AND EXISTS(SELECT 1 FROM c06_root_mfa_challenge c
+ WHERE c.tenant_id=r.tenant_id AND c.request_id=r.request_id AND c.stage_code=NEW.stage_code
+ AND c.challenge_id=NEW.proof_id AND c.operator_id=NEW.operator_id
+ AND c.root_reference=r.root_reference AND c.command_code=r.command_code
+ AND c.policy_revision=r.policy_revision AND c.deadline_utc=r.deadline_utc)
+ AND r.recorded_at_utc<=NEW.consumed_at_utc AND NEW.consumed_at_utc<r.deadline_utc
+ AND r.deadline_utc>UTC_TIMESTAMP(6) FOR SHARE;
+ SELECT c.request_id INTO cancelled_request FROM c06_root_approved_request_cancellation c
+ WHERE c.tenant_id=NEW.tenant_id AND c.request_id=NEW.request_id FOR SHARE;
+ IF approved_request IS NULL OR cancelled_request IS NOT NULL
+ THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 root approved request required'; END IF;
+END$
+CREATE TRIGGER trg_c06_rge_approved BEFORE INSERT ON c06_root_governance_event
+FOR EACH ROW PRECEDES trg_c06_rge_apply
+BEGIN
+ DECLARE approved_request BINARY(16) DEFAULT NULL;
+ DECLARE cancelled_request BINARY(16) DEFAULT NULL;
+ SELECT r.request_id INTO approved_request FROM c06_root_approved_request r
+ WHERE r.tenant_id=NEW.tenant_id AND r.request_id=NEW.request_id
+ AND r.root_reference=NEW.root_approval_ref AND r.command_code=NEW.command_code
+ AND r.policy_revision=NEW.policy_revision AND r.expected_revision+1=NEW.root_revision
+ AND r.owner_account_id=NEW.owner_account_id AND r.owner_membership_id=NEW.owner_membership_id
+ AND r.branch_id=NEW.branch_id AND r.resource_id=NEW.resource_id AND r.action_id=NEW.action_id
+ AND r.account_revision=NEW.account_revision AND r.membership_revision=NEW.membership_revision
+ AND r.entitlement_revision=NEW.entitlement_revision AND r.ceiling_revision=NEW.ceiling_revision
+ AND (r.catalog_revision<=>NEW.catalog_revision)
+ AND r.source_grant_id=NEW.source_grant_id AND r.source_revision=NEW.source_revision
+ AND r.resource_owner_account_id=NEW.resource_owner_account_id
+ AND r.may_assign=NEW.may_assign AND r.may_revoke=NEW.may_revoke
+ AND r.root_valid_until_utc=NEW.root_valid_until_utc
+ AND (r.command_code=1 OR (r.root_valid_from_utc=NEW.root_valid_from_utc
+ AND r.root_recorded_at_utc=NEW.root_recorded_at_utc))
+ AND r.recorded_at_utc<=NEW.recorded_at_utc AND NEW.recorded_at_utc<r.deadline_utc
+ AND r.deadline_utc>UTC_TIMESTAMP(6) FOR SHARE;
+ SELECT c.request_id INTO cancelled_request FROM c06_root_approved_request_cancellation c
+ WHERE c.tenant_id=NEW.tenant_id AND c.request_id=NEW.request_id FOR SHARE;
+ IF approved_request IS NULL OR cancelled_request IS NOT NULL
+ THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C06 root approved request required'; END IF;
+END$
 DELIMITER ;

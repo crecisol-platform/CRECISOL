@@ -184,6 +184,24 @@ if [[ "$terminal" == 1 ]]; then
  run_mfa terminal-prepare
  assert "$(root_terminal_sql)" "1:1:1" "SQL terminal oracle positive control before rollback"
  assert_root_terminal_rollback
+ # Exact approval must also hold for a direct SQL event or proof.
+ bad_sql="$(root_terminal_sql)"
+ bad_sql="${bad_sql/c.deadline_utc+INTERVAL 1 MINUTE/c.deadline_utc+INTERVAL 2 MINUTE}"
+ if error="$(sql "$bad_sql" 2>&1)"; then
+   echo "FAIL terminal bypassed approved root expiry" >&2; exit 1
+ fi
+ [[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 root approved request required"* ]]
+ assert_root_terminal_rollback
+ echo "PASS C06-11 SQL approved root terms enforced"
+ cancel_sql="$(root_terminal_sql)"
+ cancel_sql="${cancel_sql/SET @proof_now=UTC_TIMESTAMP(6);/INSERT INTO c06_root_approved_request_cancellation VALUES($T,UNHEX(REPEAT('66',16)),UNHEX(REPEAT('6e',16)),UTC_TIMESTAMP(6)); SET @proof_now=UTC_TIMESTAMP(6);}"
+ if error="$(sql "$cancel_sql" 2>&1)"; then
+   echo "FAIL terminal bypassed approved request cancellation" >&2; exit 1
+ fi
+ [[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 root approved request required"* ]]
+ assert_root_terminal_rollback
+ assert "SELECT COUNT(*) FROM c06_root_approved_request_cancellation" "1" "cancellation probe rollback"
+ echo "PASS C06-11 SQL approved request cancellation enforced"
  reject_root_terminal "UPDATE c06_root_factor_identity SET retired_at_utc=UTC_TIMESTAMP(6) WHERE factor_id=$F1;" "retired proposer factor after proof"
  reject_root_terminal "UPDATE c06_root_actor_binding SET withdrawn_at_utc=UTC_TIMESTAMP(6) WHERE factor_id=$F2 AND factor_revision=1;" "withdrawn ratifier binding after proof"
  reject_root_terminal "UPDATE c05_platform_session SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE session_id=$S2;" "revoked ratifier session after proof"

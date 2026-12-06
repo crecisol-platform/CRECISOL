@@ -360,6 +360,14 @@ RejectReview(attesting with {PreviousReviewerAuthority=null},"missing current or
 RejectReview(attesting with {PreviousReviewerAuthority=reviewerAuthority with {Active=false}},"original reviewer no longer active");
 RejectReview(attesting with {PreviousReviewerAuthority=reviewerAuthority with {Revision=6}},"original review authority revised");
 RejectReview(attesting with {PreviousReviewerAuthority=reviewerAuthority with {AccountRevision=1}},"original reviewer account changed");
+RejectReview(attesting with {Previous=priorReview with {ReviewerMembershipId=secondAuthority.MembershipId},
+    PreviousReviewerAuthority=reviewerAuthority with {MembershipId=secondAuthority.MembershipId}},
+    "independent attestation cannot reuse assessment membership");
+RejectReview(attesting with {Previous=priorReview with {AuthorityId=secondAuthority.AuthorityId},
+    PreviousReviewerAuthority=reviewerAuthority with {AuthorityId=secondAuthority.AuthorityId}},
+    "independent attestation cannot reuse assessment authority");
+RejectReview(attesting with {PreviousReviewerAuthority=reviewerAuthority with {FromUtc=now},Previous=priorReview with {RecordedAtUtc=now.AddSeconds(-1)}},
+    "assessment must have occurred inside original authority window");
 RejectReview(attesting with {Authority=secondAuthority with {MayAttest=false}},"independent reviewer lacks attestation permission");
 RejectReview(attesting with {Previous=priorReview with {Outcome=C06PrivacyReviewOutcome.Deferred}},"cannot attest changed outcome");
 RejectReview(attesting with {Previous=priorReview with {Revision=2}},"stale head revision");

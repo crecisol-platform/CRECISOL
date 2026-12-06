@@ -1448,7 +1448,12 @@ def main():
                     ("private static C06PrivacyReviewOutcome? Outcome(","internal static C06PrivacyReviewOutcome? Outcome(")):
         need(prior_review.count(old)==1,"review helper baseline drift")
         prior_review=prior_review.replace(old,new)
-    need(prior_review.strip()==assessment.strip(),"review domain behavior changed beyond helper reuse")
+    # Only the explicit strengthened review independence rules may differ.
+    for old,new in (("if(previous.Command!=C06PrivacyReviewCommand.Assess||previous.Reviewer==a.Reviewer||","if(previous.Command!=C06PrivacyReviewCommand.Assess||previous.Reviewer==a.Reviewer||\n                   previous.ReviewerMembershipId==a.MembershipId||previous.AuthorityId==a.AuthorityId||"),
+                    ("!prior.MayAssess||prior.Reviewer!=previous.Reviewer||","!prior.MayAssess||prior.Reviewer!=previous.Reviewer||\n                   previous.RecordedAtUtc<prior.FromUtc||previous.RecordedAtUtc>=prior.UntilUtc||")):
+        need(prior_review.count(old)==1,"review independence baseline drift")
+        prior_review=prior_review.replace(old,new)
+    need(prior_review.strip()==assessment.strip(),"review domain behavior changed beyond explicit strengthening")
     resolution=(ROOT/"backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs").read_text(encoding="utf-8")
     resolution_tests=(ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs").read_text(encoding="utf-8")
     resolution_runner=(ROOT/"backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs").read_text(encoding="utf-8")
@@ -4274,11 +4279,18 @@ def main():
     operational_root=(ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.RootGovernance.cs").read_text(encoding="utf-8")
     for invariant in ("PRIMARY KEY(request_id)","uq_c06_rar_tenant_request","fk_c06_rar_policy",
                       "fk_c06_rar_scope","trg_c06_rar_no_update","trg_c06_rar_no_delete",
-                      "trg_c06_rac_no_update","trg_c06_rac_no_delete","FOR UPDATE"):
+                      "trg_c06_rac_no_update","trg_c06_rac_no_delete","FOR UPDATE",
+                      "PRECEDES trg_c06_rmc_insert","PRECEDES trg_c06_rmp_insert","PRECEDES trg_c06_rge_apply",
+                      "r.root_valid_until_utc=NEW.root_valid_until_utc","r.expected_revision+1=NEW.root_revision",
+                      "cancelled_request IS NOT NULL","C06 root approved request required"):
         need(invariant in approved_sql,"approved root request SQL boundary missing "+invariant)
     need("GRANT " not in approved_sql.replace("GRANT statements","permission statements") and
          "C06 root approved request history not empty; preserve evidence" in approved_down,
          "approved request schema cannot grant privileges or drop history")
+    for invariant in ("SQL approved root terms enforced","SQL approved request cancellation enforced"):
+        need(invariant in root_mfa_fixture,"approved request SQL oracle missing "+invariant)
+    for invariant in ("DROP TRIGGER trg_c06_rge_approved","DROP TRIGGER trg_c06_rmp_approved","DROP TRIGGER trg_c06_rmc_approved"):
+        need(invariant in approved_down,"approved request rollback missing "+invariant)
     for invariant in ("r.request_id=@request","c.request_id=r.request_id","e.request_id=r.request_id",
                       "transaction.IsolationLevel!=IsolationLevel.Serializable","new C06RootIssueTerms",
                       "new C06OwnerRootApproval","LIMIT 2 FOR SHARE"):

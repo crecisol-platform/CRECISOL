@@ -210,10 +210,12 @@ public static class C06PrivacyAssessmentPolicy
             {
                 var prior=e.PreviousReviewerAuthority;
                 if(previous.Command!=C06PrivacyReviewCommand.Assess||previous.Reviewer==a.Reviewer||
+                   previous.ReviewerMembershipId==a.MembershipId||previous.AuthorityId==a.AuthorityId||
                    previous.BasisId!=b.BasisId||previous.BasisRevision!=b.Revision||
                    previous.PolicyId!=p.PolicyId||previous.PolicyRevision!=p.Revision||
                    previous.Outcome!=i.Outcome||!LiveAuthority(prior,s,now)||prior is null||
                    !prior.MayAssess||prior.Reviewer!=previous.Reviewer||
+                   previous.RecordedAtUtc<prior.FromUtc||previous.RecordedAtUtc>=prior.UntilUtc||
                    prior.MembershipId!=previous.ReviewerMembershipId||prior.AuthorityId!=previous.AuthorityId||
                    prior.Revision!=previous.AuthorityRevision||prior.AccountRevision!=previous.AccountRevision||
                    prior.MembershipRevision!=previous.MembershipRevision)return false;
