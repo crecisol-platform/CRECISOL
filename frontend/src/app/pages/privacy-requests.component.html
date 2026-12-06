@@ -100,6 +100,44 @@
                         </section>
                       }
                     }
+                    @if(item.right==='access' && item.category==='identity') {
+                      <button class="privacy-secondary privacy-profile-toggle" type="button"
+                        [disabled]="busy()" (click)="toggleMembership(item.requestId)"
+                        [attr.aria-expanded]="membershipRequestId()===item.requestId"
+                        [attr.aria-controls]="membershipRequestId()===item.requestId?'privacy-membership-'+item.requestId:null">
+                        {{ membershipRequestId()===item.requestId?'Cerrar datos de membresía':'Consultar datos de membresía' }}
+                      </button>
+                      @if(membershipRequestId()===item.requestId) {
+                        <section class="privacy-profile-detail" [id]="'privacy-membership-'+item.requestId"
+                          [attr.aria-labelledby]="'privacy-membership-heading-'+item.requestId">
+                          <h6 [id]="'privacy-membership-heading-'+item.requestId">Respuesta de acceso a tu membresía</h6>
+                          @switch(membershipStatus()) {
+                            @case('loading') {<p role="status">Verificando la publicación protegida…</p>}
+                            @case('unavailable') {<p role="status">No hay datos de membresía disponibles en este momento. La solicitud sigue pendiente.</p>}
+                            @case('ready') {
+                              @if(membershipAccess(); as ownMembership) {
+                                <p class="privacy-kicker" role="status">VERSIÓN AUTORIZADA PARA TU CONSULTA</p>
+                                <dl class="privacy-profile-fields">
+                                  <div><dt>Código de rol</dt><dd class="privacy-id">{{ ownMembership.roleCode }}</dd></div>
+                                  <div><dt>Tipo de perfil (código)</dt><dd>{{ ownMembership.profileKind }}</dd></div>
+                                  <div><dt>Membresía concedida el</dt><dd><time [attr.datetime]="ownMembership.grantedAtUtc">{{ date(ownMembership.grantedAtUtc) }}</time></dd></div>
+                                  <div><dt>Vigencia hasta</dt><dd><time [attr.datetime]="ownMembership.expiresAtUtc">{{ date(ownMembership.expiresAtUtc) }}</time></dd></div>
+                                  <div><dt>Último cambio de membresía</dt><dd><time [attr.datetime]="ownMembership.changedAtUtc">{{ date(ownMembership.changedAtUtc) }}</time></dd></div>
+                                  <div><dt>Cuenta creada el</dt><dd><time [attr.datetime]="ownMembership.accountCreatedAtUtc">{{ date(ownMembership.accountCreatedAtUtc) }}</time></dd></div>
+                                  <div><dt>Correo verificado el</dt><dd><time [attr.datetime]="ownMembership.mailboxVerifiedAtUtc">{{ date(ownMembership.mailboxVerifiedAtUtc) }}</time></dd></div>
+                                </dl>
+                                <p>Publicado el <time [attr.datetime]="ownMembership.recordedAtUtc">{{ date(ownMembership.recordedAtUtc) }}</time></p>
+                                <p>Estos datos corresponden únicamente a la versión autorizada de tu membresía en esta empresa. No constituyen una entrega integral de datos ni cierran tu solicitud.</p>
+                                <details><summary>Ver referencia de publicación</summary><dl>
+                                  <div><dt>Publicación</dt><dd class="privacy-id">{{ ownMembership.publicationId }}</dd></div>
+                                  <div><dt>Revisión</dt><dd>{{ ownMembership.revision }}</dd></div>
+                                </dl></details>
+                              }
+                            }
+                          }
+                        </section>
+                      }
+                    }
                     @if(item.right==='rectify' && item.category==='profile') {
                       <button class="privacy-secondary privacy-profile-toggle" type="button"
                         [disabled]="busy()" (click)="toggleRectification(item.requestId)"

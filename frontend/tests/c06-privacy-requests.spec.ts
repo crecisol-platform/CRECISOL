@@ -1,7 +1,7 @@
 /** Synthetic browser presentation only, not legal fulfilment or live authority. */
 import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import {decodePrivacyNotice,decodeRectificationReceipt,decodePhotoMinimizationReceipt,decodePhotoRestrictionReceipt} from '../src/app/identity/privacy-notice-client.model';
+import {decodePrivacyNotice,decodeRectificationReceipt,decodePhotoMinimizationReceipt,decodePhotoRestrictionReceipt,decodePrivacyIdentityMembershipAccess} from '../src/app/identity/privacy-notice-client.model';
 import {decodePrivacyProfileAccess} from '../src/app/identity/privacy-profile-access-client.model';
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const requestId='11111111-2222-4333-8444-555555555555';
@@ -645,4 +645,72 @@ test('C06 photo restriction pagehide invalidates delayed receipt for the same re
     await expect(panel.getByText(photoRestrictionReceipt.revision,{exact:true})).toHaveCount(0);
     expect(reads).toBe(2);
   }finally{release();}
+});
+
+function membershipProjection(){
+  const now=Date.now();
+  return {requestId,publicationId,revision:'9007199254740994',recordedAtUtc:new Date(now-1000).toISOString(),
+    roleCode:'MEMBER',profileKind:1,grantedAtUtc:new Date(now-86400000).toISOString(),
+    expiresAtUtc:new Date(now+86400000).toISOString(),changedAtUtc:new Date(now-3600000).toISOString(),
+    accountCreatedAtUtc:new Date(now-172800000).toISOString(),mailboxVerifiedAtUtc:new Date(now-172000000).toISOString(),
+    disposition:'pending',effect:'identity-membership-access'};
+}
+test('C06 membership access decoder rejects wrong subject effect metadata and expiration',()=>{
+  const value=membershipProjection();
+  expect(decodePrivacyIdentityMembershipAccess(value,requestId)).toEqual(value);
+  for(const change of [{requestId:publicationId},{publicationId:requestId},{effect:'profile-access'},
+    {roleCode:'<b>role</b>'},{profileKind:0},{profileKind:'1'},{revision:'01'},{disposition:'closed'},
+    {expiresAtUtc:new Date(Date.now()-1000).toISOString()},{grantedAtUtc:'2026-02-30T00:00:00Z'},
+    {password:'private'},{mailboxAddress:'private'}])
+    expect(()=>decodePrivacyIdentityMembershipAccess({...value,...change},requestId)).toThrow();
+});
+async function setupMembershipAccess(page:Page){
+  await setup(page);
+  await page.route('**/api/v1/identity/privacy/requests/list',route=>route.fulfill({json:{
+    items:[{...receipt,right:'access',category:'identity'}],nextCursor:null}}));
+  const section=page.getByRole('region',{name:'Derechos de privacidad'});
+  await section.getByRole('button',{name:'Gestionar mi privacidad'}).click();
+  await expect(section.getByRole('button',{name:'Consultar datos de membresía',exact:true})).toBeVisible();
+  return section;
+}
+for(const viewport of sizes)test('C06 subject membership access responsive '+viewport.width,async({page},info)=>{
+  await page.setViewportSize(viewport);const section=await setupMembershipAccess(page);const value=membershipProjection();let reads=0;
+  await page.route('**/api/v1/identity/privacy/identity-membership-access/read',route=>{
+    reads++;expect(route.request().postDataJSON()).toEqual({requestId});
+    expect(route.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
+    return route.fulfill({json:value});
+  });
+  expect(reads).toBe(0);
+  const button=section.getByRole('button',{name:'Consultar datos de membresía',exact:true});
+  await button.focus();await button.press('Enter');
+  const panel=section.getByRole('region',{name:'Respuesta de acceso a tu membresía'});
+  await expect(panel.getByText('MEMBER',{exact:true})).toBeVisible();
+  await expect(panel.getByText(/No constituyen una entrega integral/)).toBeVisible();
+  await expect(panel.getByText('Vigencia hasta',{exact:true})).toBeVisible();
+  await expect(panel.getByRole('img')).toHaveCount(0);
+  await capture(page,info,'privacy-membership-access-'+viewport.width);
+  await panel.getByText('Ver referencia de publicación',{exact:true}).click();
+  await expect(panel.getByText(publicationId,{exact:true})).toBeVisible();
+  await expect(panel.getByText(value.revision,{exact:true})).toBeVisible();
+  await capture(page,info,'privacy-membership-access-details-'+viewport.width);
+  expect(reads).toBe(1);
+  const persisted=await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}));
+  expect(persisted).not.toContain(publicationId);
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));
+  await expect(panel).toHaveCount(0);
+});
+test('C06 membership denied or malformed response is neutral',async({page},info)=>{
+  const section=await setupMembershipAccess(page);
+  const endpoint='**/api/v1/identity/privacy/identity-membership-access/read';
+  for(const malformed of [false,true]){
+    await page.route(endpoint,route=>malformed?route.fulfill({json:{...membershipProjection(),mailboxAddress:'private'}}):
+      route.fulfill({status:401,body:''}));
+    await section.getByRole('button',{name:'Consultar datos de membresía',exact:true}).click();
+    const panel=section.getByRole('region',{name:'Respuesta de acceso a tu membresía'});
+    await expect(panel.getByText(/No hay datos de membresía disponibles/)).toBeVisible();
+    await expect(panel.getByText('MEMBER',{exact:true})).toHaveCount(0);
+    await capture(page,info,'privacy-membership-access-'+(malformed?'malformed':'denied'));
+    await section.getByRole('button',{name:'Cerrar datos de membresía',exact:true}).click();
+    await page.unroute(endpoint);
+  }
 });

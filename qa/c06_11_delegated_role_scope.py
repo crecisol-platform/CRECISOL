@@ -570,6 +570,11 @@ HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityM
 HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].append(["                if (restriction && !C06PrivacyProfilePhotoRestrictionHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();","                if (restriction && !C06PrivacyProfilePhotoRestrictionHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();\n                if (membershipAccess && !C06PrivacyIdentityMembershipAccessHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();"])
 HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].append(["            if (profileResolver)\n","            if (membershipAccess)\n            {\n                if (!C06PrivacyIdentityMembershipAccessHttpContract.TryApply(operation, fields, result, out var membershipSafe))\n                    return Results.Unauthorized();\n                if (browser) return browserTransport.Receipt(context, operation, membershipSafe, browserSession);\n                return membershipSafe.Allowed ? Results.Ok(membershipSafe.Value) : Results.Unauthorized();\n            }\n            if (profileResolver)\n"])
 
+# Exact shared client successor, preserving previous profile and privacy flows.
+HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].append(["import { decodePrivacyProfileAccess, type PrivacyProfileAccess } from './privacy-profile-access-client.model';","import { decodePrivacyProfileAccess, type PrivacyProfileAccess } from './privacy-profile-access-client.model';\nimport {decodeIdentityMembershipCandidate,decodeIdentityMembershipPage,decodeIdentityMembershipReceipt,\n  decodePrivacyIdentityMembershipAccess,type IdentityMembershipCandidate,type IdentityMembershipPage,\n  type IdentityMembershipReceipt,type PrivacyIdentityMembershipAccess} from './privacy-notice-client.model';"])
+HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].append(["scope:'review'|'notice'|'profile-access'|'profile-rectification'|'profile-photo-minimization'|'profile-photo-restriction'","scope:'review'|'notice'|'profile-access'|'profile-rectification'|'profile-photo-minimization'|'profile-photo-restriction'|'identity-membership-access'"])
+HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].append(["  async privacyProfileResolverCatalog(cursor:string):Promise<ProfileResolverPage>{","  async privacyIdentityMembershipCatalog(cursor:string):Promise<IdentityMembershipPage>{\n    return decodeIdentityMembershipPage(await this.privacyDecisionPost('identity-membership-access','catalog',{cursor}),cursor);\n  }\n  async privacyIdentityMembershipInspect(requestId:string):Promise<IdentityMembershipCandidate>{\n    const result=decodeIdentityMembershipCandidate(await this.privacyDecisionPost('identity-membership-access','inspect',{requestId}));\n    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('identity_membership_invalid');\n    return result;\n  }\n  async privacyIdentityMembershipPrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{\n    return decodeDelegationChallenge(await this.privacyDecisionPost('identity-membership-access','prepare',intent));\n  }\n  async privacyIdentityMembershipConfirm(intent:NoticePublicationIntent,challenge:string,code:string):Promise<IdentityMembershipReceipt>{\n    return decodeIdentityMembershipReceipt(await this.privacyDecisionPost('identity-membership-access','confirm',{...intent,challenge,code}),intent);\n  }\n  async privacyIdentityMembershipRead(requestId:string):Promise<PrivacyIdentityMembershipAccess>{\n    return decodePrivacyIdentityMembershipAccess(await this.privacyDecisionPost('identity-membership-access','read',{requestId}),requestId);\n  }\n\n  async privacyProfileResolverCatalog(cursor:string):Promise<ProfileResolverPage>{"])
+
 def main():
     historical_product_end()
     need(subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT).returncode==0,"missing verified base")
@@ -1392,6 +1397,24 @@ def main():
             all(x in workflow for x in ("backend/src/Crecisol.Api/Contracts/C06PrivacyIdentityMembershipAccessHttpContract.cs","docs/c06/C06_11_CATALOGO_ACCESO_IDENTIDAD_V1.json")),
             "identity membership real HTTP evidence path required")
     verify_identity_access_http()
+    def verify_identity_membership_subject_ui():
+        model=(ROOT/"frontend/src/app/identity/privacy-notice-client.model.ts").read_text(encoding="utf-8")
+        api=(ROOT/"frontend/src/app/identity/identity-api.service.ts").read_text(encoding="utf-8")
+        portal=(ROOT/"frontend/src/app/pages/privacy-requests.component.ts").read_text(encoding="utf-8")
+        template=(ROOT/"frontend/src/app/pages/privacy-requests.component.html").read_text(encoding="utf-8")
+        browser=(ROOT/"frontend/tests/c06-privacy-requests.spec.ts").read_text(encoding="utf-8")
+        need(all(x in model for x in ("decodePrivacyIdentityMembershipAccess","decodeIdentityMembershipCandidate",
+            "r['effect']!=='identity-membership-access'","r['category']!=='identity'","futureUtc(r['expiresAtUtc'])")) and
+            all(x in portal for x in ("++this.membershipEpoch","epoch===this.membershipEpoch","this.clearMembership();",
+                "context===this.identity.delegationContext()","document.visibilityState==='visible'",
+                "item.right==='access'&&item.category==='identity'","this.identity.privacyIdentityMembershipRead(requestId)")) and
+            "privacyDecisionPost('identity-membership-access','read',{requestId})" in api and
+            "toggleMembership(item.requestId)" in template and "ni cierran tu solicitud" in template and
+            all(x not in portal+template+model for x in ("localStorage","sessionStorage","innerHTML","indexedDB")) and
+            all(x in browser for x in ("C06 subject membership access responsive",
+                "C06 membership denied or malformed response is neutral","C06 membership access decoder rejects")),
+            "membership subject exact decoder, cleanup, protected view and browser oracles required")
+    verify_identity_membership_subject_ui()
     # Resolution is a domain-only successor. Preserve the review policy's
     # exact behavior and all actual historical route/ledger checks.
     prior_review=git("show","abb18efc41213e212f7bab893c08b29285f5ba69:backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs")

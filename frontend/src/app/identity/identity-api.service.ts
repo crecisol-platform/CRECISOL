@@ -17,6 +17,9 @@ import { decodePrivacyNotice, decodeNoticePage, decodeNoticeCandidate, decodeNot
 import { decodeReviewPage, decodeReviewCandidate, decodeReviewReceipt, type ReviewIntent, type ReviewCandidate,
   type ReviewPage, type ReviewReceipt } from './privacy-review-client.model';
 import { decodePrivacyProfileAccess, type PrivacyProfileAccess } from './privacy-profile-access-client.model';
+import {decodeIdentityMembershipCandidate,decodeIdentityMembershipPage,decodeIdentityMembershipReceipt,
+  decodePrivacyIdentityMembershipAccess,type IdentityMembershipCandidate,type IdentityMembershipPage,
+  type IdentityMembershipReceipt,type PrivacyIdentityMembershipAccess} from './privacy-notice-client.model';
 import { createTotpQr } from './totp-setup-qr';
 import { BrowserSessionWindow } from './browser-session-window';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
@@ -597,7 +600,7 @@ export class IdentityApiService {
 
   // The review and notice resolver share transport/session lifecycle only.
   // Their API contracts and independent backend authority remain separate.
-  private async privacyDecisionPost(scope:'review'|'notice'|'profile-access'|'profile-rectification'|'profile-photo-minimization'|'profile-photo-restriction',operation:'catalog'|'inspect'|'prepare'|'confirm'|'read',body:object):Promise<unknown>{
+  private async privacyDecisionPost(scope:'review'|'notice'|'profile-access'|'profile-rectification'|'profile-photo-minimization'|'profile-photo-restriction'|'identity-membership-access',operation:'catalog'|'inspect'|'prepare'|'confirm'|'read',body:object):Promise<unknown>{
     const revision=this.sessionRevision,context=this.delegationContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('privacy/'+scope+'/'+operation,body);
@@ -688,6 +691,24 @@ export class IdentityApiService {
     // A verified own receipt invalidates the ordinary photo already held in this session.
     ++this.profilePhotoEpoch;this.photo.set('');
     return receipt;
+  }
+
+  async privacyIdentityMembershipCatalog(cursor:string):Promise<IdentityMembershipPage>{
+    return decodeIdentityMembershipPage(await this.privacyDecisionPost('identity-membership-access','catalog',{cursor}),cursor);
+  }
+  async privacyIdentityMembershipInspect(requestId:string):Promise<IdentityMembershipCandidate>{
+    const result=decodeIdentityMembershipCandidate(await this.privacyDecisionPost('identity-membership-access','inspect',{requestId}));
+    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('identity_membership_invalid');
+    return result;
+  }
+  async privacyIdentityMembershipPrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{
+    return decodeDelegationChallenge(await this.privacyDecisionPost('identity-membership-access','prepare',intent));
+  }
+  async privacyIdentityMembershipConfirm(intent:NoticePublicationIntent,challenge:string,code:string):Promise<IdentityMembershipReceipt>{
+    return decodeIdentityMembershipReceipt(await this.privacyDecisionPost('identity-membership-access','confirm',{...intent,challenge,code}),intent);
+  }
+  async privacyIdentityMembershipRead(requestId:string):Promise<PrivacyIdentityMembershipAccess>{
+    return decodePrivacyIdentityMembershipAccess(await this.privacyDecisionPost('identity-membership-access','read',{requestId}),requestId);
   }
 
   async privacyProfileResolverCatalog(cursor:string):Promise<ProfileResolverPage>{

@@ -234,3 +234,64 @@ export function decodePhotoRestrictionReceipt(value:unknown,requestId:string,exp
   if(r['effect']!=='profile-photo-restriction')return invalid();
   return Object.freeze({...r}) as unknown as PhotoRestrictionReceipt;
 }
+
+/** Exact own-membership access is a separate category and receipt, not a
+ * profile response or permission grant. The browser never persists it. */
+export interface IdentityMembershipCandidate extends NoticePublicationIntent{
+  readonly right:'access';readonly category:'identity';readonly submittedAtUtc:string;
+  readonly outcome:'further-review';readonly disposition:'pending';
+}
+export interface IdentityMembershipPage{readonly items:readonly IdentityMembershipCandidate[];readonly nextCursor:string|null}
+export interface IdentityMembershipReceipt extends ProfileResolverReceipt{readonly effect:'identity-membership-access'}
+export interface PrivacyIdentityMembershipAccess{
+  readonly requestId:string;readonly publicationId:string;readonly revision:string;readonly recordedAtUtc:string;
+  readonly roleCode:string;readonly profileKind:1|2|3;readonly grantedAtUtc:string;readonly expiresAtUtc:string;
+  readonly changedAtUtc:string;readonly accountCreatedAtUtc:string;readonly mailboxVerifiedAtUtc:string;
+  readonly disposition:'pending';readonly effect:'identity-membership-access';
+}
+export function decodeIdentityMembershipCandidate(value:unknown):IdentityMembershipCandidate{
+  const r=exact(value,['requestId','right','category','submittedAtUtc','expectedRevision','planRevision',
+    'recipientRevision','authorityRevision','attestationRevision','outcome','disposition']);
+  if(!validId(r['requestId'])||r['right']!=='access'||r['category']!=='identity'||r['outcome']!=='further-review'||
+     !utc(r['submittedAtUtc'])||!revision(r['expectedRevision'],0n,maximum-1n)||!revision(r['planRevision'])||
+     !revision(r['recipientRevision'])||!revision(r['authorityRevision'])||!revision(r['attestationRevision'],2n)||
+     r['disposition']!=='pending')return invalid();
+  return Object.freeze({...r}) as unknown as IdentityMembershipCandidate;
+}
+export function decodeIdentityMembershipPage(value:unknown,requestedCursor:string):IdentityMembershipPage{
+  const r=exact(value,['items','nextCursor']);
+  if(!Array.isArray(r['items'])||r['items'].length>3||
+     (r['nextCursor']!==null&&(!cursor(r['nextCursor'])||r['items'].length!==3||r['nextCursor']===requestedCursor)))return invalid();
+  const items=r['items'].map(decodeIdentityMembershipCandidate);
+  if(new Set(items.map(row=>row.requestId.toLowerCase())).size!==items.length)return invalid();
+  return Object.freeze({items:Object.freeze(items),nextCursor:r['nextCursor'] as string|null});
+}
+export function identityMembershipIntent(row:IdentityMembershipCandidate):NoticePublicationIntent{
+  const c=decodeIdentityMembershipCandidate(row);
+  return Object.freeze({requestId:c.requestId,expectedRevision:c.expectedRevision,planRevision:c.planRevision,
+    recipientRevision:c.recipientRevision,authorityRevision:c.authorityRevision,attestationRevision:c.attestationRevision});
+}
+export function decodeIdentityMembershipReceipt(value:unknown,intent:NoticePublicationIntent):IdentityMembershipReceipt{
+  const r=exact(value,['requestId','publicationId','revision','recordedAtUtc','status','disposition','effect']);
+  if(r['effect']!=='identity-membership-access')return invalid();
+  const {effect,...base}=r;
+  const receipt=decodeProfileResolverReceipt(base,intent);
+  return Object.freeze({...receipt,effect:'identity-membership-access'});
+}
+function futureUtc(value:unknown):value is string{
+  return typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(value)&&
+    Number.isFinite(Date.parse(value))&&Date.parse(value)>Date.now()&&
+    new Date(Date.parse(value)).toISOString().slice(0,19)===value.slice(0,19);
+}
+export function decodePrivacyIdentityMembershipAccess(value:unknown,requestId:string):PrivacyIdentityMembershipAccess{
+  const r=exact(value,['requestId','publicationId','revision','recordedAtUtc','roleCode','profileKind',
+    'grantedAtUtc','expiresAtUtc','changedAtUtc','accountCreatedAtUtc','mailboxVerifiedAtUtc','disposition','effect']);
+  if(!validId(requestId)||!validId(r['requestId'])||r['requestId'].toLowerCase()!==requestId.toLowerCase()||
+     !validId(r['publicationId'])||r['publicationId'].toLowerCase()===r['requestId'].toLowerCase()||
+     !revision(r['revision'])||!utc(r['recordedAtUtc'])||typeof r['roleCode']!=='string'||!/^[A-Za-z0-9_.-]{1,64}$/.test(r['roleCode'])||
+     (r['profileKind']!==1&&r['profileKind']!==2&&r['profileKind']!==3)||
+     !utc(r['grantedAtUtc'])||!futureUtc(r['expiresAtUtc'])||!utc(r['changedAtUtc'])||
+     !utc(r['accountCreatedAtUtc'])||!utc(r['mailboxVerifiedAtUtc'])||
+     r['disposition']!=='pending'||r['effect']!=='identity-membership-access')return invalid();
+  return Object.freeze({...r}) as unknown as PrivacyIdentityMembershipAccess;
+}

@@ -1091,3 +1091,7 @@ El flujo interno autenticado de identidad incorpora catálogo, inspección, prep
 ### C06-11: transporte HTTP de acceso a identidad (candidata de 052)
 
 Contrato local POST separado, apagado por defecto, con bandera de fuente y banderas independientes de resolutor y titular. El resolutor recibe catálogo e inspección sin datos, desafío MFA y recibo tipado; el titular únicamente rol/tipo/fechas de su membresía propia comprometida. Cache-control privado y no-store, CSRF, host y sesión existentes, validación de campos exactos y denegación neutra. Catálogo técnico sin grants normativos y pruebas Kestrel real de flags, lectura cruzada, datos mínimos, confirmación MFA, revocación y CSRF. Cursor de fixture corregido a start sin alterar parser. Candidata separada mientras se valida el núcleo 052. No hay UI nueva ni certificación.
+
+### Presentación propia de membresía
+
+Se reutiliza el portal de privacidad para solicitudes access/identity. Proyección cerrada de los trece campos HTTP; fechas UTC canónicas, revisión Int64, rol/tipo acotados y vigencia activa; nunca guarda datos en almacenamiento del navegador. Los cambios de sesión, panel, navegación o visibilidad invalidan respuestas anteriores. Se muestran códigos exactos del registro, fechas en zona local y referencia de publicación sin equiparar a disposición integral. Pruebas Chromium sintéticas en cinco resoluciones, captura original, accesibilidad, denegación y datos malformados. Pendiente ejecutar el SHA; no se afirma nota visual.
