@@ -185,6 +185,17 @@ internal sealed class DelegationWireFixture : IAsyncDisposable
     [
         "/api/v1/identity/privacy/profile-photo-restriction/read"
     ];
+    private static readonly string[] IdentityMembershipResolverRoutes =
+    [
+        "/api/v1/identity/privacy/identity-membership-access/catalog",
+        "/api/v1/identity/privacy/identity-membership-access/inspect",
+        "/api/v1/identity/privacy/identity-membership-access/prepare",
+        "/api/v1/identity/privacy/identity-membership-access/confirm"
+    ];
+    private static readonly string[] IdentityMembershipReadRoutes =
+    [
+        "/api/v1/identity/privacy/identity-membership-access/read"
+    ];
     private static readonly string[] ProfileAccessRoutes =
     [
         "/api/v1/identity/privacy/profile-access/read"
@@ -231,6 +242,11 @@ internal sealed class DelegationWireFixture : IAsyncDisposable
             if(Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED")=="true")
                 Include("CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED",PhotoRestrictionResolverRoutes);
             Include("CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RECEIPT_HTTP_LAB_ENABLED",PhotoRestrictionReceiptRoutes);
+            if(Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_ACCESS_LAB_ENABLED")=="true")
+            {
+                Include("CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_RESOLVER_HTTP_LAB_ENABLED",IdentityMembershipResolverRoutes);
+                Include("CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_READ_HTTP_LAB_ENABLED",IdentityMembershipReadRoutes);
+            }
             if(Environment.GetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED")=="true")
             {
                 Include("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_HTTP_LAB_ENABLED",ProfileAccessRoutes);

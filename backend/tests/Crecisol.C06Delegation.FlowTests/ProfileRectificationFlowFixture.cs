@@ -56,8 +56,8 @@ internal static class ProfileRectificationFlowFixture
         var rectFlag=identityAccess?"CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_ACCESS_LAB_ENABLED":photoRestriction?"CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED":"CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED";
         var right=identityAccess?"access":photoRestriction?"object":photoMinimization?"erase":"rectify";var effectCode=identityAccess?2:photoRestriction?5:photoMinimization?4:3;
         var category=identityAccess?"identity":"profile";
-        var resolverHttp=identityAccess?"CRECISOL_C06_TEST_IDENTITY_ACCESS_RESOLVER_UNUSED":photoRestriction?"CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED";
-        var receiptHttp=identityAccess?"CRECISOL_C06_TEST_IDENTITY_ACCESS_RECEIPT_UNUSED":photoRestriction?"CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RECEIPT_HTTP_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RECEIPT_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED";
+        var resolverHttp=identityAccess?"CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_RESOLVER_HTTP_LAB_ENABLED":photoRestriction?"CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED";
+        var receiptHttp=identityAccess?"CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_READ_HTTP_LAB_ENABLED":photoRestriction?"CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RECEIPT_HTTP_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RECEIPT_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED";
         var factorIds=Enumerable.Range(0,4).Select(_=>Key(Guid.NewGuid())).ToArray();
         var seeds=Enumerable.Range(0,4).Select(_=>TotpSha1Verifier.GenerateSeed()).ToArray();
         var tokens=Enumerable.Range(0,4).Select(_=>Hex(RandomNumberGenerator.GetBytes(32))).ToArray();
@@ -318,6 +318,41 @@ internal static class ProfileRectificationFlowFixture
                 Environment.SetEnvironmentVariable(rectFlag,null);
                 await Deny(prefix+"prepare",fields,"identity membership default off");
                 Environment.SetEnvironmentVariable(rectFlag,"true");
+                Environment.SetEnvironmentVariable(resolverHttp,null);
+                Environment.SetEnvironmentVariable(receiptHttp,null);
+                await using(var defaultWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+                {
+                    using var deniedRoute=await defaultWire.Send(prefix+"read",own,tokens[3]);
+                    Check(deniedRoute.StatusCode==HttpStatusCode.NotFound,"identity membership HTTP default off");
+                }
+                Environment.SetEnvironmentVariable(resolverHttp,"true");
+                await using(var resolverOnlyWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+                {
+                    using var deniedRead=await resolverOnlyWire.Send(prefix+"read",own,tokens[3]);
+                    Check(deniedRead.StatusCode==HttpStatusCode.NotFound,"identity membership resolver flag cannot map read");
+                }
+                Environment.SetEnvironmentVariable(resolverHttp,null);
+                Environment.SetEnvironmentVariable(receiptHttp,"true");
+                await using(var subjectOnlyWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox))
+                {
+                    using var deniedPrepare=await subjectOnlyWire.Send(prefix+"prepare",fields,tokens[2]);
+                    Check(deniedPrepare.StatusCode==HttpStatusCode.NotFound,"identity membership read flag cannot map resolver");
+                }
+                Environment.SetEnvironmentVariable(resolverHttp,"true");
+                await using var membershipWire=await DelegationWireFixture.Start(runtime.ConnectionString,flow,tokenKey,encryption,login,mailbox);
+                async Task MembershipHttpDeny(string op,Dictionary<string,string> input,HttpStatusCode status,int? who,
+                    string host="delegation-a.example.test",bool browser=false,bool csrf=true)
+                {
+                    using var response=await membershipWire.Send(prefix+op,input,who is int index?tokens[index]:null,host,browser:browser,csrf:csrf);
+                    Check(response.StatusCode==status&&string.IsNullOrEmpty(await response.Content.ReadAsStringAsync(ct)),
+                        "identity membership HTTP denial "+op+" "+status+" "+who);
+                }
+                await MembershipHttpDeny("read",own,HttpStatusCode.Unauthorized,3);
+                await MembershipHttpDeny("read",own,HttpStatusCode.Unauthorized,null);
+                await MembershipHttpDeny("read",own,HttpStatusCode.BadRequest,3,browser:true,csrf:false);
+                await MembershipHttpDeny("read",Change(own,"subjectAccountId",new Guid(accounts[3],true).ToString("D")),HttpStatusCode.BadRequest,3);
+                await MembershipHttpDeny("inspect",own,HttpStatusCode.Unauthorized,0);
+                await MembershipHttpDeny("inspect",own,HttpStatusCode.Unauthorized,3);
                 await Deny(prefix+"read",own,"identity membership no unpublished data",3);
                 await Deny(prefix+"prepare",fields,"identity membership reviewer denied",0);
                 await Deny(prefix+"prepare",fields,"identity membership subject cannot self publish",3);
@@ -329,12 +364,41 @@ internal static class ProfileRectificationFlowFixture
                 var inspect=await Call(prefix+"inspect",own);
                 Check(inspect.Allowed&&inspect.Value is C06PrivacyNoticeInspection info&&info.Category=="identity"&&
                     info.RequestId==request,"identity membership exact inspection");
+                using(var response=await membershipWire.Send(prefix+"catalog",new Dictionary<string,string>{{"cursor","start"}},tokens[2],browser:true))
+                {
+                    Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                        "identity membership HTTP catalog private");
+                    using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                    var items=json.RootElement.GetProperty("items");
+                    Check(items.GetArrayLength()==1&&items[0].GetProperty("requestId").GetGuid()==request&&
+                        items[0].GetProperty("category").GetString()=="identity"&&items[0].EnumerateObject().Count()==11,
+                        "identity membership HTTP catalog exact minimal metadata");
+                }
+                using(var response=await membershipWire.Send(prefix+"inspect",own,tokens[2],browser:true))
+                {
+                    Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                        "identity membership HTTP inspect private");
+                    using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                    Check(json.RootElement.GetProperty("requestId").GetGuid()==request&&
+                        json.RootElement.GetProperty("category").GetString()=="identity"&&json.RootElement.EnumerateObject().Count()==11,
+                        "identity membership HTTP inspect exact minimal metadata");
+                }
                 Task<object?> Counter()=>Scalar("SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f",
                     ("a",accounts[2]),("f",factorIds[2]));
                 async Task<long> Count(string table,string extra="")=>Convert.ToInt64(await Scalar(
                     "SELECT COUNT(*) FROM "+table+" WHERE tenant_id=@t AND request_id=@q"+extra,("t",t),("q",q)));
                 var initialCounter=await Counter();
-                var proof=await Prepare(prefix+"prepare",fields,2);
+                C06PrivacyPreparation proof;
+                using(var response=await membershipWire.Send(prefix+"prepare",fields,tokens[2],browser:true))
+                {
+                    Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                        "identity membership HTTP prepare private");
+                    using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                    var prepared=json.RootElement;
+                    Check(prepared.EnumerateObject().Count()==2,"identity membership HTTP preparation contains proof only");
+                    proof=new C06PrivacyPreparation(prepared.GetProperty("challenge").GetString()!,
+                        prepared.GetProperty("expiresAtUtc").GetDateTimeOffset());
+                }
                 Check(await Count("c06_privacy_notice_event")==0&&Equals(initialCounter,await Counter()),"identity membership preparation no effect");
                 var deniedRollback=false;
                 try{var failed=await Call(prefix+"confirm",Confirm(fields,proof,Code(2)),2,target:rollbackFlow);deniedRollback=!failed.Allowed;}
@@ -342,9 +406,20 @@ internal static class ProfileRectificationFlowFixture
                 Check(deniedRollback&&await Count("c06_privacy_notice_event")==0&&
                     await Count("c06_privacy_notice_confirmation"," AND consumed_at_utc IS NOT NULL")==0&&
                     Equals(initialCounter,await Counter()),"identity membership rollback preserves MFA and publication");
-                var confirmed=await Call(prefix+"confirm",Confirm(fields,proof,Code(2)));
-                Check(confirmed.Allowed&&confirmed.Value is C06IdentityMembershipAccessPublication,"identity membership genuine resolver MFA receipt only");
-                var publication=(C06IdentityMembershipAccessPublication)confirmed.Value!;
+                C06IdentityMembershipAccessPublication publication;
+                using(var response=await membershipWire.Send(prefix+"confirm",Confirm(fields,proof,Code(2)),tokens[2],browser:true))
+                {
+                    Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                        "identity membership genuine resolver MFA receipt only");
+                    using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                    var receipt=json.RootElement;
+                    Check(receipt.EnumerateObject().Count()==7&&receipt.GetProperty("effect").GetString()=="identity-membership-access"&&
+                        receipt.GetProperty("status").GetString()=="category-action-recorded"&&receipt.GetProperty("disposition").GetString()=="pending",
+                        "identity membership HTTP resolver exact receipt no data");
+                    publication=new(receipt.GetProperty("requestId").GetGuid(),receipt.GetProperty("publicationId").GetGuid(),
+                        long.Parse(receipt.GetProperty("revision").GetString()!,CultureInfo.InvariantCulture),
+                        receipt.GetProperty("recordedAtUtc").GetDateTimeOffset());
+                }
                 Check(publication.RequestId==request&&publication.Revision==1&&publication.PublicationId!=Guid.Empty&&
                     await Count("c06_privacy_notice_event")==1&&await Count("c06_privacy_notice_confirmation"," AND consumed_at_utc IS NOT NULL")==1&&
                     !Equals(initialCounter,await Counter()),"identity membership atomic exact publication");
@@ -359,6 +434,28 @@ internal static class ProfileRectificationFlowFixture
                     value.RoleCode==expectedRole&&value.ProfileKind==expectedKind&&value.GrantedAtUtc==dates[0]&&
                     value.ExpiresAtUtc==dates[1]&&value.ChangedAtUtc==dates[2]&&value.AccountCreatedAtUtc==dates[3]&&
                     value.MailboxVerifiedAtUtc==dates[4],"identity membership own exact authorized metadata");
+                await MembershipHttpDeny("read",own,HttpStatusCode.Unauthorized,2);
+                await MembershipHttpDeny("read",own,HttpStatusCode.Unauthorized,1);
+                await MembershipHttpDeny("read",own,HttpStatusCode.Unauthorized,3,"delegation-b.example.test");
+                await MembershipHttpDeny("read",Change(own,"publicationId",publication.PublicationId.ToString("D")),HttpStatusCode.BadRequest,3);
+                using(var response=await membershipWire.Send(prefix+"read",own,tokens[3],browser:true))
+                {
+                    Check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl is {NoStore:true,Private:true},
+                        "identity membership HTTP subject private projection");
+                    using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                    var data=json.RootElement;
+                    Check(data.EnumerateObject().Count()==13&&data.GetProperty("requestId").GetGuid()==request&&
+                        data.GetProperty("publicationId").GetGuid()==publication.PublicationId&&
+                        data.GetProperty("roleCode").GetString()==expectedRole&&data.GetProperty("profileKind").GetInt32()==expectedKind&&
+                        data.GetProperty("grantedAtUtc").GetDateTimeOffset()==dates[0]&&data.GetProperty("expiresAtUtc").GetDateTimeOffset()==dates[1]&&
+                        data.GetProperty("changedAtUtc").GetDateTimeOffset()==dates[2]&&data.GetProperty("accountCreatedAtUtc").GetDateTimeOffset()==dates[3]&&
+                        data.GetProperty("mailboxVerifiedAtUtc").GetDateTimeOffset()==dates[4]&&
+                        data.GetProperty("disposition").GetString()=="pending"&&data.GetProperty("effect").GetString()=="identity-membership-access",
+                        "identity membership HTTP subject exact bounded metadata");
+                }
+                Environment.SetEnvironmentVariable(receiptHttp,null);
+                await MembershipHttpDeny("read",own,HttpStatusCode.NotFound,3);
+                Environment.SetEnvironmentVariable(receiptHttp,"true");
                 var explicitRead=Change(own,"publicationId",publication.PublicationId.ToString("D"));
                 Check(Equals((await Call(prefix+"read",explicitRead,3)).Value,result.Value),"identity membership exact explicit publication");
                 await Deny(prefix+"read",Change(own,"publicationId","invalid"),"identity membership malformed selector denied",3);
@@ -366,9 +463,10 @@ internal static class ProfileRectificationFlowFixture
                 Check(await Exec("UPDATE c06_privacy_resolution_recipient SET withdrawn_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=@t AND request_id=@q",
                     ("t",t),("q",q))==1,"identity membership withdraw recipient");
                 await Deny(prefix+"read",own,"identity membership withdrawn recipient denied",3);
+                await MembershipHttpDeny("read",own,HttpStatusCode.Unauthorized,3);
                 Check(await Count("c06_privacy_notice_event")==1&&await Count("c06_privacy_request"," AND disposition_state='pending'")==1,
                     "identity membership history preserved and no legal closure");
-                Console.WriteLine($"PASS C06-11 IDENTITY MEMBERSHIP ACCESS FLOW MYSQL checks={checks}; internal authenticated operations, no HTTP");
+                Console.WriteLine($"PASS C06-11 IDENTITY MEMBERSHIP ACCESS FLOW MYSQL checks={checks}; authenticated local MFA, HTTP and exact subject projection");
                 return;
             }
 

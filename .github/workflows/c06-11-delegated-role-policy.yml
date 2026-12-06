@@ -117,6 +117,8 @@ on:
       - 'docs/c06/C06_11_CATALOGO_RECTIFICACION_PERFIL_V1.json'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyProfilePhotoMinimizationHttpContract.cs'
       - 'backend/src/Crecisol.Api/Contracts/C06PrivacyProfilePhotoRestrictionHttpContract.cs'
+      - 'backend/src/Crecisol.Api/Contracts/C06PrivacyIdentityMembershipAccessHttpContract.cs'
+      - 'docs/c06/C06_11_CATALOGO_ACCESO_IDENTIDAD_V1.json'
       - 'docs/c06/C06_11_CATALOGO_OPOSICION_FOTO_V1.json'
       - 'docs/c06/C06_11_CATALOGO_SUPRESION_FOTO_V1.json'
       - 'docs/c06/C06_11_CATALOGO_RESOLUTOR_PERFIL_V1.json'

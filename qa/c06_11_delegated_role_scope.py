@@ -561,6 +561,15 @@ HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalI
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["        public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyResolutionSources PrivacyResolutionSources() => new(db, tx);","        public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyResolutionSources PrivacyResolutionSources() => new(db, tx);\n        public Crecisol.Infrastructure.Authorization.MySqlC06IdentityMembershipAccessSource IdentityMembershipAccessSource()=>new(db,tx);"])
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].append(["        if (r.Operation is \"privacy/profile-access/catalog\" or \"privacy/profile-access/inspect\" or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\")\n            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);","        if (r.Operation is \"privacy/profile-access/catalog\" or \"privacy/profile-access/inspect\" or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\")\n            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);\n        if (r.Operation is \"privacy/identity-membership-access/catalog\" or \"privacy/identity-membership-access/inspect\" or \"privacy/identity-membership-access/prepare\" or \"privacy/identity-membership-access/confirm\" or \"privacy/identity-membership-access/read\")\n            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);"])
 
+# Exact 052 HTTP projection; no changes to the canonical permission catalogue.
+PATHS=PATHS | {"backend/src/Crecisol.Api/Contracts/C06PrivacyIdentityMembershipAccessHttpContract.cs","docs/c06/C06_11_CATALOGO_ACCESO_IDENTIDAD_V1.json"}
+HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].append(["        // Notice discovery is a separate read-only laboratory surface.","        // Exact membership resolver and subject data use independent default-off flags.\n        if (C06PrivacyIdentityMembershipAccessHttpContract.Operations.Any(Operations.ContainsKey) ||\n            C06PrivacyIdentityMembershipAccessHttpContract.Operations.Any(C06BreakglassOperations.ContainsKey) ||\n            C06PrivacyIdentityMembershipAccessHttpContract.Operations.Any(C06DelegationHttpContract.Operations.Contains) ||\n            C06PrivacyIdentityMembershipAccessHttpContract.Operations.Any(C06PrivacyRequestHttpContract.Operations.Contains) ||\n            C06PrivacyIdentityMembershipAccessHttpContract.Operations.Any(C06PrivacyReviewHttpContract.Operations.Contains) ||\n            C06PrivacyIdentityMembershipAccessHttpContract.Operations.Any(C06PrivacyNoticeHttpContract.Operations.Contains) ||\n            C06PrivacyIdentityMembershipAccessHttpContract.Operations.Any(C06PrivacyNoticeWriteHttpContract.Operations.Contains) ||\n            C06PrivacyIdentityMembershipAccessHttpContract.Operations.Any(C06OwnerAdminHttpContract.Operations.Contains) ||\n            C06PrivacyIdentityMembershipAccessHttpContract.Operations.Any(C06PrivacyProfileAccessHttpContract.Operations.Contains) ||\n            C06PrivacyIdentityMembershipAccessHttpContract.Operations.Any(C06PrivacyProfileResolverHttpContract.Operations.Contains) ||\n            C06PrivacyIdentityMembershipAccessHttpContract.Operations.Any(C06PrivacyProfileRectificationHttpContract.Operations.Contains) ||\n            C06PrivacyIdentityMembershipAccessHttpContract.Operations.Any(C06PrivacyProfilePhotoMinimizationHttpContract.Operations.Contains) ||\n            C06PrivacyIdentityMembershipAccessHttpContract.Operations.Any(C06PrivacyProfilePhotoRestrictionHttpContract.Operations.Contains))\n            throw new InvalidOperationException(\"Privacy identity membership route inventory collision.\");\n        foreach (var operation in C06PrivacyIdentityMembershipAccessHttpContract.Operations)\n        {\n            if(!C06PrivacyIdentityMembershipAccessHttpContract.EnabledFor(operation))continue;\n            var selected=operation;\n            endpoints.MapPost(\"/api/v1/identity/\" + selected,\n                (HttpContext context, IOperationalIdentityFlow flow, CancellationToken ct) => Handle(context, flow, selected, ct));\n        }\n        // Notice discovery is a separate read-only laboratory surface."])
+HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].append(["        var expectedFields = restriction ? restrictionFields!","        var membershipAccess = C06PrivacyIdentityMembershipAccessHttpContract.TryFields(operation, out var membershipAccessFields);\n        var expectedFields = membershipAccess ? membershipAccessFields! : restriction ? restrictionFields!"])
+HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].append(["        if (restriction && !C06PrivacyProfilePhotoRestrictionHttpContract.EnabledFor(operation)) return Results.NotFound();","        if (restriction && !C06PrivacyProfilePhotoRestrictionHttpContract.EnabledFor(operation)) return Results.NotFound();\n        if (membershipAccess && !C06PrivacyIdentityMembershipAccessHttpContract.EnabledFor(operation)) return Results.NotFound();"])
+HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].append(["                    if (restriction && name == \"expectedRevision\") continue;","                    if (restriction && name == \"expectedRevision\") continue;\n                    if (membershipAccess && name == \"expectedRevision\") continue;"])
+HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].append(["                if (restriction && !C06PrivacyProfilePhotoRestrictionHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();","                if (restriction && !C06PrivacyProfilePhotoRestrictionHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();\n                if (membershipAccess && !C06PrivacyIdentityMembershipAccessHttpContract.IsValidIntent(operation, fields))\n                    return Results.BadRequest();"])
+HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].append(["            if (profileResolver)\n","            if (membershipAccess)\n            {\n                if (!C06PrivacyIdentityMembershipAccessHttpContract.TryApply(operation, fields, result, out var membershipSafe))\n                    return Results.Unauthorized();\n                if (browser) return browserTransport.Receipt(context, operation, membershipSafe, browserSession);\n                return membershipSafe.Allowed ? Results.Ok(membershipSafe.Value) : Results.Unauthorized();\n            }\n            if (profileResolver)\n"])
+
 def main():
     historical_product_end()
     need(subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT).returncode==0,"missing verified base")
@@ -1333,9 +1342,8 @@ def main():
             "c.consumed_at_utc=n.recorded_at_utc","ReadLockedAsync(scope,target,verification,1,tokenKey,now,ct)",
             "C06IdentityMembershipAccessProjection","q.category_code='identity'")) and
             all(x in transition for x in ("CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_ACCESS_LAB_ENABLED","c06-privacy-identity-membership-access-challenge",
-            "ReadExactIdentityMembershipTarget","C06IdentityMembershipAccessPublication")) and
-            "privacy/identity-membership-access/" not in transport,
-            "identity access must remain independently gated, exact, and unregistered in HTTP")
+            "ReadExactIdentityMembershipTarget","C06IdentityMembershipAccessPublication")),
+            "identity access must remain independently gated and exact")
         need(all(x in test for x in ("identity membership genuine resolver MFA receipt only",
             "identity membership rollback preserves MFA and publication","identity membership own exact authorized metadata",
             "identity membership withdrawn recipient denied","identity membership cannot use profile handler")) and
@@ -1343,6 +1351,47 @@ def main():
             'source "$ROOT/database/tests/c06_11_identity_membership_access_flow_fixture.sh"' in (ROOT/"database/tests/c06_11_privacy_notice_fixture.sh").read_text(encoding="utf-8"),
             "052 requires genuine isolated flow and rollback oracles")
     verify_identity_access_publication()
+    def verify_identity_access_http():
+        overlay=load_catalog("docs/c06/C06_11_CATALOGO_ACCESO_IDENTIDAD_V1.json")
+        contract=(ROOT/"backend/src/Crecisol.Api/Contracts/C06PrivacyIdentityMembershipAccessHttpContract.cs").read_text(encoding="utf-8")
+        wire=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/DelegationWireFixture.cs").read_text(encoding="utf-8")
+        fixture=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs").read_text(encoding="utf-8")
+        commands=("catalog","inspect","prepare","confirm","read")
+        prefix="privacy/identity-membership-access/"
+        rows=overlay["actions"]
+        need(overlay["authority"]=="LAB_ONLY_NOT_GRANTABLE" and overlay["activated_normative"]==[] and
+            overlay["default_enabled"] is False and overlay["required_schema_version"]==52 and
+            overlay["required_flags"]==["CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_ACCESS_LAB_ENABLED"] and
+            len(rows)==5 and {r["operation_code"] for r in rows}=={prefix+c for c in commands},
+            "identity membership isolated HTTP catalogue drift")
+        for row in rows:
+            command=row["operation_code"].split("/")[-1]
+            need(row["http_route"]=="/api/v1/identity/"+prefix+command and row["method"]=="POST" and
+                row["requires_independent_resolver"]==(command!="read") and row["requires_subject"]==(command=="read") and
+                row["requires_fresh_mfa"]==(command=="confirm") and row["normative_grantable"] is False and
+                row["required_http_flag"]==("CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_READ_HTTP_LAB_ENABLED" if command=="read" else "CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_RESOLVER_HTTP_LAB_ENABLED") and
+                row["cache_control"]=="no-store, private" and row["denied_payload"]=="empty",
+                "identity membership operation contract drift")
+            need(row["response_fields"]=={"catalog":["items","nextCursor"],"inspect":["requestId","right","category","submittedAtUtc","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision","outcome","disposition"],"prepare":["challenge","expiresAtUtc"],"confirm":["requestId","publicationId","revision","recordedAtUtc","status","disposition","effect"],"read":["requestId","publicationId","revision","recordedAtUtc","roleCode","profileKind","grantedAtUtc","expiresAtUtc","changedAtUtc","accountCreatedAtUtc","mailboxVerifiedAtUtc","disposition","effect"]}[command] and
+                row["required_fields"]=={"catalog":["cursor"],"inspect":["requestId"],"prepare":["requestId","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision"],"read":["requestId"],"confirm":["requestId","expectedRevision","planRevision","recipientRevision","authorityRevision","attestationRevision","challenge","code"]}[command],"identity membership HTTP fields drift")
+        for label,expected in (("IdentityMembershipResolver",commands[:-1]),("IdentityMembershipRead",commands[-1:])):
+            matches=re.findall(r"private static readonly string\[\] "+label+r"Routes\s*=\s*\[([\s\S]*?)\];",wire)
+            need(len(matches)==1 and set(re.findall(r'"([^"]+)"',matches[0]))=={"/api/v1/identity/"+prefix+c for c in expected},
+                "identity membership Kestrel route inventory drift")
+        need(all(x in contract for x in ("CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_ACCESS_LAB_ENABLED","CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_RESOLVER_HTTP_LAB_ENABLED","CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_READ_HTTP_LAB_ENABLED",
+                'row.Category!="identity"',"C06IdentityMembershipAccessPublication","C06IdentityMembershipAccessProjection",
+                "ValidPublication","data.RoleCode","data.MailboxVerifiedAtUtc",'effect="identity-membership-access"')) and
+            all(x not in contract for x in ("C06ProfileAccessProjection","C06ProfileAccessPublication","protected_profile","password_phc","mailbox_ciphertext")) and
+            "C06PrivacyIdentityMembershipAccessHttpContract.EnabledFor(operation)" in transport and
+            transport.index("C06PrivacyIdentityMembershipAccessHttpContract.IsValidIntent(operation, fields)")<transport.index("await flow.ExecuteAsync(") and
+            "C06PrivacyIdentityMembershipAccessHttpContract.TryApply(operation, fields, result, out var membershipSafe)" in transport,
+            "identity membership HTTP exact closed projection and flags required")
+        need(all(x in fixture for x in ("identity membership HTTP default off","identity membership resolver flag cannot map read",
+            "identity membership read flag cannot map resolver","identity membership HTTP subject exact bounded metadata",
+            "identity membership HTTP resolver exact receipt no data",'MembershipHttpDeny("read",own,HttpStatusCode.Unauthorized,3)')) and
+            all(x in workflow for x in ("backend/src/Crecisol.Api/Contracts/C06PrivacyIdentityMembershipAccessHttpContract.cs","docs/c06/C06_11_CATALOGO_ACCESO_IDENTIDAD_V1.json")),
+            "identity membership real HTTP evidence path required")
+    verify_identity_access_http()
     # Resolution is a domain-only successor. Preserve the review policy's
     # exact behavior and all actual historical route/ledger checks.
     prior_review=git("show","abb18efc41213e212f7bab893c08b29285f5ba69:backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs")
