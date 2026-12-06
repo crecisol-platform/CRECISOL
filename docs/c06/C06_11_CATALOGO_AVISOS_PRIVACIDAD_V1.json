@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "authority": "DOCUMENTATION_ONLY_NOT_RUNTIME_AUTHORIZATION",
+  "scope": "laboratory_own_notice_discovery_only",
+  "feature_gate": "CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED=true_and_CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED=true_and_C05_LOCAL_IDENTITY_ENABLED=true_and_local_isolation",
+  "actions": [
+    {
+      "operation_code": "privacy/notice/read",
+      "action_id": "identity.privacy.notice.read",
+      "http_method": "POST",
+      "http_route": "/api/v1/identity/privacy/notice/read",
+      "source_file": "backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs",
+      "realm": "tenant",
+      "authorization_from": "backend_only",
+      "denied_payload": "empty",
+      "cache_control": "no-store, private",
+      "required_fields": [
+        "requestId"
+      ],
+      "response_fields": [
+        "requestId",
+        "publicationId",
+        "revision",
+        "status",
+        "recordedAtUtc",
+        "disposition"
+      ],
+      "boundary": "exact_own_latest_current_recipient_notice_not_fulfilment"
+    }
+  ],
+  "activated_normative": [],
+  "limitations": [
+    "Only subject discovery; resolution preparation, confirmation, category effects and general listing remain unregistered.",
+    "A structured notice is not legal fulfilment or proof of receipt by the subject."
+  ]
+}

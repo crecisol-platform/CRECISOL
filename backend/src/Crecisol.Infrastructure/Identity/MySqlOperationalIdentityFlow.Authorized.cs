@@ -63,6 +63,43 @@ public sealed partial class MySqlOperationalIdentityFlow
 
         u.VerifiedActor = true;
         await SlideTenantSession(u, tenant, hash, idle);
+        if (r.Operation is "privacy/requests/list" or "privacy/requests/prepare" or "privacy/requests/confirm")
+            return await C06OwnPrivacyRequest(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        if (r.Operation is "privacy/review/catalog" or "privacy/review/inspect" or "privacy/review/prepare" or "privacy/review/confirm")
+            return await C06ReviewTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        // Isolated notice inspection/publication and separate subject read.
+        if (r.Operation is "privacy/notice/catalog" or "privacy/notice/inspect" or "privacy/notice/prepare" or "privacy/notice/confirm" or "privacy/notice/read")
+            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        if (r.Operation is "privacy/profile-access/catalog" or "privacy/profile-access/inspect" or "privacy/profile-access/prepare" or "privacy/profile-access/confirm" or "privacy/profile-access/read")
+            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        if (r.Operation is "privacy/identity-membership-access/catalog" or "privacy/identity-membership-access/inspect" or "privacy/identity-membership-access/prepare" or "privacy/identity-membership-access/confirm" or "privacy/identity-membership-access/read")
+            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        // Isolated rectification, independently opt-in transport; no normative grant.
+        if (r.Operation is "privacy/profile-rectification/catalog" or "privacy/profile-rectification/inspect" or "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm" or "privacy/profile-rectification/read")
+            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        // Isolated photo minimization, independently opt-in transport; no normative grant.
+        if(r.Operation is "privacy/profile-photo-minimization/catalog" or "privacy/profile-photo-minimization/inspect" or "privacy/profile-photo-minimization/prepare" or "privacy/profile-photo-minimization/confirm" or "privacy/profile-photo-minimization/read")
+            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        // Independent, default-denied restriction resolver and subject receipt.
+        if(r.Operation is "privacy/profile-photo-restriction/catalog" or "privacy/profile-photo-restriction/inspect" or "privacy/profile-photo-restriction/prepare" or "privacy/profile-photo-restriction/confirm" or "privacy/profile-photo-restriction/read")
+            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        // Laboratory role administration: no normative grant.
+        if (r.Operation == "owner/roles/catalog")
+            return await C06OwnerRoleCatalogRead(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        if (r.Operation is "owner/roles/prepare" or "owner/roles/confirm")
+            return await C06OwnerRoleTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        // Ceiling administration: default-denied laboratory only.
+        if (r.Operation == "owner/ceilings/catalog")
+            return await C06OwnerCeilingCatalogRead(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        if (r.Operation is "owner/ceilings/prepare" or "owner/ceilings/confirm")
+            return await C06OwnerCeilingTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        // Explicit C06-11 laboratory overlay; historical HTTP operations remain unchanged.
+        if (r.Operation == "delegation/catalog")
+            return await C06DelegationCatalogPage(u, tenant, actor, account, member, session, factor, idle, r, ct);
+        if (r.Operation is "delegation/inspect" or "delegation/prepare" or "delegation/confirm")
+            return await C06DelegationTransition(u, tenant, actor, account, member, session, factor, idle, r, ct);
+        if (r.Operation == "delegation/read")
+            return await C06ReadDelegatedCase(u, tenant, actor, account, member, session, factor, idle, r, ct);
         if (r.Operation == "sessions/keepalive")
             return new(true, new { expiresAtUtc = u.SessionExpiresAtUtc, idleMinutes = idle });
         if (r.Operation == "terms/accept")

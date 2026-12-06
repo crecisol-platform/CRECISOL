@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Crecisol.Infrastructure/Crecisol.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Crecisol.CredentialSecurity/Crecisol.CredentialSecurity.csproj" />
+    <!-- Exercise the exact internal production source without making it a public API. -->
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06DelegationLedger.cs" Link="MySqlC06DelegationLedger.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyReviewLedger.cs" Link="MySqlC06PrivacyReviewLedger.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06PrivacyResolutionSources.cs" Link="MySqlC06PrivacyResolutionSources.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06IdentityMembershipAccessSource.cs" Link="MySqlC06IdentityMembershipAccessSource.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationSources.cs" Link="MySqlC06ProfileRectificationSources.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationCommitment.cs" Link="C06ProfileRectificationCommitment.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs" Link="C06ProfileRectificationReplacementEnvelope.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs" Link="MySqlC06ProfileRectificationReplacementSources.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationProfileCodec.cs" Link="C06ProfileRectificationProfileCodec.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs" Link="MySqlC06ProfileRectificationWriter.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationTerminal.cs" Link="MySqlC06ProfileRectificationTerminal.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs" Link="C06ProfilePhotoMinimizationCommitment.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationSources.cs" Link="MySqlC06ProfilePhotoMinimizationSources.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationWriter.cs" Link="MySqlC06ProfilePhotoMinimizationWriter.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoMinimizationTerminal.cs" Link="MySqlC06ProfilePhotoMinimizationTerminal.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionState.cs" Link="MySqlC06ProfilePhotoRestrictionState.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoRestrictionCommitment.cs" Link="C06ProfilePhotoRestrictionCommitment.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionSources.cs" Link="MySqlC06ProfilePhotoRestrictionSources.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06ProfilePhotoRestrictionTerminal.cs" Link="MySqlC06ProfilePhotoRestrictionTerminal.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06OwnerAuthoritySources.cs" Link="MySqlC06OwnerAuthoritySources.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06SubordinateCeilingSources.cs" Link="MySqlC06SubordinateCeilingSources.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceSources.cs" Link="MySqlC06RootGovernanceSources.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootPolicySource.cs" Link="MySqlC06RootPolicySource.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/C06RootIntentCommitment.cs" Link="C06RootIntentCommitment.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootMfaProofLedger.cs" Link="MySqlC06RootMfaProofLedger.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceWriter.cs" Link="MySqlC06RootGovernanceWriter.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceFlow.cs" Link="MySqlC06RootGovernanceFlow.cs" />
+    <Compile Include="../../src/Crecisol.Infrastructure/Authorization/MySqlC06RootApprovedRequestSource.cs" Link="MySqlC06RootApprovedRequestSource.cs" />
+  </ItemGroup>
+</Project>

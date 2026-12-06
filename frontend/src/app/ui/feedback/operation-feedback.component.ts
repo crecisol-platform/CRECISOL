@@ -12,4 +12,6 @@ export class OperationFeedbackComponent {
   readonly kind = input<OperationFeedbackKind>('info');
   readonly text = input.required<string>();
   readonly context = input('Operación segura');
+  // Static flow-specific guidance; default copy remains unchanged for other callers.
+  readonly errorGuidance = input('');
 }

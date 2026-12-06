@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "authority": "LAB_ONLY_NOT_GRANTABLE",
+  "scope": "structured_notice_publication_only",
+  "activated_normative": [],
+  "writer_flag": "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+  "http_flag": "CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED",
+  "default_enabled": false,
+  "actions": [
+    {
+      "operation_code": "privacy/notice/catalog",
+      "http_route": "/api/v1/identity/privacy/notice/catalog",
+      "method": "POST",
+      "requires_independent_resolver": true,
+      "requires_fresh_mfa": false,
+      "required_fields": [
+        "cursor"
+      ],
+      "response_fields": [
+        "items",
+        "nextCursor"
+      ],
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty",
+      "page_size": 3,
+      "maximum_candidate_rows": 32,
+      "continuation": "fourth_fully_authorized_choice_only",
+      "cursor": "opaque_host_session_bound_5_minutes"
+    },
+    {
+      "operation_code": "privacy/notice/inspect",
+      "http_route": "/api/v1/identity/privacy/notice/inspect",
+      "method": "POST",
+      "requires_independent_resolver": true,
+      "requires_fresh_mfa": false,
+      "required_fields": [
+        "requestId"
+      ],
+      "response_fields": [
+        "requestId",
+        "right",
+        "category",
+        "submittedAtUtc",
+        "expectedRevision",
+        "planRevision",
+        "recipientRevision",
+        "authorityRevision",
+        "attestationRevision",
+        "outcome",
+        "disposition"
+      ],
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty"
+    },
+    {
+      "operation_code": "privacy/notice/prepare",
+      "http_route": "/api/v1/identity/privacy/notice/prepare",
+      "method": "POST",
+      "requires_independent_resolver": true,
+      "requires_fresh_mfa": false,
+      "required_fields": [
+        "requestId",
+        "expectedRevision",
+        "planRevision",
+        "recipientRevision",
+        "authorityRevision",
+        "attestationRevision"
+      ],
+      "response_fields": [
+        "challenge",
+        "expiresAtUtc"
+      ],
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty"
+    },
+    {
+      "operation_code": "privacy/notice/confirm",
+      "http_route": "/api/v1/identity/privacy/notice/confirm",
+      "method": "POST",
+      "requires_independent_resolver": true,
+      "requires_fresh_mfa": true,
+      "required_fields": [
+        "requestId",
+        "expectedRevision",
+        "planRevision",
+        "recipientRevision",
+        "authorityRevision",
+        "attestationRevision",
+        "challenge",
+        "code"
+      ],
+      "response_fields": [
+        "requestId",
+        "publicationId",
+        "revision",
+        "status",
+        "recordedAtUtc",
+        "disposition"
+      ],
+      "normative_grantable": false,
+      "cache_control": "no-store, private",
+      "denied_payload": "empty"
+    }
+  ],
+  "limitations": [
+    "No category effects, no external delivery, no legal fulfilment.",
+    "Independent current approval and recipient evidence are required; no authority is issued by this transport."
+  ]
+}

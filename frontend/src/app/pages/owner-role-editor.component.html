@@ -1,0 +1,79 @@
+@if (available()) {
+  <section class="delegation-shell" aria-labelledby="owner-role-heading">
+    <header class="delegation-heading">
+      <div class="delegation-heading__main">
+        <p class="delegation-kicker">CONTROL DE ACCESO · PROPIETARIO</p>
+        <h3 id="owner-role-heading">Administración de roles</h3>
+        <p>Registra o retira tipos de rol autorizados en esta empresa. Crear un rol no concede acceso a expedientes.</p>
+      </div>
+      <button class="delegation-primary" type="button" (click)="toggle()" [attr.aria-expanded]="opened()"
+        aria-controls="owner-role-content" [disabled]="busy()">{{ opened() ? 'Cerrar roles' : 'Gestionar roles' }}</button>
+    </header>
+    <div id="owner-role-content" [hidden]="!opened()">
+      <div class="delegation-toolbar">
+        <div><strong #roleCatalogHeading tabindex="-1">Acciones disponibles</strong><p>Solo se muestran acciones con aprobación vigente.</p></div>
+        <button class="delegation-secondary" type="button" (click)="load()" [disabled]="busy() || status() === 'loading'">Actualizar roles</button>
+      </div>
+      @if (message()) { <p class="delegation-success" role="status">{{ message() }}</p> }
+      @switch (status()) {
+        @case ('loading') {
+          <cs-ui-state kind="loading" heading="Comprobando roles" message="El servidor está verificando las acciones disponibles." />
+        }
+        @case ('error') {
+          <cs-ui-state kind="error" heading="Roles no disponibles" message="No se conservaron las opciones anteriores. Actualiza el catálogo antes de actuar." />
+        }
+        @case ('ready') {
+          @if (items().length === 0) {
+            <cs-ui-state kind="empty" heading="Sin acciones autorizadas" message="No hay cambios de rol disponibles en este momento." />
+          } @else {
+            <ol class="delegation-list" aria-label="Roles autorizados">
+              @for (choice of items(); track choice.roleCode) {
+                <li class="delegation-row">
+                  <div class="delegation-row__main">
+                    <span class="delegation-label" [class.delegation-label--revoke]="choice.command === 'retire'">
+                      {{ choice.command === 'create' ? 'Registro disponible' : 'Retiro disponible' }}
+                    </span>
+                    <h4>{{ roleLabel(choice.roleCode) }}</h4>
+                    <p class="delegation-help">{{ choice.command === 'create' ? 'Registrar el tipo de rol sin asignar permisos.' : 'Retirar el tipo de rol de forma definitiva.' }}</p>
+                  </div>
+                  <button class="delegation-secondary" type="button" [disabled]="busy()" (click)="choose(choice)"
+                    [attr.aria-label]="(choice.command === 'create' ? 'Revisar registro de ' : 'Revisar retiro de ') + roleLabel(choice.roleCode)">
+                    {{ choice.command === 'create' ? 'Revisar registro' : 'Revisar retiro' }}
+                  </button>
+                </li>
+              }
+            </ol>
+          }
+        }
+      }
+      <p class="delegation-footnote">Cada cambio requiere confirmación MFA y una nueva comprobación de la aprobación. El historial se conserva.</p>
+    </div>
+    <cs-institutional-modal #review kind="wizard" title="Revisión de rol" description="Verifica el tipo de rol y la acción antes de confirmar."
+      [steps]="steps" [step]="step()" [busy]="busy()" [error]="modalError()" (dismissed)="dismiss()">
+      @if (selected(); as choice) {
+        <div class="delegation-review">
+          <div class="delegation-review__summary" [class.delegation-review__summary--compact]="step() === 2">
+            <strong>{{ choice.command === 'create' ? 'Registrar rol' : 'Retirar rol' }}</strong>
+            <p>{{ roleLabel(choice.roleCode) }} · Empresa actual</p>
+          </div>
+          @if (step() === 1) {
+            <p class="delegation-warning" role="note">{{ choice.command === 'retire'
+              ? 'El retiro es definitivo. El historial se conserva y no se podrá registrar de nuevo este tipo de rol.'
+              : 'El registro no asigna permisos ni habilita la consulta de información privada.' }}</p>
+            <button class="delegation-primary" type="button" [disabled]="busy() || status() === 'error'" (click)="prepare()">Preparar confirmación</button>
+          } @else if (challenge(); as proof) {
+            <form class="delegation-form" (submit)="confirm($event)">
+              <p class="delegation-help">Válida hasta {{ date(proof.expiresAtUtc) }}. Usa un código nuevo de tu aplicación de autenticación.</p>
+              <label for="owner-role-code">Código de seis dígitos</label>
+              <input class="cs-ui-control" id="owner-role-code" name="code" type="password" inputmode="numeric"
+                autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required>
+              <button class="delegation-primary" type="submit" [disabled]="busy()">{{ choice.command === 'create' ? 'Confirmar registro' : 'Confirmar retiro' }}</button>
+            </form>
+          } @else {
+            <p class="delegation-help" role="status">{{ busy() ? 'Comprobando el resultado…' : 'Cierra y actualiza los roles antes de continuar.' }}</p>
+          }
+        </div>
+      }
+    </cs-institutional-modal>
+  </section>
+}

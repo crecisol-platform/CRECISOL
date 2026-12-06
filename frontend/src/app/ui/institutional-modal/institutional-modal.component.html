@@ -57,7 +57,7 @@
       @switch (kind()) {
         @case ('simple') { Abrir esta ventana no modifica tus datos. }
         @case ('destructive') { El servidor verifica permisos y MFA cuando corresponda. }
-        @case ('wizard') { Paso {{ activeStep() }} de {{ steps().length || 1 }} · No compartas códigos ni partes. }
+        @case ('wizard') { Paso {{ activeStep() }} de {{ steps().length || 1 }} · No compartas el código. }
         @default { Acción protegida · No compartas tus códigos. }
       }
       @if (hasMoreContent()) {

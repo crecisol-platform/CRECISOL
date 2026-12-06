@@ -1,0 +1,291 @@
+@if (available()) {
+  <section class="privacy-shell" aria-labelledby="privacy-heading">
+    <header class="privacy-heading">
+      <div>
+        <p class="privacy-kicker">CONTROL DE TUS DATOS · EMPRESA ACTUAL</p>
+        <h3 id="privacy-heading">Derechos de privacidad</h3>
+        <p>Presenta solicitudes sobre tus propios datos y consulta los recibos registrados por el servidor.</p>
+      </div>
+      <button class="privacy-primary" type="button" (click)="toggle()" [disabled]="busy()" [attr.aria-expanded]="opened()"
+        aria-controls="privacy-content">{{ opened() ? 'Cerrar solicitudes' : 'Gestionar mi privacidad' }}</button>
+    </header>
+    <div id="privacy-content" [hidden]="!opened()">
+      <aside class="privacy-notice" role="note">
+        <strong>Una solicitud no ejecuta cambios automáticamente.</strong>
+        <p>La finalidad, base legal, conservación, posibles bloqueos legales y disposición se deben revisar antes de responder. No se ofrecen plazos ni eliminación automática.</p>
+      </aside>
+      @if (receipt(); as sent) {
+        <div class="privacy-success" role="status">
+          <strong>Solicitud recibida</strong>
+          <p>{{ rightLabel(sent.right) }} · {{ categoryLabel(sent.category) }} · {{ reference(sent.requestId) }}</p>
+          <p>Identidad verificada. Evaluación pendiente.</p>
+        </div>
+      }
+      @if (status() === 'ready') {
+        <div class="privacy-actions" aria-label="Derechos disponibles">
+          @for (right of rights; track right.code) {
+            <button class="privacy-option" type="button" [disabled]="busy()" (click)="choose(right.code)">
+              <strong>{{ right.label }}</strong><span>{{ right.description }}</span><span class="privacy-option__link">Iniciar solicitud <span aria-hidden="true">›</span></span>
+            </button>
+          }
+        </div>
+      }
+      <div class="privacy-toolbar">
+        <div><h4>Mis solicitudes</h4><p>Solo se muestran recibos propios de esta empresa.</p></div>
+        <button class="privacy-secondary" type="button" (click)="load()" [disabled]="busy() || status() === 'loading'">Actualizar solicitudes</button>
+      </div>
+      @switch(status()) {
+        @case('loading') { <cs-ui-state kind="loading" heading="Consultando tus solicitudes" message="Verificamos el contexto de tu sesión."/> }
+        @case('error') { <cs-ui-state kind="error" heading="Consulta no disponible" message="No se conservaron datos anteriores. Actualiza para comprobar el estado real."/> }
+        @case('ready') {
+          @if(items().length === 0) {
+            <cs-ui-state kind="empty" heading="Aún no hay solicitudes en esta página" message="Cuando presentes una solicitud, verás aquí el recibo registrado."/>
+          } @else {
+            <ol class="privacy-list" aria-label="Mis recibos de privacidad">
+              @for(item of items(); track item.requestId) {
+                <li class="privacy-row">
+                  <div><span class="privacy-tag">Recibida · evaluación pendiente</span>
+                    <h5>{{ rightLabel(item.right) }}</h5><p>{{ categoryLabel(item.category) }} · <time [attr.datetime]="item.submittedAtUtc">{{ date(item.submittedAtUtc) }}</time></p>
+                    <details><summary>Ver referencia y estado</summary><dl>
+                      <div><dt>Referencia</dt><dd class="privacy-id">{{ item.requestId }}</dd></div>
+                      <div><dt>Identidad</dt><dd>Verificada mediante MFA</dd></div>
+                      <div><dt>Finalidad y base legal</dt><dd>Evaluación pendiente</dd></div>
+                      <div><dt>Conservación, bloqueo y disposición</dt><dd>Evaluación pendiente</dd></div>
+                    </dl></details>
+                    <button class="privacy-secondary privacy-notice-toggle" type="button"
+                      [disabled]="busy()" (click)="toggleNotice(item.requestId)"
+                      [attr.aria-expanded]="noticeRequestId()===item.requestId"
+                      [attr.aria-controls]="noticeRequestId()===item.requestId?'privacy-notice-'+item.requestId:null">
+                      {{ noticeRequestId()===item.requestId?'Cerrar aviso':'Consultar aviso' }}
+                    </button>
+                    @if(item.right==='access' && item.category==='profile') {
+                      <button class="privacy-secondary privacy-profile-toggle" type="button"
+                        [disabled]="busy()" (click)="toggleProfile(item.requestId)"
+                        [attr.aria-expanded]="profileRequestId()===item.requestId"
+                        [attr.aria-controls]="profileRequestId()===item.requestId?'privacy-profile-'+item.requestId:null">
+                        {{ profileRequestId()===item.requestId?'Cerrar datos del perfil':'Consultar datos del perfil' }}
+                      </button>
+                      @if(profileRequestId()===item.requestId) {
+                        <section class="privacy-profile-detail" [id]="'privacy-profile-'+item.requestId"
+                          [attr.aria-labelledby]="'privacy-profile-heading-'+item.requestId">
+                          <h6 [id]="'privacy-profile-heading-'+item.requestId">Respuesta de acceso al perfil</h6>
+                          @switch(profileStatus()) {
+                            @case('loading') {<p role="status">Verificando la publicación protegida…</p>}
+                            @case('unavailable') {<p role="status">No hay datos del perfil disponibles en este momento. La solicitud sigue pendiente.</p>}
+                            @case('ready') {
+                              @if(profileAccess(); as ownProfile) {
+                                <p class="privacy-kicker" role="status">VERSIÓN AUTORIZADA PARA TU CONSULTA</p>
+                                <div class="privacy-profile-content">
+                                  @if(ownProfile.photoPngBase64; as photo) {
+                                    <img class="privacy-profile-photo" [src]="'data:image/png;base64,'+photo"
+                                      width="64" height="64" alt="Fotografía del perfil autorizado">
+                                  } @else {
+                                    <div class="privacy-profile-placeholder" aria-hidden="true">—</div>
+                                  }
+                                  <dl class="privacy-profile-fields">
+                                    <div><dt>Nombre de perfil</dt><dd>{{ ownProfile.displayName || 'Sin nombre registrado' }}</dd></div>
+                                    <div><dt>Idioma</dt><dd>{{ profileLanguage(ownProfile.language) }}</dd></div>
+                                    <div><dt>Zona horaria</dt><dd>{{ ownProfile.timeZone }}</dd></div>
+                                  </dl>
+                                </div>
+                                <p>Publicado el <time [attr.datetime]="ownProfile.recordedAtUtc">{{ date(ownProfile.recordedAtUtc) }}</time></p>
+                                <p>Esta consulta muestra solo la versión autorizada del perfil. No representa una entrega completa de todos tus datos ni el cierre de tu solicitud.</p>
+                                <details><summary>Ver referencia de publicación</summary><dl>
+                                  <div><dt>Publicación</dt><dd class="privacy-id">{{ ownProfile.publicationId }}</dd></div>
+                                  <div><dt>Revisión</dt><dd>{{ ownProfile.revision }}</dd></div>
+                                </dl></details>
+                              }
+                            }
+                          }
+                        </section>
+                      }
+                    }
+                    @if(item.right==='access' && item.category==='identity') {
+                      <button class="privacy-secondary privacy-profile-toggle" type="button"
+                        [disabled]="busy()" (click)="toggleMembership(item.requestId)"
+                        [attr.aria-expanded]="membershipRequestId()===item.requestId"
+                        [attr.aria-controls]="membershipRequestId()===item.requestId?'privacy-membership-'+item.requestId:null">
+                        {{ membershipRequestId()===item.requestId?'Cerrar datos de membresía':'Consultar datos de membresía' }}
+                      </button>
+                      @if(membershipRequestId()===item.requestId) {
+                        <section class="privacy-profile-detail" [id]="'privacy-membership-'+item.requestId"
+                          [attr.aria-labelledby]="'privacy-membership-heading-'+item.requestId">
+                          <h6 [id]="'privacy-membership-heading-'+item.requestId">Respuesta de acceso a tu membresía</h6>
+                          @switch(membershipStatus()) {
+                            @case('loading') {<p role="status">Verificando la publicación protegida…</p>}
+                            @case('unavailable') {<p role="status">No hay datos de membresía disponibles en este momento. La solicitud sigue pendiente.</p>}
+                            @case('ready') {
+                              @if(membershipAccess(); as ownMembership) {
+                                <p class="privacy-kicker" role="status">VERSIÓN AUTORIZADA PARA TU CONSULTA</p>
+                                <dl class="privacy-profile-fields">
+                                  <div><dt>Código de rol</dt><dd class="privacy-id">{{ ownMembership.roleCode }}</dd></div>
+                                  <div><dt>Tipo de perfil (código)</dt><dd>{{ ownMembership.profileKind }}</dd></div>
+                                  <div><dt>Membresía concedida el</dt><dd><time [attr.datetime]="ownMembership.grantedAtUtc">{{ date(ownMembership.grantedAtUtc) }}</time></dd></div>
+                                  <div><dt>Vigencia hasta</dt><dd><time [attr.datetime]="ownMembership.expiresAtUtc">{{ date(ownMembership.expiresAtUtc) }}</time></dd></div>
+                                  <div><dt>Último cambio de membresía</dt><dd><time [attr.datetime]="ownMembership.changedAtUtc">{{ date(ownMembership.changedAtUtc) }}</time></dd></div>
+                                  <div><dt>Cuenta creada el</dt><dd><time [attr.datetime]="ownMembership.accountCreatedAtUtc">{{ date(ownMembership.accountCreatedAtUtc) }}</time></dd></div>
+                                  <div><dt>Correo verificado el</dt><dd><time [attr.datetime]="ownMembership.mailboxVerifiedAtUtc">{{ date(ownMembership.mailboxVerifiedAtUtc) }}</time></dd></div>
+                                </dl>
+                                <p>Publicado el <time [attr.datetime]="ownMembership.recordedAtUtc">{{ date(ownMembership.recordedAtUtc) }}</time></p>
+                                <p>Estos datos corresponden únicamente a la versión autorizada de tu membresía en esta empresa. No constituyen una entrega integral de datos ni cierran tu solicitud.</p>
+                                <details><summary>Ver referencia de publicación</summary><dl>
+                                  <div><dt>Publicación</dt><dd class="privacy-id">{{ ownMembership.publicationId }}</dd></div>
+                                  <div><dt>Revisión</dt><dd>{{ ownMembership.revision }}</dd></div>
+                                </dl></details>
+                              }
+                            }
+                          }
+                        </section>
+                      }
+                    }
+                    @if(item.right==='rectify' && item.category==='profile') {
+                      <button class="privacy-secondary privacy-profile-toggle" type="button"
+                        [disabled]="busy()" (click)="toggleRectification(item.requestId)"
+                        [attr.aria-expanded]="rectificationRequestId()===item.requestId"
+                        [attr.aria-controls]="rectificationRequestId()===item.requestId?'privacy-rectification-'+item.requestId:null">
+                        {{ rectificationRequestId()===item.requestId?'Cerrar recibo de rectificación':'Consultar recibo de rectificación' }}
+                      </button>
+                      @if(rectificationRequestId()===item.requestId) {
+                        <section class="privacy-profile-detail" [id]="'privacy-rectification-'+item.requestId"
+                          [attr.aria-labelledby]="'privacy-rectification-heading-'+item.requestId">
+                          <h6 [id]="'privacy-rectification-heading-'+item.requestId">Recibo de rectificación del perfil</h6>
+                          @switch(rectificationStatus()) {
+                            @case('loading') {<p role="status">Verificando el recibo protegido…</p>}
+                            @case('unavailable') {<p role="status">No hay un recibo de rectificación disponible en este momento. Esto no confirma el resultado de tu solicitud.</p>}
+                            @case('ready') {
+                              @if(rectificationReceipt(); as ownRectification) {
+                                <strong role="status">Cambio autorizado aplicado</strong>
+                                <p>Fecha del registro: <time [attr.datetime]="ownRectification.recordedAtUtc">{{ date(ownRectification.recordedAtUtc) }}</time></p>
+                                <p>El recibo acredita una rectificación autorizada del perfil, no el cierre de tu solicitud ni el estado actual de todos tus datos.</p>
+                                <details><summary>Ver referencia de rectificación</summary><dl>
+                                  <div><dt>Publicación</dt><dd class="privacy-id">{{ ownRectification.publicationId }}</dd></div>
+                                  <div><dt>Revisión técnica</dt><dd class="privacy-id">{{ ownRectification.revision }}</dd></div>
+                                </dl></details>
+                              }
+                            }
+                          }
+                        </section>
+                      }
+                    }
+                    @if(item.right==='erase' && item.category==='profile') {
+                      <button class="privacy-secondary privacy-profile-toggle" type="button"
+                        [disabled]="busy()" (click)="togglePhotoMinimization(item.requestId)"
+                        [attr.aria-expanded]="photoMinimizationRequestId()===item.requestId"
+                        [attr.aria-controls]="photoMinimizationRequestId()===item.requestId?'privacy-photo-minimization-'+item.requestId:null">
+                        {{ photoMinimizationRequestId()===item.requestId?'Cerrar recibo de supresión de fotografía':'Consultar recibo de supresión de fotografía' }}
+                      </button>
+                      @if(photoMinimizationRequestId()===item.requestId) {
+                        <section class="privacy-profile-detail" [id]="'privacy-photo-minimization-'+item.requestId"
+                          [attr.aria-labelledby]="'privacy-photo-minimization-heading-'+item.requestId">
+                          <h6 [id]="'privacy-photo-minimization-heading-'+item.requestId">Recibo de supresión de fotografía</h6>
+                          @switch(photoMinimizationStatus()) {
+                            @case('loading') {<p role="status">Verificando el recibo protegido…</p>}
+                            @case('unavailable') {<p role="status">No hay un recibo de supresión de fotografía disponible en este momento. Esto no confirma el resultado de tu solicitud.</p>}
+                            @case('ready') {
+                              @if(photoMinimizationReceipt(); as ownPhotoMinimization) {
+                                <strong role="status">Fotografía retirada del perfil</strong>
+                                <p>Fecha del registro: <time [attr.datetime]="ownPhotoMinimization.recordedAtUtc">{{ date(ownPhotoMinimization.recordedAtUtc) }}</time></p>
+                                <p>Este recibo acredita la retirada autorizada de la fotografía. No acredita una purga de respaldos ni el cierre de tu solicitud.</p>
+                                <details><summary>Ver referencia de supresión</summary><dl>
+                                  <div><dt>Publicación</dt><dd class="privacy-id">{{ ownPhotoMinimization.publicationId }}</dd></div>
+                                  <div><dt>Revisión técnica</dt><dd class="privacy-id">{{ ownPhotoMinimization.revision }}</dd></div>
+                                </dl></details>
+                              }
+                            }
+                          }
+                        </section>
+                      }
+                    }
+                    @if(item.right==='object' && item.category==='profile') {
+                      <button class="privacy-secondary privacy-profile-toggle" type="button"
+                        [disabled]="busy()" (click)="togglePhotoRestriction(item.requestId)"
+                        [attr.aria-expanded]="photoRestrictionRequestId()===item.requestId"
+                        [attr.aria-controls]="photoRestrictionRequestId()===item.requestId?'privacy-photo-restriction-'+item.requestId:null">
+                        {{ photoRestrictionRequestId()===item.requestId?'Cerrar recibo de oposición al uso de la fotografía':'Consultar recibo de oposición al uso de la fotografía' }}
+                      </button>
+                      @if(photoRestrictionRequestId()===item.requestId) {
+                        <section class="privacy-profile-detail" [id]="'privacy-photo-restriction-'+item.requestId"
+                          [attr.aria-labelledby]="'privacy-photo-restriction-heading-'+item.requestId">
+                          <h6 [id]="'privacy-photo-restriction-heading-'+item.requestId">Recibo de oposición al uso de la fotografía</h6>
+                          @switch(photoRestrictionStatus()) {
+                            @case('loading') {<p role="status">Verificando el recibo protegido…</p>}
+                            @case('unavailable') {<p role="status">No hay un recibo de oposición al uso de la fotografía disponible en este momento. Esto no confirma el resultado de tu solicitud.</p>}
+                            @case('ready') {
+                              @if(photoRestrictionReceipt(); as ownPhotoRestriction) {
+                                <strong role="status">Uso ordinario de fotografía restringido</strong>
+                                <p>Fecha del registro: <time [attr.datetime]="ownPhotoRestriction.recordedAtUtc">{{ date(ownPhotoRestriction.recordedAtUtc) }}</time></p>
+                                <p>Este recibo acredita el bloqueo de la consulta y carga ordinarias de tu fotografía. La oposición no equivale a eliminar los datos conservados ni cerrar tu solicitud.</p>
+                                <details><summary>Ver referencia de oposición</summary><dl>
+                                  <div><dt>Publicación</dt><dd class="privacy-id">{{ ownPhotoRestriction.publicationId }}</dd></div>
+                                  <div><dt>Revisión técnica</dt><dd class="privacy-id">{{ ownPhotoRestriction.revision }}</dd></div>
+                                </dl></details>
+                              }
+                            }
+                          }
+                        </section>
+                      }
+                    }
+                    @if(noticeRequestId()===item.requestId) {
+                      <div class="privacy-notice-detail" [id]="'privacy-notice-'+item.requestId" role="status" aria-live="polite">
+                        @switch(noticeStatus()) {
+                          @case('loading') {<p>Consultando aviso protegido…</p>}
+                          @case('unavailable') {<p>No hay un aviso disponible para consultar en este momento. Esto no confirma el resultado de tu solicitud.</p>}
+                          @case('ready') {
+                            @if(notice(); as ownNotice) {
+                              <p class="privacy-kicker">AVISO REGISTRADO</p>
+                              <strong class="privacy-notice-title">{{ noticeLabel(ownNotice.status) }}</strong>
+                              <p>Registrado el <time [attr.datetime]="ownNotice.recordedAtUtc">{{ date(ownNotice.recordedAtUtc) }}</time></p>
+                              <p>Este aviso no implica que se hayan modificado, entregado o eliminado datos. La disposición de tu solicitud sigue pendiente.</p>
+                              <details><summary>Ver referencia del aviso</summary><dl>
+                                <div><dt>Publicación</dt><dd class="privacy-id">{{ ownNotice.publicationId }}</dd></div>
+                                <div><dt>Revisión</dt><dd class="privacy-id">{{ ownNotice.revision }}</dd></div>
+                              </dl></details>
+                            }
+                          }
+                        }
+                      </div>
+                    }
+                  </div>
+                </li>
+              }
+            </ol>
+          }
+          @if(cursor(); as next) {<button class="privacy-secondary privacy-next" type="button" (click)="load(next)" [disabled]="busy()">Siguientes solicitudes</button>}
+        }
+      }
+    </div>
+    <cs-institutional-modal #review kind="wizard" title="Nueva solicitud de privacidad"
+      description="La solicitud pertenece únicamente a tu identidad en esta empresa." [steps]="steps" [step]="step()"
+      [busy]="busy()" [error]="error()" (dismissed)="dismiss()">
+      @if(chosen(); as right) {
+        <div class="privacy-review">
+          <p class="privacy-selected"><strong>{{ rightLabel(right) }}</strong></p>
+          @if(step()===1) {
+            <form class="privacy-form" (submit)="prepare($event)">
+              <label for="privacy-category">Categoría de datos</label>
+              <select class="cs-ui-control" id="privacy-category" name="category" required>
+                <option value="" selected disabled>Selecciona una categoría</option>
+                @for(category of categories; track category.code) {<option [value]="category.code">{{ category.label }}</option>}
+              </select>
+              <label for="privacy-reason">Detalle de la solicitud</label>
+              <textarea class="cs-ui-control" id="privacy-reason" name="reason" rows="3" minlength="8" maxlength="240" required
+                aria-describedby="privacy-detail-guidance" autocomplete="off" spellcheck="false" (input)="error.set('')" placeholder="Indica qué deseas que se evalúe."></textarea>
+              <p class="privacy-help" id="privacy-detail-guidance">No incluyas contraseñas, códigos de autenticación, documentos ni datos de terceros.</p>
+              <button class="privacy-primary" type="submit" [disabled]="busy() || status() !== 'ready'">Preparar verificación</button>
+            </form>
+          } @else if(challenge(); as proof) {
+            <form class="privacy-form" (submit)="confirm($event)">
+              <p class="privacy-help">Verificación válida hasta {{ date(proof.expiresAtUtc) }}</p>
+              <label for="privacy-code">Código de seis dígitos</label>
+              <input class="cs-ui-control" id="privacy-code" name="code" type="password" inputmode="numeric" pattern="[0-9]{6}"
+                minlength="6" maxlength="6" required autocomplete="one-time-code">
+              <button class="privacy-primary" type="submit" [disabled]="busy()">Confirmar solicitud</button>
+            </form>
+          } @else {
+            <p class="privacy-help" role="status">{{ busy() ? 'Registrando la solicitud…' : 'Cierra y consulta el estado antes de continuar.' }}</p>
+          }
+        </div>
+      }
+    </cs-institutional-modal>
+  </section>
+}

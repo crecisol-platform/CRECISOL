@@ -1,0 +1,129 @@
+@if (available()) {
+  <section class="delegation-shell" aria-labelledby="owner-ceiling-heading">
+    <header class="delegation-heading">
+      <div class="delegation-heading__main">
+        <p class="delegation-kicker">CONTROL DE ACCESO · PROPIETARIO</p>
+        <h3 id="owner-ceiling-heading">Límites de delegación</h3>
+        <p>Define qué puede conceder o revocar un administrador en un expediente concreto. Un límite no concede acceso directo al expediente.</p>
+      </div>
+      <button class="delegation-primary" type="button" (click)="toggle()" [attr.aria-expanded]="opened()"
+        aria-controls="owner-ceiling-content" [disabled]="busy()">{{ opened() ? 'Cerrar límites' : 'Gestionar límites' }}</button>
+    </header>
+    <div id="owner-ceiling-content" [hidden]="!opened()">
+      <div class="delegation-toolbar">
+        <div><strong #catalogHeading tabindex="-1">Alcances disponibles</strong><p>Una membresía de administrador, una sucursal y un expediente por operación.</p></div>
+        <button class="delegation-secondary" type="button" (click)="load('start',true)" [disabled]="busy() || status() === 'loading'">Actualizar límites</button>
+      </div>
+      @if (message()) { <p class="delegation-success" role="status">{{ message() }}</p> }
+      @switch (status()) {
+        @case ('loading') {
+          <cs-ui-state kind="loading" heading="Comprobando límites" message="El servidor está verificando las aprobaciones vigentes." />
+        }
+        @case ('error') {
+          <cs-ui-state kind="error" heading="Límites no disponibles" message="No se conservaron los alcances anteriores. Actualiza el catálogo antes de actuar." />
+        }
+        @case ('ready') {
+          @if (items().length === 0) {
+            <cs-ui-state kind="empty" heading="Sin acciones autorizadas" message="No hay cambios de límite disponibles en esta página." />
+          } @else {
+            <ol class="delegation-list" aria-label="Límites autorizados">
+              @for (choice of items(); track key(choice)) {
+                <li class="delegation-row">
+                  <div class="delegation-row__main">
+                    <span class="delegation-label" [class.delegation-label--revoke]="choice.command === 'revoke'">{{ choice.command === 'issue' ? 'Registro disponible' : 'Retiro disponible' }}</span>
+                    <h4>Administrador · {{ flags(choice) }}</h4>
+                    <dl>
+                      <div><dt>Sucursal</dt><dd>{{ reference(choice.branchId) }}</dd></div>
+                      <div><dt>Expediente</dt><dd>{{ reference(choice.resourceId) }}</dd></div>
+                      <div><dt>Membresía</dt><dd>{{ reference(choice.membershipId) }}</dd></div>
+                    </dl>
+                    <details><summary>Ver referencias exactas para cotejo</summary><dl class="delegation-exact">
+                      <div><dt>Sucursal</dt><dd>{{ choice.branchId }}</dd></div>
+                      <div><dt>Expediente</dt><dd>{{ choice.resourceId }}</dd></div>
+                      <div><dt>Membresía</dt><dd>{{ choice.membershipId }}</dd></div>
+                    </dl></details>
+                  </div>
+                  <button class="delegation-secondary" type="button" [disabled]="busy()" (click)="choose(choice)"
+                    [attr.aria-label]="(choice.command === 'issue' ? 'Revisar límite' : 'Revisar retiro') + ' · ' + reference(choice.membershipId)">
+                    {{ choice.command === 'issue' ? 'Revisar límite' : 'Revisar retiro' }}
+                  </button>
+                </li>
+              }
+            </ol>
+          }
+          @if (cursor(); as next) {
+            <button class="delegation-secondary delegation-next" type="button" [disabled]="busy()" (click)="load(next,true)">Siguientes límites</button>
+          }
+        }
+      }
+      <p class="delegation-footnote">Las facultades y la vigencia se comprueban de nuevo al confirmar. El historial se conserva.</p>
+    </div>
+    <cs-institutional-modal #review class="cs-modal-density-compact" kind="wizard" title="Revisión del límite" description="Verifica el alcance y confirma la acción."
+      [steps]="steps" [step]="step()" [busy]="busy()" [error]="modalError()" (dismissed)="dismiss()">
+      @if (selected(); as choice) {
+        <div class="delegation-review" [class.owner-ceiling-review--selection]="step() === 1">
+          @if (step() === 1) {
+            <div class="delegation-review__summary owner-ceiling-scope">
+              <strong>{{ choice.command === 'issue' ? 'Registrar límite de delegación' : 'Retirar límite de delegación' }}</strong>
+              <p>Administrador · Empresa actual</p>
+              <dl class="delegation-exact">
+                <div><dt>Sucursal</dt><dd>{{ choice.branchId }}</dd></div>
+                <div><dt>Expediente</dt><dd>{{ choice.resourceId }}</dd></div>
+                <div><dt>Membresía</dt><dd>{{ choice.membershipId }}</dd></div>
+              </dl>
+            </div>
+            <form class="delegation-form" [class.owner-ceiling-form--issue]="choice.command === 'issue'" (submit)="prepare($event)">
+              @if (choice.command === 'issue') {
+                <fieldset class="owner-ceiling-faculties" [attr.aria-describedby]="selectionError() ? 'owner-ceiling-selection-error' : null">
+                  <legend>Facultades a conceder</legend>
+                  <p class="delegation-help">Selecciona únicamente las facultades necesarias. Ninguna se activa por defecto.</p>
+                  <label><input type="checkbox" name="assign" [disabled]="choice.mayAssign !== 'true' || busy()" (change)="clearSelectionError()"> Conceder permisos de consulta</label>
+                  <label><input type="checkbox" name="revoke" [disabled]="choice.mayRevoke !== 'true' || busy()" (change)="clearSelectionError()"> Revocar permisos de consulta</label>
+                </fieldset>
+                <div class="owner-ceiling-duration">
+                  <label for="owner-ceiling-duration">Vigencia solicitada</label>
+                  <select class="cs-ui-control" id="owner-ceiling-duration" name="duration" [disabled]="busy()" (change)="clearSelectionError()">
+                    <option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option>
+                  </select>
+                  <p class="delegation-help">La vigencia se ajusta al máximo autorizado: {{ date(choice.expiresAtUtc) }}</p>
+                </div>
+                <p class="delegation-help">Conceder estas facultades no otorga acceso directo a información privada ni permite crear otros límites.</p>
+              } @else {
+                <p class="delegation-warning" role="note">El retiro es definitivo. Los permisos que dependan exclusivamente de este límite dejarán de ser efectivos. No se elimina el historial.</p>
+              }
+              <div #selectionActions class="owner-ceiling-actions">
+                @if (selectionError()) {
+                  <p #selectionFeedback id="owner-ceiling-selection-error" class="owner-ceiling-selection-error" role="alert" tabindex="-1">{{ selectionError() }}</p>
+                }
+                <button class="delegation-primary" type="submit" [disabled]="busy() || status() === 'error'">Preparar confirmación</button>
+              </div>
+            </form>
+          } @else if (challenge(); as proof) {
+            @if (intent(); as prepared) {
+              <div class="delegation-review__summary delegation-review__summary--compact owner-ceiling-mfa-summary">
+                <strong>{{ prepared.command === 'issue' ? 'Registrar límite de delegación' : 'Retirar límite de delegación' }}</strong>
+                <p class="owner-ceiling-terms"><strong>{{ flags(prepared) }}</strong>
+                  @if (prepared.command === 'issue') { <span> · Hasta {{ date(prepared.expiresAtUtc) }}</span> }
+                </p>
+              </div>
+              <form class="delegation-form owner-ceiling-mfa" (submit)="confirm($event)">
+                <p class="delegation-help">Usa un código nuevo de tu autenticador antes de {{ date(proof.expiresAtUtc) }}</p>
+                <label for="owner-ceiling-code">Código de seis dígitos</label>
+                <input class="cs-ui-control" id="owner-ceiling-code" name="code" type="password" inputmode="numeric"
+                  autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required>
+                <button class="delegation-primary" type="submit" [disabled]="busy()">{{ prepared.command === 'issue' ? 'Confirmar límite' : 'Confirmar retiro' }}</button>
+              </form>
+              <details class="delegation-confirm-scope"><summary>Consultar alcance revisado</summary><dl class="delegation-exact">
+                <div><dt>Sucursal</dt><dd>{{ prepared.branchId }}</dd></div>
+                <div><dt>Expediente</dt><dd>{{ prepared.resourceId }}</dd></div>
+                <div><dt>Membresía</dt><dd>{{ prepared.membershipId }}</dd></div>
+              </dl></details>
+            }
+          } @else {
+            <p class="delegation-help" role="status">{{ busy() ? 'Comprobando el resultado…' : 'Cierra y actualiza los límites antes de continuar.' }}</p>
+          }
+        </div>
+      }
+    </cs-institutional-modal>
+  </section>
+}
