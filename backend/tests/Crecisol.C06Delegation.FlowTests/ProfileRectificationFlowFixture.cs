@@ -323,7 +323,7 @@ internal static class ProfileRectificationFlowFixture
                 await Deny(prefix+"prepare",fields,"identity membership subject cannot self publish",3);
                 await Deny("privacy/profile-access/prepare",fields,"identity membership cannot use profile handler");
                 await Deny("privacy/notice/prepare",fields,"identity membership cannot use notice handler");
-                var catalog=await Call(prefix+"catalog",new(StringComparer.Ordinal){{"cursor",""}});
+                var catalog=await Call(prefix+"catalog",new(StringComparer.Ordinal){{"cursor","start"}});
                 Check(catalog.Allowed&&catalog.Value is C06PrivacyNoticePage page&&page.Items.Count==1&&
                     page.Items[0].RequestId==request&&page.Items[0].Category=="identity","identity membership exact catalog without data");
                 var inspect=await Call(prefix+"inspect",own);
