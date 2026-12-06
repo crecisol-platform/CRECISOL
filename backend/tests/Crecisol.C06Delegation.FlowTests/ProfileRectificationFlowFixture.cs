@@ -160,15 +160,15 @@ internal static class ProfileRectificationFlowFixture
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","true");
             Environment.SetEnvironmentVariable(rectFlag,"true");
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED","true");
-            if(!identityAccess)
-            {
             var profile=new Dictionary<string,string>(StringComparer.Ordinal)
                 {["displayName"]="Synthetic Original",["language"]="es-HN",["timeZone"]="America/Tegucigalpa"};
-            Check((await Call("profile/save",profile,3)).Allowed,"actual subject profile saved");
-            var pixels=Enumerable.Repeat((byte)127,64*64*4).ToArray();
-            Check((await Call("profile/photo-upload",new(StringComparer.Ordinal){["pixels"]=Convert.ToBase64String(pixels)},3)).Allowed,
-                "actual subject photograph saved");
-            CryptographicOperations.ZeroMemory(pixels);
+            if(!identityAccess)
+            {
+                Check((await Call("profile/save",profile,3)).Allowed,"actual subject profile saved");
+                var pixels=Enumerable.Repeat((byte)127,64*64*4).ToArray();
+                Check((await Call("profile/photo-upload",new(StringComparer.Ordinal){["pixels"]=Convert.ToBase64String(pixels)},3)).Allowed,
+                    "actual subject photograph saved");
+                CryptographicOperations.ZeroMemory(pixels);
             }
             var intakeFields=new Dictionary<string,string>(StringComparer.Ordinal)
                 {["requestKey"]=Guid.NewGuid().ToString("D"),["right"]=right,["category"]=category,["reason"]=identityAccess?"Synthetic own membership access":photoRestriction?"Synthetic optional photo processing objection":photoMinimization?"Synthetic optional photo removal":"Synthetic name correction"};
@@ -272,7 +272,7 @@ internal static class ProfileRectificationFlowFixture
             if(identityAccess)
             {
                 // Independently encode current, exact synthetic own data.
-                byte[] commitment;string expectedRole;int expectedKind;long accountRevision,membershipRevision;
+                byte[] membershipCommitment;string expectedRole;int expectedKind;long accountRevision,membershipRevision;
                 DateTimeOffset[] dates;
                 await using(var cmd=new MySqlCommand("""
                     SELECT a.security_revision,m.approval_revision,m.role_code,m.profile_kind,
@@ -295,7 +295,7 @@ internal static class ProfileRectificationFlowFixture
                     writer.Write(membershipRevision);writer.Write(1L);writer.Write(expectedRole);writer.Write(expectedKind);
                     foreach(var date in dates)writer.Write(date.UtcTicks);
                     writer.Flush();var payload=buffer.ToArray();
-                    try{commitment=HMACSHA256.HashData(tokenKey,payload);}
+                    try{membershipCommitment=HMACSHA256.HashData(tokenKey,payload);}
                     finally{CryptographicOperations.ZeroMemory(payload);if(buffer.TryGetBuffer(out var segment))CryptographicOperations.ZeroMemory(segment.AsSpan());}
                     Check(!await row.ReadAsync(ct),"identity membership single source");
                 }
@@ -307,10 +307,10 @@ internal static class ProfileRectificationFlowFixture
                          identity_commitment,recorded_at_utc)
                         VALUES(@t,@q,1,@target,@subject,@member,@verification,@ar,@mr,1,@commitment,UTC_TIMESTAMP(6))
                         """,("t",t),("q",q),("target",Key(targetId)),("subject",accounts[3]),("member",members[3]),
-                        ("verification",Key(verified)),("ar",accountRevision),("mr",membershipRevision),("commitment",commitment))==1,
+                        ("verification",Key(verified)),("ar",accountRevision),("mr",membershipRevision),("commitment",membershipCommitment))==1,
                         "identity membership independently authenticated source");
                 }
-                finally{CryptographicOperations.ZeroMemory(commitment);}
+                finally{CryptographicOperations.ZeroMemory(membershipCommitment);}
                 const string prefix="privacy/identity-membership-access/";
                 var own=new Dictionary<string,string>{{"requestId",request.ToString("D")}};
                 var fields=new Dictionary<string,string>(own){{"expectedRevision","0"},{"planRevision","1"},
