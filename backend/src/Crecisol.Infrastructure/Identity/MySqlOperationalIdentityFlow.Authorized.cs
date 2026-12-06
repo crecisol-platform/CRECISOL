@@ -72,6 +72,8 @@ public sealed partial class MySqlOperationalIdentityFlow
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         if (r.Operation is "privacy/profile-access/catalog" or "privacy/profile-access/inspect" or "privacy/profile-access/prepare" or "privacy/profile-access/confirm" or "privacy/profile-access/read")
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
+        if (r.Operation is "privacy/identity-membership-access/catalog" or "privacy/identity-membership-access/inspect" or "privacy/identity-membership-access/prepare" or "privacy/identity-membership-access/confirm" or "privacy/identity-membership-access/read")
+            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);
         // Isolated rectification, independently opt-in transport; no normative grant.
         if (r.Operation is "privacy/profile-rectification/catalog" or "privacy/profile-rectification/inspect" or "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm" or "privacy/profile-rectification/read")
             return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);

@@ -555,6 +555,12 @@ HISTORICAL_MODS=frozenset(HISTORICAL_EDITS) | {"qa/c06_02_role_model_audit.py"}
 # Exact isolated source and test harness; no new HTTP route.
 PATHS=PATHS | {"database/migrations/051_c06_identity_membership_access_source.sql","database/migrations/051_c06_identity_membership_access_source.down.sql","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06IdentityMembershipAccessSource.cs","backend/tests/Crecisol.C06Delegation.MySqlTests/IdentityMembershipAccessSourceFixture.cs","database/tests/c06_11_identity_membership_access_source_fixture.sh"}
 
+# Exact identity membership publication successor. No public HTTP registration.
+PATHS=PATHS | {"database/migrations/052_c06_identity_membership_access_publication.sql","database/migrations/052_c06_identity_membership_access_publication.down.sql","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyIdentityMembershipAccess.cs","database/tests/c06_11_identity_membership_access_flow_fixture.sh"}
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["            or \"privacy/profile-access/catalog\" or \"privacy/profile-access/inspect\" or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\"","            or \"privacy/profile-access/catalog\" or \"privacy/profile-access/inspect\" or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\"\n            or \"privacy/identity-membership-access/catalog\" or \"privacy/identity-membership-access/inspect\" or \"privacy/identity-membership-access/prepare\" or \"privacy/identity-membership-access/confirm\" or \"privacy/identity-membership-access/read\""])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].append(["        public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyResolutionSources PrivacyResolutionSources() => new(db, tx);","        public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyResolutionSources PrivacyResolutionSources() => new(db, tx);\n        public Crecisol.Infrastructure.Authorization.MySqlC06IdentityMembershipAccessSource IdentityMembershipAccessSource()=>new(db,tx);"])
+HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Authorized.cs"].append(["        if (r.Operation is \"privacy/profile-access/catalog\" or \"privacy/profile-access/inspect\" or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\")\n            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);","        if (r.Operation is \"privacy/profile-access/catalog\" or \"privacy/profile-access/inspect\" or \"privacy/profile-access/prepare\" or \"privacy/profile-access/confirm\" or \"privacy/profile-access/read\")\n            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);\n        if (r.Operation is \"privacy/identity-membership-access/catalog\" or \"privacy/identity-membership-access/inspect\" or \"privacy/identity-membership-access/prepare\" or \"privacy/identity-membership-access/confirm\" or \"privacy/identity-membership-access/read\")\n            return await C06NoticeTransition(u,tenant,actor,account,member,session,factor,idle,r,ct);"])
+
 def main():
     historical_product_end()
     need(subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT).returncode==0,"missing verified base")
@@ -1302,6 +1308,41 @@ def main():
             (ROOT/"backend/tests/Crecisol.C06Delegation.MySqlTests/Crecisol.C06Delegation.MySqlTests.csproj").read_text(encoding="utf-8"),
             "identity membership fixture must compile the exact internal source without exposing it")
     verify_identity_member_source()
+    def verify_identity_access_publication():
+        old_sql=(ROOT/"database/migrations/049_c06_profile_photo_restriction_execution.sql").read_text(encoding="utf-8")
+        up_sql=(ROOT/"database/migrations/052_c06_identity_membership_access_publication.sql").read_text(encoding="utf-8")
+        down_sql=(ROOT/"database/migrations/052_c06_identity_membership_access_publication.down.sql").read_text(encoding="utf-8")
+        branch="       OR (p.effect_code=2 AND au.effect_code=2 AND t.outcome_code=4 AND q.right_code='access' AND q.category_code='identity'\n         AND p.handler_id=UNHEX('7F060011B10140008000000000000001') AND p.handler_revision=1\n         AND EXISTS(SELECT 1 FROM c06_privacy_resolution_target rt\n           JOIN c06_privacy_identity_member_target im ON im.tenant_id=rt.tenant_id AND im.request_id=rt.request_id\n             AND im.target_revision=rt.revision AND im.target_id=rt.target_id AND im.verification_ref=rt.verification_ref\n           JOIN c05_identity_membership sm ON sm.tenant_id=im.tenant_id AND sm.membership_id=im.membership_id\n             AND sm.account_id=im.subject_account_id\n           JOIN c05_identity_account sa ON sa.account_id=im.subject_account_id\n           WHERE rt.tenant_id=q.tenant_id AND rt.request_id=q.request_id AND rt.revision=p.target_revision\n             AND rt.target_id=p.target_id AND rt.handler_id=p.handler_id AND rt.handler_revision=p.handler_revision\n             AND rt.subject_account_id=q.account_id AND im.subject_account_id=q.account_id AND im.membership_id=q.membership_id\n             AND rt.withdrawn_at_utc IS NULL AND rt.protected_records_excluded=1 AND im.key_version=1\n             AND rt.verified_at_utc<=im.recorded_at_utc AND im.recorded_at_utc<=UTC_TIMESTAMP(6)\n             AND sa.account_state=1 AND sa.mailbox_verified_at_utc IS NOT NULL AND sa.security_revision=im.account_revision\n             AND sm.membership_state=1 AND sm.approval_revision=im.membership_revision\n             AND sm.granted_at_utc<=UTC_TIMESTAMP(6) AND sm.expires_at_utc>UTC_TIMESTAMP(6)\n             AND NOT EXISTS(SELECT 1 FROM c06_privacy_resolution_target newer_target WHERE newer_target.tenant_id=rt.tenant_id\n               AND newer_target.request_id=rt.request_id AND newer_target.revision>rt.revision)))\n"
+        for name in ["trg_c06_pnc_insert","trg_c06_pnc_consume","trg_c06_pne_insert"]:
+            pattern=r"CREATE TRIGGER "+name+r"\b[\s\S]*?END\$\$"
+            previous=re.findall(pattern,old_sql)
+            current=re.findall(pattern,up_sql)
+            restored=re.findall(pattern,down_sql)
+            need(len(previous)==len(current)==len(restored)==1 and restored==previous and
+                current[0].count(branch)==1 and current[0].replace(branch,"")==previous[0],
+                "052 must preserve exact historical publication guards "+name)
+        need("history must be preserved" in down_sql and
+            down_sql.index("CALL c06_identity_access_publication_assert_empty()")<down_sql.index("DROP TRIGGER") and
+            not re.search(r"(?im)^\s*(GRANT|REVOKE|ALTER TABLE|DELETE FROM)\s",up_sql),
+            "052 cannot expand privileges or discard evidence")
+        reader=(ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyIdentityMembershipAccess.cs").read_text(encoding="utf-8")
+        transition=(ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.PrivacyNotice.cs").read_text(encoding="utf-8")
+        test=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs").read_text(encoding="utf-8")
+        harness=(ROOT/"database/tests/c06_11_identity_membership_access_flow_fixture.sh").read_text(encoding="utf-8")
+        need(all(x in reader for x in ("s.subject_account_id=@subject","n.subject_account_id=@a",
+            "c.consumed_at_utc=n.recorded_at_utc","ReadLockedAsync(scope,target,verification,1,tokenKey,now,ct)",
+            "C06IdentityMembershipAccessProjection","q.category_code='identity'")) and
+            all(x in transition for x in ("CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_ACCESS_LAB_ENABLED","c06-privacy-identity-membership-access-challenge",
+            "ReadExactIdentityMembershipTarget","C06IdentityMembershipAccessPublication")) and
+            "privacy/identity-membership-access/" not in transport,
+            "identity access must remain independently gated, exact, and unregistered in HTTP")
+        need(all(x in test for x in ("identity membership genuine resolver MFA receipt only",
+            "identity membership rollback preserves MFA and publication","identity membership own exact authorized metadata",
+            "identity membership withdrawn recipient denied","identity membership cannot use profile handler")) and
+            "identity access reversal preserves publication" in harness and
+            'source "$ROOT/database/tests/c06_11_identity_membership_access_flow_fixture.sh"' in (ROOT/"database/tests/c06_11_privacy_notice_fixture.sh").read_text(encoding="utf-8"),
+            "052 requires genuine isolated flow and rollback oracles")
+    verify_identity_access_publication()
     # Resolution is a domain-only successor. Preserve the review policy's
     # exact behavior and all actual historical route/ledger checks.
     prior_review=git("show","abb18efc41213e212f7bab893c08b29285f5ba69:backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs")
@@ -1779,7 +1820,7 @@ def main():
                       '("effect",restriction?5:minimization?4:rectification?3:profileAccess?2:1)',
                       'au.revision=(', 'latest.tenant_id=@t AND latest.request_id=@q AND latest.resolver_account_id=@a',
                       'ORDER BY latest.revision DESC LIMIT 1','ORDER BY rp.revision DESC LIMIT 1',
-                      'LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct,profileAccess,rectification,minimization,restriction)',
+                      'LoadNoticeEvidence(u,tenant,actor,account,member,session,factor,idle,selection,ct,profileAccess,rectification,minimization,restriction,identityAccess)',
                       'new C06PrivacyNoticeInspection'):
         need(invariant in inspection,"notice inspection current scope guard missing "+invariant)
     need("await u.Run(" not in inspection and "await AcceptTotp(" not in inspection and "NoticeIntentDigest(" not in inspection and

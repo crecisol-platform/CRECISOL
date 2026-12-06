@@ -136,6 +136,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         var isolation=request.Operation is "privacy/review/catalog" or "privacy/review/inspect" or "privacy/review/prepare" or "privacy/review/confirm"
             or "privacy/notice/catalog" or "privacy/notice/inspect" or "privacy/notice/prepare" or "privacy/notice/confirm" or "privacy/notice/read"
             or "privacy/profile-access/catalog" or "privacy/profile-access/inspect" or "privacy/profile-access/prepare" or "privacy/profile-access/confirm" or "privacy/profile-access/read"
+            or "privacy/identity-membership-access/catalog" or "privacy/identity-membership-access/inspect" or "privacy/identity-membership-access/prepare" or "privacy/identity-membership-access/confirm" or "privacy/identity-membership-access/read"
             or "privacy/profile-rectification/catalog" or "privacy/profile-rectification/inspect" or "privacy/profile-rectification/prepare" or "privacy/profile-rectification/confirm" or "privacy/profile-rectification/read"
             or "privacy/profile-photo-minimization/catalog" or "privacy/profile-photo-minimization/inspect" or "privacy/profile-photo-minimization/prepare" or "privacy/profile-photo-minimization/confirm" or "privacy/profile-photo-minimization/read"
             or "privacy/profile-photo-restriction/catalog" or "privacy/profile-photo-restriction/inspect" or "privacy/profile-photo-restriction/prepare" or "privacy/profile-photo-restriction/confirm" or "privacy/profile-photo-restriction/read"
@@ -335,6 +336,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         public Crecisol.Infrastructure.Authorization.MySqlC06DelegationLedger DelegationLedger() => new(db, tx);
         public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyReviewLedger PrivacyReviewLedger() => new(db, tx);
         public Crecisol.Infrastructure.Authorization.MySqlC06PrivacyResolutionSources PrivacyResolutionSources() => new(db, tx);
+        public Crecisol.Infrastructure.Authorization.MySqlC06IdentityMembershipAccessSource IdentityMembershipAccessSource()=>new(db,tx);
         public Crecisol.Infrastructure.Authorization.MySqlC06ProfileRectificationWriter RectificationWriter(Func<byte[],string,byte[]> protect,Func<byte[],string,byte[]> unprotect) => new(db,tx,protect,unprotect);
         public Crecisol.Infrastructure.Authorization.MySqlC06ProfileRectificationTerminal RectificationTerminal(Func<byte[],string,byte[]> protect,Func<byte[],string,byte[]> unprotect) => new(db,tx,protect,unprotect);
         public Crecisol.Infrastructure.Authorization.MySqlC06ProfilePhotoMinimizationWriter PhotoMinimizationWriter()=>new(db,tx);

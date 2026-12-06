@@ -92,3 +92,16 @@ public sealed record C06ProfilePhotoRestrictionPublication(Guid RequestId,Guid P
 {
     public override string ToString()=>"C06ProfilePhotoRestrictionPublication[redacted;not_legal_fulfilment]";
 }
+
+/// <summary>Exact identity membership access publication, not a legal closure or grant.</summary>
+public sealed record C06IdentityMembershipAccessPublication(Guid RequestId,Guid PublicationId,long Revision,DateTimeOffset RecordedAtUtc)
+{
+    public override string ToString()=>"C06IdentityMembershipAccessPublication[redacted;not_legal_fulfilment]";
+}
+/// <summary>Closed subject-only metadata; no credential or other membership identifiers.</summary>
+public sealed record C06IdentityMembershipAccessProjection(C06IdentityMembershipAccessPublication Publication,
+    string RoleCode,int ProfileKind,DateTimeOffset GrantedAtUtc,DateTimeOffset ExpiresAtUtc,
+    DateTimeOffset ChangedAtUtc,DateTimeOffset AccountCreatedAtUtc,DateTimeOffset MailboxVerifiedAtUtc)
+{
+    public override string ToString()=>"C06IdentityMembershipAccessProjection[redacted]";
+}

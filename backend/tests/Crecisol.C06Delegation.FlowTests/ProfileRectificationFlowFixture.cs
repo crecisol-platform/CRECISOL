@@ -20,7 +20,7 @@ namespace Crecisol.C06Delegation.FlowTests;
 // the real server paths. Never treat this as legal disposition or live data.
 internal static class ProfileRectificationFlowFixture
 {
-    internal static async Task Run(bool photoMinimization=false,bool photoRestriction=false)
+    internal static async Task Run(bool photoMinimization=false,bool photoRestriction=false,bool identityAccess=false)
     {
         static MySqlConnectionStringBuilder Isolated(string variable,string principal)
         {
@@ -52,11 +52,12 @@ internal static class ProfileRectificationFlowFixture
         }
         var accounts=FixtureIds("C06_RECT_ACCOUNTS");var members=FixtureIds("C06_RECT_MEMBERS");
         var rectKeys=Enumerable.Range(0,4).Select(_=>RandomNumberGenerator.GetBytes(32)).ToArray();
-        if(photoMinimization&&photoRestriction)throw new InvalidOperationException("One fixture effect required.");
-        var rectFlag=photoRestriction?"CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED":"CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED";
-        var right=photoRestriction?"object":photoMinimization?"erase":"rectify";var effectCode=photoRestriction?5:photoMinimization?4:3;
-        var resolverHttp=photoRestriction?"CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED";
-        var receiptHttp=photoRestriction?"CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RECEIPT_HTTP_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RECEIPT_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED";
+        if((photoMinimization?1:0)+(photoRestriction?1:0)+(identityAccess?1:0)>1)throw new InvalidOperationException("One fixture effect required.");
+        var rectFlag=identityAccess?"CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_ACCESS_LAB_ENABLED":photoRestriction?"CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED":"CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED";
+        var right=identityAccess?"access":photoRestriction?"object":photoMinimization?"erase":"rectify";var effectCode=identityAccess?2:photoRestriction?5:photoMinimization?4:3;
+        var category=identityAccess?"identity":"profile";
+        var resolverHttp=identityAccess?"CRECISOL_C06_TEST_IDENTITY_ACCESS_RESOLVER_UNUSED":photoRestriction?"CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED";
+        var receiptHttp=identityAccess?"CRECISOL_C06_TEST_IDENTITY_ACCESS_RECEIPT_UNUSED":photoRestriction?"CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RECEIPT_HTTP_LAB_ENABLED":photoMinimization?"CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RECEIPT_HTTP_LAB_ENABLED":"CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED";
         var factorIds=Enumerable.Range(0,4).Select(_=>Key(Guid.NewGuid())).ToArray();
         var seeds=Enumerable.Range(0,4).Select(_=>TotpSha1Verifier.GenerateSeed()).ToArray();
         var tokens=Enumerable.Range(0,4).Select(_=>Hex(RandomNumberGenerator.GetBytes(32))).ToArray();
@@ -159,6 +160,8 @@ internal static class ProfileRectificationFlowFixture
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED","true");
             Environment.SetEnvironmentVariable(rectFlag,"true");
             Environment.SetEnvironmentVariable("CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED","true");
+            if(!identityAccess)
+            {
             var profile=new Dictionary<string,string>(StringComparer.Ordinal)
                 {["displayName"]="Synthetic Original",["language"]="es-HN",["timeZone"]="America/Tegucigalpa"};
             Check((await Call("profile/save",profile,3)).Allowed,"actual subject profile saved");
@@ -166,8 +169,9 @@ internal static class ProfileRectificationFlowFixture
             Check((await Call("profile/photo-upload",new(StringComparer.Ordinal){["pixels"]=Convert.ToBase64String(pixels)},3)).Allowed,
                 "actual subject photograph saved");
             CryptographicOperations.ZeroMemory(pixels);
+            }
             var intakeFields=new Dictionary<string,string>(StringComparer.Ordinal)
-                {["requestKey"]=Guid.NewGuid().ToString("D"),["right"]=right,["category"]="profile",["reason"]=photoRestriction?"Synthetic optional photo processing objection":photoMinimization?"Synthetic optional photo removal":"Synthetic name correction"};
+                {["requestKey"]=Guid.NewGuid().ToString("D"),["right"]=right,["category"]=category,["reason"]=identityAccess?"Synthetic own membership access":photoRestriction?"Synthetic optional photo processing objection":photoMinimization?"Synthetic optional photo removal":"Synthetic name correction"};
             var intakePrepared=await Call("privacy/requests/prepare",intakeFields,3,target:intakeFlow);
             Check(intakePrepared.Allowed&&intakePrepared.Value is C06PrivacyPreparation,"rectification genuine intake prepare");
             var received=await Call("privacy/requests/confirm",Confirm(intakeFields,(C06PrivacyPreparation)intakePrepared.Value!,Code(3)),3,target:intakeFlow);
@@ -176,14 +180,14 @@ internal static class ProfileRectificationFlowFixture
             var policy=Key(Guid.NewGuid());var policyRef=Key(Guid.NewGuid());
             var policyRev=1L+Convert.ToInt64(await Scalar("""
                 SELECT COALESCE(MAX(revision),0) FROM c06_privacy_review_policy
-                WHERE tenant_id=@t AND right_code=@right AND category_code='profile'
-                """,("t",t),("right",right)));
+                WHERE tenant_id=@t AND right_code=@right AND category_code=@category
+                """,("t",t),("right",right),("category",category)));
             Check(await Exec("""
                 INSERT INTO c06_privacy_review_policy
                 (tenant_id,policy_id,revision,right_code,category_code,approval_ref,purpose_rule_ref,legal_basis_rule_ref,
                  retention_rule_ref,valid_from_utc,valid_until_utc)
-                VALUES(@t,@id,@rev,@right,'profile',@ref,@ref,@ref,@ref,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 20 MINUTE)
-                """,("t",t),("id",policy),("rev",policyRev),("ref",policyRef),("right",right))==1,"rectification synthetic independent policy");
+                VALUES(@t,@id,@rev,@right,@category,@ref,@ref,@ref,@ref,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 20 MINUTE)
+                """,("t",t),("id",policy),("rev",policyRev),("ref",policyRef),("right",right),("category",category))==1,"rectification synthetic independent policy");
             var restrictionPurpose=Guid.NewGuid();
             async Task<byte[]> AppendBasis(long revision)
             {
@@ -228,7 +232,7 @@ internal static class ProfileRectificationFlowFixture
             Check(attested.Allowed&&attested.Value is C06PrivacyReviewReceipt {Revision:2,Outcome:C06PrivacyReviewOutcome.FurtherReview},
                 "rectification independent attestation MFA");
             var attestation=Key(((C06PrivacyReviewReceipt)attested.Value!).EventId);
-            var handler=photoRestriction?C06ProfilePhotoRestrictionPolicy.Handler:photoMinimization?C06ProfilePhotoMinimizationPolicy.Handler:C06ProfileRectificationPolicy.Handler;
+            var handler=identityAccess?new C06PrivacyVersionRef(Guid.Parse("7f060011-b101-4000-8000-000000000001"),1):photoRestriction?C06ProfilePhotoRestrictionPolicy.Handler:photoMinimization?C06ProfilePhotoMinimizationPolicy.Handler:C06ProfileRectificationPolicy.Handler;
             var plan=Guid.NewGuid();var targetId=Guid.NewGuid();var verified=Guid.NewGuid();
             var approved=Guid.NewGuid();var replacement=Guid.NewGuid();
             Check(await Exec("""
@@ -264,6 +268,109 @@ internal static class ProfileRectificationFlowFixture
                 WHERE a.account_id=@a AND m.tenant_id=@t AND m.membership_id=@m
                 """,("t",t),("q",q),("id",Key(Guid.NewGuid())),("ref",Key(Guid.NewGuid())),("a",accounts[2]),("m",members[2]),("effect",effectCode))==1,
                 "rectification independent resolution authority");
+
+            if(identityAccess)
+            {
+                // Independently encode current, exact synthetic own data.
+                byte[] commitment;string expectedRole;int expectedKind;long accountRevision,membershipRevision;
+                DateTimeOffset[] dates;
+                await using(var cmd=new MySqlCommand("""
+                    SELECT a.security_revision,m.approval_revision,m.role_code,m.profile_kind,
+                      m.granted_at_utc,m.expires_at_utc,m.changed_at_utc,a.created_at_utc,a.mailbox_verified_at_utc
+                    FROM c05_identity_account a JOIN c05_identity_membership m ON m.account_id=a.account_id
+                    WHERE a.account_id=@a AND m.tenant_id=@t AND m.membership_id=@m
+                    """,db))
+                {
+                    cmd.Parameters.AddWithValue("@a",accounts[3]);cmd.Parameters.AddWithValue("@t",t);
+                    cmd.Parameters.AddWithValue("@m",members[3]);
+                    await using var row=await cmd.ExecuteReaderAsync(ct);
+                    Check(await row.ReadAsync(ct),"identity membership exact source");
+                    accountRevision=row.GetInt64(0);membershipRevision=row.GetInt64(1);
+                    expectedRole=row.GetString(2);expectedKind=Convert.ToInt32(row.GetValue(3));
+                    dates=Enumerable.Range(4,5).Select(i=>new DateTimeOffset(DateTime.SpecifyKind(row.GetDateTime(i),DateTimeKind.Utc))).ToArray();
+                    using var buffer=new MemoryStream();using var writer=new BinaryWriter(buffer,Encoding.UTF8,true);
+                    writer.Write("CRECISOL/C06/identity-membership-access/v1");
+                    foreach(var id in new[]{Key(handler.Id),t,accounts[3],q,Key(targetId)})writer.Write(id);
+                    writer.Write(1L);writer.Write(Key(verified));writer.Write(members[3]);writer.Write(accountRevision);
+                    writer.Write(membershipRevision);writer.Write(1L);writer.Write(expectedRole);writer.Write(expectedKind);
+                    foreach(var date in dates)writer.Write(date.UtcTicks);
+                    writer.Flush();var payload=buffer.ToArray();
+                    try{commitment=HMACSHA256.HashData(tokenKey,payload);}
+                    finally{CryptographicOperations.ZeroMemory(payload);if(buffer.TryGetBuffer(out var segment))CryptographicOperations.ZeroMemory(segment.AsSpan());}
+                    Check(!await row.ReadAsync(ct),"identity membership single source");
+                }
+                try
+                {
+                    Check(await Exec("""
+                        INSERT INTO c06_privacy_identity_member_target(tenant_id,request_id,target_revision,target_id,
+                         subject_account_id,membership_id,verification_ref,account_revision,membership_revision,key_version,
+                         identity_commitment,recorded_at_utc)
+                        VALUES(@t,@q,1,@target,@subject,@member,@verification,@ar,@mr,1,@commitment,UTC_TIMESTAMP(6))
+                        """,("t",t),("q",q),("target",Key(targetId)),("subject",accounts[3]),("member",members[3]),
+                        ("verification",Key(verified)),("ar",accountRevision),("mr",membershipRevision),("commitment",commitment))==1,
+                        "identity membership independently authenticated source");
+                }
+                finally{CryptographicOperations.ZeroMemory(commitment);}
+                const string prefix="privacy/identity-membership-access/";
+                var own=new Dictionary<string,string>{{"requestId",request.ToString("D")}};
+                var fields=new Dictionary<string,string>(own){{"expectedRevision","0"},{"planRevision","1"},
+                    {"recipientRevision","1"},{"authorityRevision","1"},{"attestationRevision","2"}};
+                Environment.SetEnvironmentVariable(rectFlag,null);
+                await Deny(prefix+"prepare",fields,"identity membership default off");
+                Environment.SetEnvironmentVariable(rectFlag,"true");
+                await Deny(prefix+"read",own,"identity membership no unpublished data",3);
+                await Deny(prefix+"prepare",fields,"identity membership reviewer denied",0);
+                await Deny(prefix+"prepare",fields,"identity membership subject cannot self publish",3);
+                await Deny("privacy/profile-access/prepare",fields,"identity membership cannot use profile handler");
+                await Deny("privacy/notice/prepare",fields,"identity membership cannot use notice handler");
+                var catalog=await Call(prefix+"catalog",new(StringComparer.Ordinal){{"cursor",""}});
+                Check(catalog.Allowed&&catalog.Value is C06PrivacyNoticePage page&&page.Items.Count==1&&
+                    page.Items[0].RequestId==request&&page.Items[0].Category=="identity","identity membership exact catalog without data");
+                var inspect=await Call(prefix+"inspect",own);
+                Check(inspect.Allowed&&inspect.Value is C06PrivacyNoticeInspection info&&info.Category=="identity"&&
+                    info.RequestId==request,"identity membership exact inspection");
+                Task<object?> Counter()=>Scalar("SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f",
+                    ("a",accounts[2]),("f",factorIds[2]));
+                async Task<long> Count(string table,string extra="")=>Convert.ToInt64(await Scalar(
+                    "SELECT COUNT(*) FROM "+table+" WHERE tenant_id=@t AND request_id=@q"+extra,("t",t),("q",q)));
+                var initialCounter=await Counter();
+                var proof=await Prepare(prefix+"prepare",fields,2);
+                Check(await Count("c06_privacy_notice_event")==0&&Equals(initialCounter,await Counter()),"identity membership preparation no effect");
+                var deniedRollback=false;
+                try{var failed=await Call(prefix+"confirm",Confirm(fields,proof,Code(2)),2,target:rollbackFlow);deniedRollback=!failed.Allowed;}
+                catch(MySqlException ex) when(ex.Number==1142){deniedRollback=true;}
+                Check(deniedRollback&&await Count("c06_privacy_notice_event")==0&&
+                    await Count("c06_privacy_notice_confirmation"," AND consumed_at_utc IS NOT NULL")==0&&
+                    Equals(initialCounter,await Counter()),"identity membership rollback preserves MFA and publication");
+                var confirmed=await Call(prefix+"confirm",Confirm(fields,proof,Code(2)));
+                Check(confirmed.Allowed&&confirmed.Value is C06IdentityMembershipAccessPublication,"identity membership genuine resolver MFA receipt only");
+                var publication=(C06IdentityMembershipAccessPublication)confirmed.Value!;
+                Check(publication.RequestId==request&&publication.Revision==1&&publication.PublicationId!=Guid.Empty&&
+                    await Count("c06_privacy_notice_event")==1&&await Count("c06_privacy_notice_confirmation"," AND consumed_at_utc IS NOT NULL")==1&&
+                    !Equals(initialCounter,await Counter()),"identity membership atomic exact publication");
+                await Deny(prefix+"confirm",Confirm(fields,proof,Code(2)),"identity membership replay denied");
+                await Deny(prefix+"read",own,"identity membership resolver denied data",2);
+                await Deny(prefix+"read",own,"identity membership other tenant denied",3,"delegation-b.example.test");
+                await Deny(prefix+"read",own,"identity membership reviewer denied data",1);
+                await Deny("privacy/profile-access/read",own,"identity membership profile read cannot disclose",3);
+                await Deny("privacy/notice/read",own,"identity membership notice read cannot disclose",3);
+                var result=await Call(prefix+"read",own,3);
+                Check(result.Allowed&&result.Value is C06IdentityMembershipAccessProjection value&&value.Publication==publication&&
+                    value.RoleCode==expectedRole&&value.ProfileKind==expectedKind&&value.GrantedAtUtc==dates[0]&&
+                    value.ExpiresAtUtc==dates[1]&&value.ChangedAtUtc==dates[2]&&value.AccountCreatedAtUtc==dates[3]&&
+                    value.MailboxVerifiedAtUtc==dates[4],"identity membership own exact authorized metadata");
+                var explicitRead=Change(own,"publicationId",publication.PublicationId.ToString("D"));
+                Check(Equals((await Call(prefix+"read",explicitRead,3)).Value,result.Value),"identity membership exact explicit publication");
+                await Deny(prefix+"read",Change(own,"publicationId","invalid"),"identity membership malformed selector denied",3);
+                await Deny(prefix+"read",Change(own,"publicationId",Guid.NewGuid().ToString("D")),"identity membership unrelated publication denied",3);
+                Check(await Exec("UPDATE c06_privacy_resolution_recipient SET withdrawn_at_utc=UTC_TIMESTAMP(6) WHERE tenant_id=@t AND request_id=@q",
+                    ("t",t),("q",q))==1,"identity membership withdraw recipient");
+                await Deny(prefix+"read",own,"identity membership withdrawn recipient denied",3);
+                Check(await Count("c06_privacy_notice_event")==1&&await Count("c06_privacy_request"," AND disposition_state='pending'")==1,
+                    "identity membership history preserved and no legal closure");
+                Console.WriteLine($"PASS C06-11 IDENTITY MEMBERSHIP ACCESS FLOW MYSQL checks={checks}; internal authenticated operations, no HTTP");
+                return;
+            }
 
             byte[] previousCipher,previousPhoto;DateTime previousTime;int previousState;
             await using(var cmd=new MySqlCommand("""
