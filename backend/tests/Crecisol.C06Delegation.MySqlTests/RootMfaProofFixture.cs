@@ -155,7 +155,8 @@ internal static class RootMfaProofFixture
         {
             bool withdrawing=phase=="terminal-withdraw";
             long beforeA=await Counter(0xa1),beforeB=await Counter(0xa2);
-            var intent=issue;var proposerRef=first;var ratifierRef=second;
+            var intent=issue;var ratifierRef=second;
+            var flow=new MySqlC06RootGovernanceFlow(cfg.ConnectionString,crypto,Unprotect,Reserve,factorKey,intentKey);
             if(withdrawing)
             {
                 Check(await RootRevision()==1&&await TerminalEvents()==1&&await Count(2)==1,
@@ -172,7 +173,6 @@ internal static class RootMfaProofFixture
                     await RootUtc("recorded"),null);
                 intent=new C06RootGovernanceIntent(C06RootGovernanceCommand.Withdraw,Id(0x69),scope,Actor(0x31),Id(0x41),
                     Id(0x77),1,1,(await Now()).AddMinutes(4),null,historic);
-                proposerRef=new C06RootAuthorityReference(Id(0xe3),Id(0xf3),1,Id(0xb1),1,1);
                 ratifierRef=new C06RootAuthorityReference(Id(0xe4),Id(0xf4),1,Id(0xb2),1,1);
             }
             else Check(await RootRevision()==0&&await TerminalEvents()==0&&await Count(2)==0,"terminal issuance starts empty");
@@ -189,12 +189,21 @@ internal static class RootMfaProofFixture
             }
             else
             {
-                var proposal=await InTransaction(l=>l.PrepareAsync(intent,propose,proposerRef,hashA,ct))
+                Check(await flow.ExecuteAsync(intent,(C06RootFlowOperation)99,hashA,Guid.Empty,null,ct) is null,
+                    "root flow rejects unknown operation");
+                Check(await flow.ExecuteAsync(intent,C06RootFlowOperation.PrepareProposal,hashB,Guid.Empty,null,ct) is null,
+                    "root flow rejects ratifier acting as proposer");
+                Check(await flow.ExecuteAsync(intent,C06RootFlowOperation.PrepareRatification,hashB,Guid.Empty,null,ct) is null,
+                    "root flow rejects ratification before proposal");
+                Check(await flow.ExecuteAsync(intent,C06RootFlowOperation.PrepareProposal,hashA,Guid.NewGuid(),null,ct) is null,
+                    "root flow rejects challenge on prepare");
+                var proposal=(await flow.ExecuteAsync(intent,C06RootFlowOperation.PrepareProposal,hashA,Guid.Empty,null,ct))?.ChallengeId
                     ??throw new InvalidOperationException("Terminal proposal preparation failed.");
                 string proposerCode=await CurrentCode(seedA);
-                Check(await InTransaction(l=>l.ConsumeAsync(intent,propose,proposerRef,proposal,hashA,proposerCode,ct)) is not null,
+                Check(await flow.ExecuteAsync(intent,C06RootFlowOperation.ConfirmProposal,hashA,proposal,proposerCode,ct)
+                    is {ProposalRecorded:true,ChallengeId:null,RootReference:null,RootRevision:null},
                     "terminal proposal consumes real TOTP");
-                ratifier=await InTransaction(l=>l.PrepareAsync(intent,ratify,ratifierRef,hashB,ct))
+                ratifier=(await flow.ExecuteAsync(intent,C06RootFlowOperation.PrepareRatification,hashB,Guid.Empty,null,ct))?.ChallengeId
                     ??throw new InvalidOperationException("Terminal ratifier preparation failed.");
                 if(phase=="terminal-prepare")
                 {
@@ -215,12 +224,16 @@ internal static class RootMfaProofFixture
             Check(await RootRevision()==previousRevision&&await TerminalEvents()==previousEvents&&await Count(2)==previousEvents&&await Counter(0xa2)==beforeB,
                 "terminal rollback preserves root event proof and global ratifier counter");
             code=await CurrentCode(seedB);
-            var committed=await ApplyTerminal(intent,ratifierRef,ratifier,code,true);
-            Check(committed is not null&&committed.Revision==previousRevision+1&&committed.Reference==intent.RootReference,
+            Check(await flow.ExecuteAsync(intent,C06RootFlowOperation.ConfirmRatification,hashA,ratifier,code,ct) is null,
+                "root flow rejects proposer acting as ratifier");
+            Check(await flow.ExecuteAsync(intent with {RootReference=Id(0x79)},C06RootFlowOperation.ConfirmRatification,hashB,ratifier,code,ct) is null,
+                "root flow denies changed committed intent");
+            var committed=await flow.ExecuteAsync(intent,C06RootFlowOperation.ConfirmRatification,hashB,ratifier,code,ct);
+            Check(committed is not null&&committed.RootRevision==previousRevision+1&&committed.RootReference==intent.RootReference,
                 withdrawing?"terminal withdrawal commits despite revoked source":"terminal issue commits exact root");
             Check(await RootRevision()==previousRevision+1&&await TerminalEvents()==previousEvents+1&&await Count(2)==previousEvents+1&&await Counter(0xa2)>beforeB,
                 "terminal root event proof and global counter commit atomically");
-            Check(await ApplyTerminal(intent,ratifierRef,ratifier,code,true) is null&&await TerminalEvents()==previousEvents+1,
+            Check(await flow.ExecuteAsync(intent,C06RootFlowOperation.ConfirmRatification,hashB,ratifier,code,ct) is null&&await TerminalEvents()==previousEvents+1,
                 "terminal replay cannot mutate root or append a second event");
             Console.WriteLine($"PASS C06-11 ROOT TERMINAL MYSQL phase={phase} checks={checks}; real TOTP and atomic root event");
         }

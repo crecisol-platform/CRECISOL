@@ -578,6 +578,8 @@ HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].append([" 
 # Shared workspace exposes only the newly verified resolver catalogue.
 HISTORICAL_EDITS["frontend/src/app/pages/identity-workspace.component.html"].append(["  <cs-privacy-photo-restriction-resolver mode=\"restriction\" />","  <cs-privacy-photo-restriction-resolver mode=\"restriction\" />\n  <cs-privacy-identity-membership-resolver mode=\"membership\" />"])
 
+PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceFlow.cs"}
+
 def main():
     historical_product_end()
     need(subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT).returncode==0,"missing verified base")
@@ -4237,6 +4239,30 @@ def main():
     need("terminal writer resumes exact previously consumed proposal" in root_mfa_test and
          "terminal SQL oracle starts with real proposal and prepared ratifier only" in root_mfa_test,
          "terminal SQL oracle must preserve exact pre-existing real proposal")
+    root_flow=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceFlow.cs").read_text(encoding="utf-8")
+    for invariant in ("BeginTransactionAsync(IsolationLevel.Serializable,ct)",
+                      "ResolveAuthorityAsync(db,tx,i,stage,sessionHash,ct)",
+                      "au.tenant_id=@tenant","au.owner_membership_id=@membership",
+                      "au.branch_id=@branch","au.resource_id=@resource","au.stage_code=@stage",
+                      "s.token_hmac=@token","LIMIT 2 FOR UPDATE OF o FOR SHARE OF s,au",
+                      "return await rows.ReadAsync(ct)?null:reference",
+                      "new MySqlC06RootGovernanceWriter(db,tx",
+                      ".RatifyAsync(i,reference,challengeId,sessionHash,code,ct)",
+                      "await tx.RollbackAsync(CancellationToken.None)",
+                      'cfg.UserID!="c06_root_mfa_test"'):
+        need(invariant in root_flow,"root composition boundary missing "+invariant)
+    need(root_flow.count("CommitAsync(")==1 and
+         root_flow.index(".RatifyAsync(i,reference")<root_flow.index("await tx.CommitAsync(ct)") and
+         "HttpContext" not in root_flow and "INSERT INTO" not in root_flow and "UPDATE c06_" not in root_flow,
+         "root composition must commit exactly once after the terminal writer, without direct root mutation")
+    for invariant in ("root flow rejects unknown operation",
+                      "root flow rejects ratifier acting as proposer",
+                      "root flow rejects ratification before proposal",
+                      "root flow rejects challenge on prepare",
+                      "root flow rejects proposer acting as ratifier",
+                      "root flow denies changed committed intent",
+                      "C06RootFlowOperation.ConfirmRatification"):
+        need(invariant in root_mfa_test,"root composition integration oracle missing "+invariant)
     print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
 
 if __name__=="__main__":
