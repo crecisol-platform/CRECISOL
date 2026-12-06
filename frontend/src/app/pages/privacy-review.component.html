@@ -57,7 +57,7 @@
         @case ('error') {<cs-ui-state kind="error" heading="Consulta no disponible" message="No se conservaron los datos anteriores. Actualiza la bandeja antes de continuar."/>}
         @case ('ready') {
           @if (items().length === 0) {
-            <cs-ui-state kind="empty" [heading]="restrictionMode()?'No hay oposiciones elegibles en esta página':minimizationMode()?'No hay supresiones elegibles en esta página':rectificationMode()?'No hay rectificaciones elegibles en esta página':profileMode()?'No hay accesos elegibles en esta página':noticeMode()?'No hay avisos elegibles en esta página':'No hay evaluaciones elegibles en esta página'"
+            <cs-ui-state kind="empty" [heading]="restrictionMode()?'No hay oposiciones elegibles en esta página':minimizationMode()?'No hay supresiones elegibles en esta página':rectificationMode()?'No hay rectificaciones elegibles en esta página':membershipMode()?'No hay accesos a membresía elegibles en esta página':profileMode()?'No hay accesos elegibles en esta página':noticeMode()?'No hay avisos elegibles en esta página':'No hay evaluaciones elegibles en esta página'"
               [message]="cursor() ? 'Puedes consultar la página siguiente.' : 'No hay acciones disponibles en esta consulta.'"/>
           } @else {
             <ol class="review-list" [attr.aria-label]="restrictionMode()?'Oposiciones autorizadas':minimizationMode()?'Supresiones autorizadas':rectificationMode()?'Rectificaciones autorizadas':membershipMode()?'Accesos a membresía autorizados':profileMode()?'Accesos autorizados':noticeMode()?'Avisos autorizados':'Solicitudes de revisión asignadas'">
