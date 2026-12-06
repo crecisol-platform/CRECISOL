@@ -575,6 +575,9 @@ HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].append(["i
 HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].append(["scope:'review'|'notice'|'profile-access'|'profile-rectification'|'profile-photo-minimization'|'profile-photo-restriction'","scope:'review'|'notice'|'profile-access'|'profile-rectification'|'profile-photo-minimization'|'profile-photo-restriction'|'identity-membership-access'"])
 HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].append(["  async privacyProfileResolverCatalog(cursor:string):Promise<ProfileResolverPage>{","  async privacyIdentityMembershipCatalog(cursor:string):Promise<IdentityMembershipPage>{\n    return decodeIdentityMembershipPage(await this.privacyDecisionPost('identity-membership-access','catalog',{cursor}),cursor);\n  }\n  async privacyIdentityMembershipInspect(requestId:string):Promise<IdentityMembershipCandidate>{\n    const result=decodeIdentityMembershipCandidate(await this.privacyDecisionPost('identity-membership-access','inspect',{requestId}));\n    if(result.requestId.toLowerCase()!==requestId.toLowerCase())throw new Error('identity_membership_invalid');\n    return result;\n  }\n  async privacyIdentityMembershipPrepare(intent:NoticePublicationIntent):Promise<DelegationChallenge>{\n    return decodeDelegationChallenge(await this.privacyDecisionPost('identity-membership-access','prepare',intent));\n  }\n  async privacyIdentityMembershipConfirm(intent:NoticePublicationIntent,challenge:string,code:string):Promise<IdentityMembershipReceipt>{\n    return decodeIdentityMembershipReceipt(await this.privacyDecisionPost('identity-membership-access','confirm',{...intent,challenge,code}),intent);\n  }\n  async privacyIdentityMembershipRead(requestId:string):Promise<PrivacyIdentityMembershipAccess>{\n    return decodePrivacyIdentityMembershipAccess(await this.privacyDecisionPost('identity-membership-access','read',{requestId}),requestId);\n  }\n\n  async privacyProfileResolverCatalog(cursor:string):Promise<ProfileResolverPage>{"])
 
+# Shared workspace exposes only the newly verified resolver catalogue.
+HISTORICAL_EDITS["frontend/src/app/pages/identity-workspace.component.html"].append(["  <cs-privacy-photo-restriction-resolver mode=\"restriction\" />","  <cs-privacy-photo-restriction-resolver mode=\"restriction\" />\n  <cs-privacy-identity-membership-resolver mode=\"membership\" />"])
+
 def main():
     historical_product_end()
     need(subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT).returncode==0,"missing verified base")
@@ -1415,6 +1418,26 @@ def main():
                 "C06 membership denied or malformed response is neutral","C06 membership access decoder rejects")),
             "membership subject exact decoder, cleanup, protected view and browser oracles required")
     verify_identity_membership_subject_ui()
+    def verify_identity_membership_resolver_ui():
+        api=(ROOT/"frontend/src/app/identity/identity-api.service.ts").read_text(encoding="utf-8")
+        review=(ROOT/"frontend/src/app/pages/privacy-review.component.ts").read_text(encoding="utf-8")
+        template=(ROOT/"frontend/src/app/pages/privacy-review.component.html").read_text(encoding="utf-8")
+        workspace=(ROOT/"frontend/src/app/pages/identity-workspace.component.html").read_text(encoding="utf-8")
+        browser=(ROOT/"frontend/tests/c06-privacy-review.spec.ts").read_text(encoding="utf-8")
+        need(all("privacyDecisionPost('identity-membership-access','"+op+"'," in api for op in ("catalog","inspect","prepare","confirm")) and
+            all(x in review for x in ("privacyIdentityMembershipCatalog('start')","privacyIdentityMembershipInspect(row.requestId)",
+                "identityMembershipIntent(selected)","privacyIdentityMembershipPrepare(intent)",
+                "privacyIdentityMembershipConfirm(intent,proof.challenge,code)","row.category!=='identity'",
+                "identity-membership-resolver","this.workflowMode===this.mode()")) and
+            '<cs-privacy-identity-membership-resolver mode="membership" />' in workspace and
+            "El resolutor no consulta ni modifica los datos de la membresía." in template and
+            "Publicar acceso a la membresía no cierra la solicitud." in template and
+            all(x in browser for x in ("C06 membership resolver client rejects profile scope",
+                "identity-membership-resolver-catalog-","identity-membership-resolver-inspect-",
+                "identity-membership-resolver-mfa-","identity-membership-resolver-denied-",
+                "identity-membership-resolver-receipt-details-")),
+            "membership resolver shared protected UI and five-resolution browser evidence required")
+    verify_identity_membership_resolver_ui()
     # Resolution is a domain-only successor. Preserve the review policy's
     # exact behavior and all actual historical route/ledger checks.
     prior_review=git("show","abb18efc41213e212f7bab893c08b29285f5ba69:backend/src/Crecisol.Domain/Authorization/C06PrivacyRequestPolicy.cs")

@@ -1095,3 +1095,7 @@ Contrato local POST separado, apagado por defecto, con bandera de fuente y bande
 ### Presentación propia de membresía
 
 Se reutiliza el portal de privacidad para solicitudes access/identity. Proyección cerrada de los trece campos HTTP; fechas UTC canónicas, revisión Int64, rol/tipo acotados y vigencia activa; nunca guarda datos en almacenamiento del navegador. Los cambios de sesión, panel, navegación o visibilidad invalidan respuestas anteriores. Se muestran códigos exactos del registro, fechas en zona local y referencia de publicación sin equiparar a disposición integral. Pruebas Chromium sintéticas en cinco resoluciones, captura original, accesibilidad, denegación y datos malformados. Pendiente ejecutar el SHA; no se afirma nota visual.
+
+### Bandeja de resolución de membresía
+
+Reutiliza el componente institucional compartido y su ciclo de catálogo/inspección/MFA/confirmación, con categoría identity separada del perfil, selector propio, revisión y recibo tipado. No muestra rol, fechas ni información personal al resolutor. La autorización y las banderas son del servidor; la bandeja se oculta si no hay catálogo autorizado. Se añaden casos de aprobación y rechazo para las cinco resoluciones, imágenes originales, accesibilidad y medición de acción MFA dentro del modal. Candidata completa para ejecutar pruebas, no certificada.

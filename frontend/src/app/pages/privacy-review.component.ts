@@ -7,19 +7,20 @@ import {noticePublicationIntent,privacyNoticeLabel,type NoticeCandidate,type Not
   profileResolverIntent,type ProfileResolverCandidate,type ProfileResolverReceipt,
   rectificationIntent,type RectificationCandidate,type RectificationReceipt,
   photoMinimizationIntent,type PhotoMinimizationCandidate,type PhotoMinimizationReceipt,
-  photoRestrictionIntent,type PhotoRestrictionCandidate,type PhotoRestrictionReceipt} from '../identity/privacy-notice-client.model';
+  photoRestrictionIntent,type PhotoRestrictionCandidate,type PhotoRestrictionReceipt,
+  identityMembershipIntent,type IdentityMembershipCandidate,type IdentityMembershipReceipt} from '../identity/privacy-notice-client.model';
 import type {DelegationChallenge} from '../identity/delegation-client.model';
 
-type PrivacyCandidate=ReviewCandidate|NoticeCandidate|ProfileResolverCandidate|RectificationCandidate|PhotoMinimizationCandidate|PhotoRestrictionCandidate;
+type PrivacyCandidate=ReviewCandidate|NoticeCandidate|ProfileResolverCandidate|RectificationCandidate|PhotoMinimizationCandidate|PhotoRestrictionCandidate|IdentityMembershipCandidate;
 type PrivacyWriteIntent=ReviewIntent|NoticePublicationIntent;
-type PrivacyWriteReceipt=ReviewReceipt|PrivacyNoticeReceipt|ProfileResolverReceipt|RectificationReceipt|PhotoMinimizationReceipt|PhotoRestrictionReceipt;
-type PrivacyWorkflowMode='review'|'notice'|'profile'|'rectification'|'minimization'|'restriction';
+type PrivacyWriteReceipt=ReviewReceipt|PrivacyNoticeReceipt|ProfileResolverReceipt|RectificationReceipt|PhotoMinimizationReceipt|PhotoRestrictionReceipt|IdentityMembershipReceipt;
+type PrivacyWorkflowMode='review'|'notice'|'profile'|'rectification'|'minimization'|'restriction'|'membership';
 import {InstitutionalModalComponent} from '../ui/institutional-modal/institutional-modal.component';
 import {InstitutionalStateComponent} from '../ui/institutional-system';
 import {OperationFeedbackComponent} from '../ui/feedback/operation-feedback.component';
 
 @Component({
-  selector:'cs-privacy-review,cs-privacy-notice-resolver,cs-privacy-profile-resolver,cs-privacy-rectification-resolver,cs-privacy-photo-minimization-resolver,cs-privacy-photo-restriction-resolver',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,
+  selector:'cs-privacy-review,cs-privacy-notice-resolver,cs-privacy-profile-resolver,cs-privacy-rectification-resolver,cs-privacy-photo-minimization-resolver,cs-privacy-photo-restriction-resolver,cs-privacy-identity-membership-resolver',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,
   imports:[InstitutionalModalComponent,InstitutionalStateComponent,OperationFeedbackComponent],
   host:{'[class.review-host-visible]':'available()','(window:pagehide)':'onPageHide()','(window:pageshow)':'onPageShow($event)'},
   templateUrl:'./privacy-review.component.html',styleUrl:'./privacy-review.component.css'
@@ -36,8 +37,9 @@ export class PrivacyReviewComponent implements OnDestroy{
   readonly rectificationMode=computed(()=>this.mode()==='rectification');
   readonly minimizationMode=computed(()=>this.mode()==='minimization');
   readonly restrictionMode=computed(()=>this.mode()==='restriction');
+  readonly membershipMode=computed(()=>this.mode()==='membership');
   readonly publicationMode=computed(()=>this.mode()!=='review');
-  readonly prefix=computed(()=>this.restrictionMode()?'photo-restriction-resolver':this.minimizationMode()?'photo-minimization-resolver':this.rectificationMode()?'rectification-resolver':this.profileMode()?'profile-resolver':this.noticeMode()?'notice-resolver':'review');
+  readonly prefix=computed(()=>this.membershipMode()?'identity-membership-resolver':this.restrictionMode()?'photo-restriction-resolver':this.minimizationMode()?'photo-minimization-resolver':this.rectificationMode()?'rectification-resolver':this.profileMode()?'profile-resolver':this.noticeMode()?'notice-resolver':'review');
   readonly available=signal(false);
   readonly opened=signal(false);
   readonly status=signal<'idle'|'loading'|'ready'|'error'>('idle');
@@ -48,7 +50,7 @@ export class PrivacyReviewComponent implements OnDestroy{
   readonly pageSummary=computed(()=>{
     if(this.status()!=='ready')return '';
     const count=this.items().length;
-    const noun=this.restrictionMode()?(count===1?'oposición disponible':'oposiciones disponibles'):this.minimizationMode()?(count===1?'supresión disponible':'supresiones disponibles'):this.rectificationMode()?(count===1?'rectificación disponible':'rectificaciones disponibles'):this.profileMode()?(count===1?'acceso disponible':'accesos disponibles'):
+    const noun=this.membershipMode()?(count===1?'acceso a membresía disponible':'accesos a membresía disponibles'):this.restrictionMode()?(count===1?'oposición disponible':'oposiciones disponibles'):this.minimizationMode()?(count===1?'supresión disponible':'supresiones disponibles'):this.rectificationMode()?(count===1?'rectificación disponible':'rectificaciones disponibles'):this.profileMode()?(count===1?'acceso disponible':'accesos disponibles'):
       this.noticeMode()?(count===1?'aviso disponible':'avisos disponibles'):
       (count===1?'evaluación disponible':'evaluaciones disponibles');
     return `Página ${this.pageNumber()} · ${count} ${noun}`;
@@ -64,10 +66,10 @@ export class PrivacyReviewComponent implements OnDestroy{
     ?'Expedientes de la persona solicitante':privacyCategoryLabel(category);
   commandLabel(row:PrivacyCandidate):string{
     return 'command' in row?reviewCommandLabel(row.command):row.outcome==='further-review'?
-      (row.right==='object'?'Restringir el uso ordinario de la fotografía':row.right==='erase'?'Retirar fotografía autorizada':row.right==='rectify'?'Ejecutar rectificación autorizada':'Publicar acceso al perfil'):'Publicar aviso estructurado';
+      (row.right==='object'?'Restringir el uso ordinario de la fotografía':row.right==='erase'?'Retirar fotografía autorizada':row.right==='rectify'?'Ejecutar rectificación autorizada':row.category==='identity'?'Publicar acceso a la membresía':'Publicar acceso al perfil'):'Publicar aviso estructurado';
   }
   receiptLabel(row:PrivacyWriteReceipt):string{
-    return 'effect' in row?(row.effect==='profile-photo-restriction'?'Se restringió el uso ordinario de la fotografía.':row.effect==='profile-photo-minimization'?'Se retiró únicamente la fotografía autorizada.':'El cambio autorizado se aplicó al perfil.'):'outcome' in row?reviewOutcomeLabel(row.outcome):row.status==='category-action-recorded'?
+    return 'effect' in row?(row.effect==='identity-membership-access'?'Se registró la versión autorizada de la membresía.':row.effect==='profile-photo-restriction'?'Se restringió el uso ordinario de la fotografía.':row.effect==='profile-photo-minimization'?'Se retiró únicamente la fotografía autorizada.':'El cambio autorizado se aplicó al perfil.'):'outcome' in row?reviewOutcomeLabel(row.outcome):row.status==='category-action-recorded'?
       'Versión autorizada registrada para consulta del titular.':privacyNoticeLabel(row.status);
   }
   receiptReference(row:PrivacyWriteReceipt):string{return 'eventId' in row?row.eventId:row.publicationId;}
@@ -79,7 +81,7 @@ export class PrivacyReviewComponent implements OnDestroy{
   }
   readonly outcomeLabel=reviewOutcomeLabel;
   readonly reference=identityReferenceLabel;
-  readonly steps=computed(()=>[this.restrictionMode()?'Revisar oposición':this.minimizationMode()?'Revisar supresión':this.rectificationMode()?'Revisar rectificación':this.profileMode()?'Revisar acceso':this.noticeMode()?'Revisar aviso':'Revisar evaluación','Confirmar con MFA']);
+  readonly steps=computed(()=>[this.membershipMode()?'Revisar acceso':this.restrictionMode()?'Revisar oposición':this.minimizationMode()?'Revisar supresión':this.rectificationMode()?'Revisar rectificación':this.profileMode()?'Revisar acceso':this.noticeMode()?'Revisar aviso':'Revisar evaluación','Confirmar con MFA']);
   private intent:PrivacyWriteIntent|null=null;
   private workflowMode:PrivacyWorkflowMode='review';
   private generation=0;
@@ -135,7 +137,8 @@ export class PrivacyReviewComponent implements OnDestroy{
   private async probe():Promise<void>{
     const g=this.generation;
     try{
-      const page=this.restrictionMode()?await this.identity.privacyPhotoRestrictionCatalog('start'):
+      const page=this.membershipMode()?await this.identity.privacyIdentityMembershipCatalog('start'):
+        this.restrictionMode()?await this.identity.privacyPhotoRestrictionCatalog('start'):
         this.minimizationMode()?await this.identity.privacyPhotoMinimizationCatalog('start'):
         this.rectificationMode()?await this.identity.privacyRectificationCatalog('start'):
         this.profileMode()?await this.identity.privacyProfileResolverCatalog('start'):
@@ -163,7 +166,8 @@ export class PrivacyReviewComponent implements OnDestroy{
     const g=++this.generation;
     this.clearReview();this.items.set([]);this.cursor.set(null);this.status.set('loading');
     try{
-      const page=this.restrictionMode()?await this.identity.privacyPhotoRestrictionCatalog(cursor):
+      const page=this.membershipMode()?await this.identity.privacyIdentityMembershipCatalog(cursor):
+        this.restrictionMode()?await this.identity.privacyPhotoRestrictionCatalog(cursor):
         this.minimizationMode()?await this.identity.privacyPhotoMinimizationCatalog(cursor):
         this.rectificationMode()?await this.identity.privacyRectificationCatalog(cursor):
         this.profileMode()?await this.identity.privacyProfileResolverCatalog(cursor):
@@ -178,7 +182,8 @@ export class PrivacyReviewComponent implements OnDestroy{
       case 'needs-evidence':return 'La evidencia disponible no permite completar la evaluación.';
       case 'deferred':return 'Existe una condición que impide continuar con la evaluación por ahora.';
       case 'not-applicable':return 'El servidor indica que el criterio evaluado no aplica a esta solicitud.';
-      case 'further-review':return this.restrictionMode()?
+      case 'further-review':return this.membershipMode()?
+        'El servidor verificó el plan de acceso a la membresía. Solo el titular podrá consultar sus datos.':this.restrictionMode()?
         'El servidor verificó el propósito y la autorización para restringir el uso ordinario de la fotografía. Los datos conservados no se muestran.':this.minimizationMode()?
         'El servidor verificó el alcance y la fotografía opcional autorizada. No se muestran datos privados.':this.rectificationMode()?
         'El servidor verificó el plan y el reemplazo exacto autorizado. Los valores del perfil no se consultan ni editan desde esta bandeja.':this.profileMode()?
@@ -191,7 +196,8 @@ export class PrivacyReviewComponent implements OnDestroy{
     const g=++this.generation;
     this.clearReview();this.receipt.set(null);this.busy.set(true);
     try{
-      const current=this.restrictionMode()?await this.identity.privacyPhotoRestrictionInspect(row.requestId):
+      const current=this.membershipMode()?await this.identity.privacyIdentityMembershipInspect(row.requestId):
+        this.restrictionMode()?await this.identity.privacyPhotoRestrictionInspect(row.requestId):
         this.minimizationMode()?await this.identity.privacyPhotoMinimizationInspect(row.requestId):
         this.rectificationMode()?await this.identity.privacyRectificationInspect(row.requestId):
         this.profileMode()?await this.identity.privacyProfileResolverInspect(row.requestId):
@@ -228,12 +234,13 @@ export class PrivacyReviewComponent implements OnDestroy{
     const selected=this.selected(),form=event.target;
     if(!selected||!(form instanceof HTMLFormElement)||!form.reportValidity()||this.busy()||
        this.status()!=='ready'||this.step()!==1||!this.current(this.generation))return;
-    if(this.mode()!==('command' in selected?'review':selected.outcome==='further-review'?(selected.right==='object'?'restriction':selected.right==='erase'?'minimization':selected.right==='rectify'?'rectification':'profile'):'notice'))return;
+    if(this.mode()!==('command' in selected?'review':selected.outcome==='further-review'?(selected.right==='object'?'restriction':selected.right==='erase'?'minimization':selected.right==='rectify'?'rectification':selected.category==='identity'?'membership':'profile'):'notice'))return;
     const intent='command' in selected?reviewIntent(selected):selected.outcome==='further-review'?
-      (selected.right==='object'?photoRestrictionIntent(selected):selected.right==='erase'?photoMinimizationIntent(selected):selected.right==='rectify'?rectificationIntent(selected):profileResolverIntent(selected)):noticePublicationIntent(selected),g=this.generation;
+      (selected.right==='object'?photoRestrictionIntent(selected):selected.right==='erase'?photoMinimizationIntent(selected):selected.right==='rectify'?rectificationIntent(selected):selected.category==='identity'?identityMembershipIntent(selected):profileResolverIntent(selected)):noticePublicationIntent(selected),g=this.generation;
     this.busy.set(true);this.error.set('');
     try{
       const proof='command' in intent?await this.identity.privacyReviewPrepare(intent):
+        this.membershipMode()?await this.identity.privacyIdentityMembershipPrepare(intent):
         this.restrictionMode()?await this.identity.privacyPhotoRestrictionPrepare(intent):
         this.minimizationMode()?await this.identity.privacyPhotoMinimizationPrepare(intent):
         this.rectificationMode()?await this.identity.privacyRectificationPrepare(intent):
@@ -243,7 +250,7 @@ export class PrivacyReviewComponent implements OnDestroy{
       this.expiryTimer=setTimeout(()=>{
         if(this.current(g))this.fail('La verificación caducó. Cierra y actualiza la bandeja antes de continuar.');
       },Math.max(0,Date.parse(proof.expiresAtUtc)-Date.now()));
-    }catch{if(this.current(g))this.fail(this.restrictionMode()?'La oposición ya no está disponible. Cierra y actualiza la bandeja.':this.minimizationMode()?'La supresión ya no está disponible. Cierra y actualiza la bandeja.':this.rectificationMode()?'La rectificación ya no está disponible. Cierra y actualiza la bandeja.':this.profileMode()?'El acceso ya no está disponible. Cierra y actualiza la bandeja.':
+    }catch{if(this.current(g))this.fail(this.membershipMode()?'El acceso a membresía ya no está disponible. Cierra y actualiza la bandeja.':this.restrictionMode()?'La oposición ya no está disponible. Cierra y actualiza la bandeja.':this.minimizationMode()?'La supresión ya no está disponible. Cierra y actualiza la bandeja.':this.rectificationMode()?'La rectificación ya no está disponible. Cierra y actualiza la bandeja.':this.profileMode()?'El acceso ya no está disponible. Cierra y actualiza la bandeja.':
         this.noticeMode()?'El aviso ya no está disponible. Cierra y actualiza la bandeja.':'La evaluación ya no está disponible. Cierra y actualiza la bandeja.');}
     finally{if(this.current(g))this.busy.set(false);}
   }
@@ -266,7 +273,10 @@ export class PrivacyReviewComponent implements OnDestroy{
         result=await this.identity.privacyReviewConfirm(intent,proof.challenge,code);
       }else{
         if('command' in row)throw new Error('notice_publication_invalid');
-        if(this.restrictionMode()){
+        if(this.membershipMode()){
+          if(row.outcome!=='further-review'||row.right!=='access'||row.category!=='identity')throw new Error('identity_membership_invalid');
+          result=await this.identity.privacyIdentityMembershipConfirm(intent,proof.challenge,code);
+        }else if(this.restrictionMode()){
           if(row.outcome!=='further-review'||row.right!=='object')throw new Error('photo_restriction_invalid');
           result=await this.identity.privacyPhotoRestrictionConfirm(intent,proof.challenge,code);
         }else if(this.minimizationMode()){
@@ -276,7 +286,7 @@ export class PrivacyReviewComponent implements OnDestroy{
           if(row.outcome!=='further-review'||row.right!=='rectify')throw new Error('rectification_invalid');
           result=await this.identity.privacyRectificationConfirm(intent,proof.challenge,code);
         }else if(this.profileMode()){
-          if(row.outcome!=='further-review'||row.right!=='access')throw new Error('profile_publication_invalid');
+          if(row.outcome!=='further-review'||row.right!=='access'||row.category!=='profile')throw new Error('profile_publication_invalid');
           result=await this.identity.privacyProfileResolverConfirm(intent,proof.challenge,code);
         }else{
           if(!this.noticeMode()||row.outcome==='further-review')throw new Error('notice_publication_invalid');
