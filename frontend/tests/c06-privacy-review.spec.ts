@@ -935,6 +935,7 @@ for(const viewport of sizes)for(const denied of [false,true])test('C06 membershi
     await expect(s.getByText('El recibo no acredita que el titular haya consultado su membresía.',{exact:true})).toBeVisible();
     await expect(s.getByText('MEMBER',{exact:true})).toHaveCount(0);
     await expect(s.getByRole('listitem')).toHaveCount(0);
+    await expect(s.getByText('No hay accesos a membresía elegibles en esta página',{exact:true})).toBeVisible();
     await capture(page,info,'identity-membership-resolver-receipt-'+viewport.width);
     await s.getByText('Consultar recibo',{exact:true}).click();
     await expect(s.getByText(profileReceipt().revision,{exact:true})).toBeVisible();
