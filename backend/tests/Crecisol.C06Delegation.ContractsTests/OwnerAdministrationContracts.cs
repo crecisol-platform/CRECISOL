@@ -58,7 +58,7 @@ internal static class OwnerAdministrationContracts
                 d.Command==command&&d.ExpectedRevision==expected&&d.NextRevision==expected+1,label);
         AllowRole(cr,C06RoleAdminCommand.Create,0,"owner admin creates only absent bounded role");
         AllowRole(rr,C06RoleAdminCommand.Retire,1,"owner admin retires exact current role");
-        foreach(var code in new[]{"tenant-viewer","tenant-branch-manager"})
+        foreach(var code in new[]{"tenant-viewer","tenant-branch-manager","tenant-custom-operaciones","tenant-custom-ab"})
             AllowRole(RoleIntent(cr,create with {RoleCode=code}),C06RoleAdminCommand.Create,0,"allowed bounded code "+code);
         AllowCeiling(ic,C06CeilingAdminCommand.Issue,0,"owner admin issues exact subordinate ceiling");
         AllowCeiling(rc,C06CeilingAdminCommand.Revoke,1,"owner admin revokes exact current ceiling");
@@ -134,7 +134,7 @@ internal static class OwnerAdministrationContracts
         check(C06OwnerAdministrationPolicy.CanPrepareCeiling(withoutCeiling)&&C06OwnerAdministrationPolicy.DecideCeiling(withoutCeiling) is null,
             "ceiling preparation never authorizes mutation");
 
-        foreach(var code in new[]{"OWNER","tenant-owner","tenant-admin","platform-operator","tenant-custom","*",""})
+        foreach(var code in new[]{"OWNER","tenant-owner","tenant-admin","platform-operator","tenant-custom","*","","tenant-custom-Aa","tenant-custom-1abc","tenant-custom-a","tenant-custom-a_b","tenant-custom-ab\n","tenant-custom-"+new string('a',25)})
             RejectRole(RoleIntent(cr,create with {RoleCode=code}),"role allowlist rejects "+code);
         RejectRole(RoleIntent(cr,create with {RoleId=Guid.Empty}),"missing role id");
         RejectRole(RoleIntent(cr,create with {ExpectedRevision=1}),"create requires absent revision");

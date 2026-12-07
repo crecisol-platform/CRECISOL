@@ -1,7 +1,7 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, effect, ElementRef, inject, Injector, signal, untracked, viewChild, OnDestroy } from '@angular/core';
 import { IdentityApiService } from '../identity/identity-api.service';
 import { identityDateLabel } from '../identity/identity-presentation';
-import { delegationRoleLabel, type OwnerRoleChoice, type DelegationChallenge } from '../identity/delegation-client.model';
+import { delegationRoleLabel, isCustomRoleCode, type OwnerRoleChoice, type DelegationChallenge } from '../identity/delegation-client.model';
 import { InstitutionalModalComponent } from '../ui/institutional-modal/institutional-modal.component';
 import { InstitutionalStateComponent } from '../ui/institutional-system';
 
@@ -19,6 +19,7 @@ export class OwnerRoleEditorComponent implements OnDestroy {
   readonly opened=signal(false);
   readonly status=signal<'idle'|'loading'|'ready'|'error'>('idle');
   readonly items=signal<readonly OwnerRoleChoice[]>([]);
+  readonly customRoleCode=signal<string|null>(null);
   readonly selected=signal<OwnerRoleChoice|null>(null);
   readonly challenge=signal<DelegationChallenge|null>(null);
   readonly busy=signal(false);
@@ -54,7 +55,7 @@ export class OwnerRoleEditorComponent implements OnDestroy {
   }
   private reset():void{
     ++this.generation;this.refreshAfterClose=false;this.available.set(false);this.opened.set(false);
-    this.items.set([]);this.status.set('idle');this.message.set('');this.busy.set(false);
+    this.items.set([]);this.customRoleCode.set(null);this.status.set('idle');this.message.set('');this.busy.set(false);
     this.clearSelection();
   }
   private async probe():Promise<void>{
@@ -67,17 +68,32 @@ export class OwnerRoleEditorComponent implements OnDestroy {
   async toggle():Promise<void>{
     if(this.busy()||!this.available())return;
     if(this.opened()){
-      ++this.generation;this.opened.set(false);this.items.set([]);this.status.set('idle');
+      ++this.generation;this.opened.set(false);this.items.set([]);this.customRoleCode.set(null);this.status.set('idle');
       this.message.set('');this.clearSelection();return;
     }
     this.opened.set(true);await this.load();
+  }
+  async consultCustomRole(event:Event):Promise<void>{
+    event.preventDefault();
+    const form=event.target;
+    if(!(form instanceof HTMLFormElement)||!this.opened()||this.busy()||this.selected()||
+       this.status()==='loading'||!form.reportValidity())return;
+    const code='tenant-custom-'+String(new FormData(form).get('roleSlug')??'');
+    if(!isCustomRoleCode(code))return;
+    this.customRoleCode.set(code);this.message.set('');
+    await this.load();
+  }
+  async showBuiltInRoles():Promise<void>{
+    if(this.busy()||this.selected()||this.status()==='loading')return;
+    this.customRoleCode.set(null);this.message.set('');
+    await this.load();
   }
   async load():Promise<void>{
     if(!this.opened()||this.busy())return;
     const g=++this.generation;
     this.items.set([]);this.status.set('loading');
     try{
-      const items=await this.identity.ownerRoleCatalog();
+      const items=await this.identity.ownerRoleCatalog(this.customRoleCode()??undefined);
       if(this.current(g)){this.items.set(items);this.status.set('ready');}
     }catch{if(this.current(g))this.status.set('error');}
   }

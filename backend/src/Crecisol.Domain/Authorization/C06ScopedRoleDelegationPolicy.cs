@@ -2,6 +2,28 @@ using Crecisol.Domain.Tenancy;
 
 namespace Crecisol.Domain.Authorization;
 
+/// <summary>Registered tenant delegation-role identifiers, never C05
+/// membership roles. Custom names confer no permission by themselves.</summary>
+public static class C06RegisteredRoleCode
+{
+    public static bool IsBuiltIn(string? code) =>
+        code is "tenant-staff" or "tenant-viewer" or "tenant-branch-manager";
+
+    public static bool IsCustom(string? code)
+    {
+        const string prefix="tenant-custom-";
+        if(code is null||!code.StartsWith(prefix,StringComparison.Ordinal)||
+           code.Length is <16 or >38)return false;
+        var suffix=code.AsSpan(prefix.Length);
+        if(suffix[0] is <'a' or >'z')return false;
+        foreach(var c in suffix)
+            if(!(c>='a'&&c<='z')&&!(c>='0'&&c<='9'))return false;
+        return true;
+    }
+
+    public static bool IsValid(string? code)=>IsBuiltIn(code)||IsCustom(code);
+}
+
 /// <summary>
 /// First bounded C06-11 delegation policy: one existing tenant-private read
 /// capability, exact branch/resource, no grant of administration itself.
@@ -132,9 +154,7 @@ public static class C06ScopedRoleDelegationPolicy
     private const string ReadAction = "identity.private.read";
     private static readonly HashSet<string> Administrators = new(StringComparer.Ordinal)
         { "OWNER", "ADMIN", "tenant-owner", "tenant-admin" };
-    // The target is a registered delegated role, not a raw identity membership label.
-    private static readonly HashSet<string> RecipientRoles = new(StringComparer.Ordinal)
-        { "tenant-staff", "tenant-viewer", "tenant-branch-manager" };
+    // Custom and predefined codes still require an active exact role row.
 
     /// <summary>Checks eligibility only, never produces a mutation decision or proof.</summary>
     public static bool CanPrepare(C06LockedDelegationEvidence? e) => DecideCore(e, false) is not null;
@@ -191,7 +211,7 @@ public static class C06ScopedRoleDelegationPolicy
             i.Scope.Tenant != e.Identity.TenantId ||
             !e.BranchActive || !e.ResourceActive || !e.CommercialAccessVerified ||
             !Administrators.Contains(e.ActorRoleCode) ||
-            !RecipientRoles.Contains(e.TargetRoleCode) ||
+            !C06RegisteredRoleCode.IsValid(e.TargetRoleCode) ||
             i.Subject is null || i.Subject == e.Identity.ActorId ||
             i.Subject != e.SubjectActor || e.SubjectTenant != i.Scope.Tenant ||
             i.SubjectMembershipId == Guid.Empty || i.SubjectMembershipId != e.SubjectMembershipId ||

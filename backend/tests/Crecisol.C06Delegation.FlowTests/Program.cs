@@ -306,14 +306,14 @@ try
     Check(await Denied("delegation/prepare",Change(fields,"branchId",Id("72").ToString("D"))),"wrong branch denied");
     Check(await Denied("delegation/prepare",Change(fields,"roleRevision","2")),"stale role revision denied");
     var offered=await WireAllowed("delegation/inspect",inspectFields,token,inspectionShape,browser:true);
-    Check(offered.GetProperty("roleCode").GetString()=="tenant-staff" &&
+    Check(offered.GetProperty("roleCode").GetString()=="tenant-custom-operaciones" &&
         offered.GetProperty("roleRevision").GetString()=="1" &&
         offered.GetProperty("membershipRevision").GetString()=="1" &&
         offered.GetProperty("ceilingRevision").GetString()=="1" &&
         offered.GetProperty("grantRevision").GetString()=="0" &&
         offered.GetProperty("canAssign").GetBoolean() && !offered.GetProperty("canRevoke").GetBoolean() &&
         offered.GetProperty("maxExpiresAtUtc").GetDateTimeOffset()==rootUntil && rootUntil>now.AddMinutes(20),
-        "inspection returns only server derived assign preconditions and bound");
+        "inspection returns only server derived assign preconditions and bound for custom registered role");
     Check(await Count("c06_delegation_confirmation")==0 && await Count("c06_delegation_grant")==0 &&
         await Scalar("SELECT last_accepted_step FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f",
             ("a",actor),("f",factor)) is DBNull,"inspection creates no authority or MFA proof");

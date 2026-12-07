@@ -52,9 +52,9 @@ def need(ok,why):
     if not ok:
         raise AssertionError("C06-11 DELEGATION NO-GO: "+why)
 POST_INTEGRATION_BASE="55cc1cdb30e30f5674bede324798d1ef0b35c7b2"
-POST_INTEGRATION_ADDED=frozenset(["database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql"])
+POST_INTEGRATION_ADDED=frozenset(["database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql","database/migrations/055_c06_custom_role_registry.sql","database/migrations/055_c06_custom_role_registry.down.sql","database/migrations/056_c06_custom_role_confirmation.sql","database/migrations/056_c06_custom_role_confirmation.down.sql"])
 PATHS=PATHS | POST_INTEGRATION_ADDED
-POST_INTEGRATION_PATHS=frozenset(["qa/c06_11_delegated_role_scope.py",".github/workflows/c06-11-delegated-role-policy.yml","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md","database/tests/c06_11_root_mfa_proof_fixture.sh","frontend/src/app/identity/privacy-notice-client.model.ts","frontend/src/app/pages/privacy-requests.component.ts","frontend/src/app/pages/privacy-requests.component.html","frontend/tests/c06-privacy-requests.spec.ts","backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs","backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs","database/tests/c06_11_privacy_resolution_sources_fixture.sh","database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql"])
+POST_INTEGRATION_PATHS=frozenset(["qa/c06_11_delegated_role_scope.py",".github/workflows/c06-11-delegated-role-policy.yml","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md","database/tests/c06_11_root_mfa_proof_fixture.sh","frontend/src/app/identity/privacy-notice-client.model.ts","frontend/src/app/pages/privacy-requests.component.ts","frontend/src/app/pages/privacy-requests.component.html","frontend/tests/c06-privacy-requests.spec.ts","backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs","backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs","database/tests/c06_11_privacy_resolution_sources_fixture.sh","database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql","backend/src/Crecisol.Domain/Authorization/C06OwnerAdministrationPolicy.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerRoles.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs","backend/src/Crecisol.Api/Contracts/C06OwnerAdminHttpContract.cs","backend/src/Crecisol.Api/Contracts/C06DelegationHttpContract.cs","backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/OwnerAdministrationContracts.cs","backend/tests/Crecisol.C06Delegation.FlowTests/Program.cs","backend/tests/Crecisol.C06Delegation.FlowTests/OwnerRoleFlowFixture.cs","frontend/src/app/identity/delegation-client.model.ts","frontend/src/app/identity/identity-api.service.ts","frontend/src/app/pages/owner-role-editor.component.ts","frontend/src/app/pages/owner-role-editor.component.html","frontend/tests/c06-delegation-editor.spec.ts","database/tests/c06_11_delegated_role_mysql.sh","database/tests/c06_11_owner_role_flow_fixture.sh","docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json","database/migrations/055_c06_custom_role_registry.sql","database/migrations/055_c06_custom_role_registry.down.sql","database/migrations/056_c06_custom_role_confirmation.sql","database/migrations/056_c06_custom_role_confirmation.down.sql"])
 
 def require_exact(paths):
     actual=frozenset(paths)
@@ -74,7 +74,7 @@ def require_exact(paths):
          "post-integration PR delta differs from the approved exact scope")
     status=git("diff","--name-status","--no-renames",POST_INTEGRATION_BASE,"HEAD").splitlines()
     need(len(status)==len(actual) and set(status)=={("A\t" if p in POST_INTEGRATION_ADDED else "M\t")+p for p in actual},
-         "post-integration validation may modify approved files and add only the exact reviewed migration pair")
+         "post-integration validation may modify approved files and add only the exact reviewed migration pairs")
     need(frozenset(git("diff","--name-only",BASE,"HEAD").splitlines())==PATHS,
          "post-integration cumulative scope differs from original C06-11 allowlist")
     return paths
@@ -3067,7 +3067,7 @@ def main():
                       "(a.Actions&required)!=required","(a.Actions&~allowed)!=0","ent.Revision!=b.EntitlementRevision",
                       "p.Intent==i","p.SessionId==c.SessionId","p.FactorId==c.FactorId","p.FactorRevision==c.FactorRevision",
                       "p.HostRevision==id.HostRevision","p.CatalogRevision==id.TenantCatalogRevision","p.ConsumedAtUtc==n",
-                      'code is "tenant-staff" or "tenant-viewer" or "tenant-branch-manager"',
+                      'C06RegisteredRoleCode.IsValid(i.RoleCode)',
                       "c.Authority.Scope is not null","e.ExistingById is not null||e.ExistingByCode is not null",
                       "e.ExistingByCode!=role","role.RetiredAtUtc is not null",
                       "i.Scope!=e.VerifiedScope","c.Authority.Scope!=i.Scope","i.Recipient==c.Identity.ActorId",
@@ -3796,7 +3796,7 @@ def main():
     need('or "owner/roles/catalog"' in unit_flow and 'r.Operation == "owner/roles/catalog"' in auth_flow and
          "return await C06OwnerRoleCatalogRead(u,tenant,actor,account,member,session,factor,idle,r,ct);" in auth_flow,
          "role discovery must be bound to authenticated Serializable flow")
-    for invariant in ('["owner/roles/catalog"]=[]','"owner/roles/catalog" or "owner/roles/prepare" or "owner/roles/confirm"',
+    for invariant in ('["owner/roles/catalog"]=["roleCode"]','IsValidCatalogRequest(intent)','"owner/roles/catalog" or "owner/roles/prepare" or "owner/roles/confirm"',
                       "result.Value is not C06OwnerRoleCatalog catalog","catalog.Items.Count>3","!seen.Add(item.RoleCode)",
                       "!ids.Add(item.RoleId)","!PositiveRevision(item.EntitlementRevision)",
                       'item.ExpectedRevision!=(item.Command=="create"?"0":"1")'):
@@ -4365,7 +4365,22 @@ def main():
     need("CreateRootGovernanceLab" in root_mfa_test and "approved root request history preserved" in root_mfa_fixture and
          "GRANT SELECT ON crecisol_c05.c06_root_approved_request " in root_mfa_fixture,
          "root operational entry must exercise protected read-only approval sources")
+    custom_domain=(ROOT/"backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs").read_text(encoding="utf-8")
+    custom_up=(ROOT/"database/migrations/055_c06_custom_role_registry.sql").read_text(encoding="utf-8")
+    custom_proof=(ROOT/"database/migrations/056_c06_custom_role_confirmation.sql").read_text(encoding="utf-8")
+    custom_reader=(ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs").read_text(encoding="utf-8")
+    need(all(x in custom_domain for x in ("C06RegisteredRoleCode.IsValid(e.TargetRoleCode)","code.Length is <16 or >38","tenant-custom-")) and
+         all(x in custom_up+custom_proof for x in ("ck_c06_dr_custom_code","ck_c06_ourc_custom_intent","REGEXP_LIKE","BETWEEN 16 AND 38")) and
+         "REGEXP_LIKE(SUBSTRING(role.role_code,15)" in custom_reader and
+         "C06RegisteredRoleCode.IsCustom(customCode)" in owner_catalog and
+         "catalog.Items.Count>1" in admin_http and "custom role retirement commits separately" in role_tests and
+         "C06 custom role registration and retirement" in owner_spec,
+         "custom registry exact syntax, constrained read, MFA lifecycle and UI evidence required")
     print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
+
+# Exact reviewed successor edits to files that predate C06-11.
+HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].append(["                if (fields.Count != expectedFields.Length) return Results.BadRequest();","                if (fields.Count != expectedFields.Length &&\n                    !(ownerAdmin && operation == \"owner/roles/catalog\" && fields.Count == 0)) return Results.BadRequest();\n                if (ownerAdmin && operation == \"owner/roles/catalog\" &&\n                    !C06OwnerAdminHttpContract.IsValidCatalogRequest(fields)) return Results.BadRequest();"])
+HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].append(["  async ownerRoleCatalog():Promise<readonly OwnerRoleChoice[]>{\n    return decodeOwnerRoleCatalog(await this.ownerRolePost('catalog',{}));\n  }","  async ownerRoleCatalog(roleCode?:string):Promise<readonly OwnerRoleChoice[]>{\n    return decodeOwnerRoleCatalog(await this.ownerRolePost('catalog',roleCode===undefined?{}:{roleCode}),roleCode);\n  }"])
 
 if __name__=="__main__":
     main()

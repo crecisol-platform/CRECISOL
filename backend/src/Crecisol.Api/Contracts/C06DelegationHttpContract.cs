@@ -1,5 +1,6 @@
 using System.Globalization;
 using Crecisol.Application.Identity;
+using Crecisol.Domain.Authorization;
 
 namespace Crecisol.Api.Contracts;
 
@@ -61,7 +62,7 @@ public static class C06DelegationHttpContract
         if(operation=="delegation/inspect")
         {
             if(result.Value is not C06DelegationInspection inspection ||
-               inspection.RoleCode is not ("tenant-staff" or "tenant-viewer" or "tenant-branch-manager") ||
+               !C06RegisteredRoleCode.IsValid(inspection.RoleCode) ||
                inspection.RoleRevision is <=0 or long.MaxValue ||
                inspection.MembershipRevision is <=0 or long.MaxValue ||
                inspection.CeilingRevision is <=0 or long.MaxValue ||

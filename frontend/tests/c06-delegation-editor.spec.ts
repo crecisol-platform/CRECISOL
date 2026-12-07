@@ -245,7 +245,8 @@ test('C06 owner role decoder accepts exact intents and rejects malformed catalog
 });
 
 async function setupOwner(page:Page,mode:'ok'|'denied'|'malformed'|'confirm-denied'='ok'){
-  let choices:readonly OwnerRoleChoice[]=[ownerChoice,ownerRetire];
+  const customChoice:OwnerRoleChoice={...ownerChoice,roleId:'69000000-1111-4111-8111-111111111111',roleCode:'tenant-custom-operaciones'};
+  let choices:readonly OwnerRoleChoice[]=[ownerChoice,ownerRetire,customChoice];
   const writes:Array<Record<string,string>>=[];
   await page.route('**/api/v1/**',route=>route.fulfill({status:404,body:''}));
   await page.route('**/api/v1/identity/browser/restore',route=>route.fulfill({json:{
@@ -253,9 +254,12 @@ async function setupOwner(page:Page,mode:'ok'|'denied'|'malformed'|'confirm-deni
   }}));
   await page.route('**/api/v1/identity/sessions/keepalive',route=>route.fulfill({json:{accepted:true}}));
   await page.route('**/api/v1/identity/owner/roles/catalog',route=>{
-    expect(route.request().postDataJSON()).toEqual({});
+    const body=route.request().postDataJSON();
+    const custom=Object.hasOwn(body,'roleCode');
+    expect(body).toEqual(custom?{roleCode:'tenant-custom-operaciones'}:{});
     if(mode==='denied')return route.fulfill({status:401,body:''});
-    return route.fulfill({json:{items:mode==='malformed'?[{...ownerChoice,roleCode:'tenant-owner'}]:choices}});
+    const visible=custom?choices.filter(c=>c.roleCode===body.roleCode):choices.filter(c=>!c.roleCode.startsWith('tenant-custom-'));
+    return route.fulfill({json:{items:mode==='malformed'?[{...ownerChoice,roleCode:'tenant-owner'}]:visible}});
   });
   await page.route('**/api/v1/identity/owner/roles/prepare',route=>{
     const body=route.request().postDataJSON();writes.push(body);
@@ -681,4 +685,41 @@ test('C06 owner ceiling does not preselect power and disables unapproved faculty
   await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
   await expect(dialog.getByLabel('Código de seis dígitos')).toBeVisible();
   expect(writes).toHaveLength(1);expect(writes[0].mayAssign).toBe('true');expect(writes[0].mayRevoke).toBe('false');
+});
+
+test('C06 custom role catalog rejects substitution and namespace confusion',()=>{
+  const choice={...ownerChoice,roleCode:'tenant-custom-operaciones'};
+  expect(decodeOwnerRoleCatalog({items:[choice]},choice.roleCode)).toHaveLength(1);
+  expect(()=>decodeOwnerRoleCatalog({items:[choice]})).toThrow('delegation_invalid');
+  expect(()=>decodeOwnerRoleCatalog({items:[choice]},'tenant-custom-otro')).toThrow('delegation_invalid');
+  expect(()=>decodeOwnerRoleCatalog({items:[choice,choice]},choice.roleCode)).toThrow('delegation_invalid');
+  for(const invalid of ['tenant-custom-a','tenant-custom-Admin','tenant-custom-9abc','tenant-custom-a_b','tenant-custom-ab\n','tenant-custom-'+ 'a'.repeat(25)])
+    expect(()=>decodeInspection({...rev(true),roleCode:invalid})).toThrow('delegation_invalid');
+});
+for(const viewport of sizes)test('C06 custom role registration and retirement '+viewport.width,async({page},info)=>{
+  await page.setViewportSize(viewport);const writes=await setupOwner(page);
+  const section=page.getByRole('region',{name:'Administración de roles'});
+  await section.getByRole('button',{name:'Gestionar roles'}).click();
+  await section.getByLabel('Nombre corto del rol personalizado').fill('operaciones');
+  await section.getByRole('button',{name:'Consultar rol personalizado'}).click();
+  await expect(section.getByRole('button',{name:'Revisar registro de Personalizado · operaciones'})).toBeVisible();
+  await capture(page,info,'owner-role-custom-catalog-'+viewport.width);
+  await section.getByRole('button',{name:'Revisar registro de Personalizado · operaciones'}).click();
+  const dialog=page.getByRole('dialog',{name:'Revisión de rol'});
+  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await dialog.getByLabel('Código de seis dígitos').fill('123456');
+  await dialog.getByRole('button',{name:'Confirmar registro'}).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(section.getByRole('button',{name:'Revisar retiro de Personalizado · operaciones'})).toBeVisible();
+  await section.getByRole('button',{name:'Revisar retiro de Personalizado · operaciones'}).click();
+  await dialog.getByRole('button',{name:'Preparar confirmación'}).click();
+  await dialog.getByLabel('Código de seis dígitos').fill('123456');
+  await dialog.getByRole('button',{name:'Confirmar retiro'}).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(section.getByText('Sin acciones autorizadas')).toBeVisible();
+  expect(writes).toHaveLength(4);
+  expect(writes.map(w=>w.roleCode)).toEqual(Array(4).fill('tenant-custom-operaciones'));
+  await section.getByRole('button',{name:'Ver roles predefinidos'}).click();
+  await expect(section.getByRole('button',{name:'Revisar registro de Consulta'})).toBeVisible();
+  await expect(section.getByText('Personalizado · operaciones',{exact:true})).toHaveCount(0);
 });

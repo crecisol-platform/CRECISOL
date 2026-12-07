@@ -251,6 +251,10 @@ on:
       - 'database/migrations/053_c06_root_approved_request.down.sql'
       - 'database/migrations/054_c06_privacy_independent_authority.sql'
       - 'database/migrations/054_c06_privacy_independent_authority.down.sql'
+      - 'database/migrations/055_c06_custom_role_registry.sql'
+      - 'database/migrations/055_c06_custom_role_registry.down.sql'
+      - 'database/migrations/056_c06_custom_role_confirmation.sql'
+      - 'database/migrations/056_c06_custom_role_confirmation.down.sql'
 permissions:
   contents: read
 jobs:

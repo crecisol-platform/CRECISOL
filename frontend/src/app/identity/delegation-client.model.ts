@@ -5,8 +5,17 @@ export interface DelegationSelection {
   readonly branchId: string; readonly resourceId: string;
   readonly membershipId: string; readonly roleId: string;
 }
+export type RegisteredRoleCode='tenant-staff'|'tenant-viewer'|'tenant-branch-manager'|`tenant-custom-${string}`;
+const builtInRoleCode=(v:unknown):v is 'tenant-staff'|'tenant-viewer'|'tenant-branch-manager'=>
+  v==='tenant-staff'||v==='tenant-viewer'||v==='tenant-branch-manager';
+export function isCustomRoleCode(v:unknown):v is `tenant-custom-${string}`{
+  if(typeof v!=='string'||!v.startsWith('tenant-custom-')||v.length<16||v.length>38)return false;
+  const suffix=v.slice(14);
+  return /^[a-z]/.test(suffix)&&!/[^a-z0-9]/.test(suffix);
+}
+const registeredRoleCode=(v:unknown):v is RegisteredRoleCode=>builtInRoleCode(v)||isCustomRoleCode(v);
 export interface DelegationInspection {
-  readonly roleCode: 'tenant-staff' | 'tenant-viewer' | 'tenant-branch-manager';
+  readonly roleCode: RegisteredRoleCode;
   readonly roleRevision: string; readonly membershipRevision: string;
   readonly ceilingRevision: string; readonly grantRevision: string;
   readonly canAssign: boolean; readonly canRevoke: boolean;
@@ -50,7 +59,7 @@ function exact(value: unknown, keys: readonly string[]): Record<string, unknown>
 }
 export function decodeInspection(value: unknown): DelegationInspection {
   const r = exact(value, ['roleCode','roleRevision','membershipRevision','ceilingRevision','grantRevision','canAssign','canRevoke','maxExpiresAtUtc']);
-  if (typeof r['roleCode'] !== 'string' || !['tenant-staff','tenant-viewer','tenant-branch-manager'].includes(r['roleCode']) ||
+  if (!registeredRoleCode(r['roleCode']) ||
       !revision(r['roleRevision']) || !revision(r['membershipRevision']) || !revision(r['ceilingRevision']) ||
       typeof r['canAssign'] !== 'boolean' || typeof r['canRevoke'] !== 'boolean' || r['canAssign'] === r['canRevoke'] ||
       !cycleRevision(r['grantRevision'], r['canAssign']) ||
@@ -93,6 +102,7 @@ export function delegationRoleLabel(role: DelegationInspection['roleCode']): str
     case 'tenant-staff': return 'Colaborador';
     case 'tenant-viewer': return 'Consulta';
     case 'tenant-branch-manager': return 'Responsable de sucursal';
+    default:return isCustomRoleCode(role)?'Personalizado · '+role.slice(14):'Rol no disponible';
   }
 }
 export function delegationKey(row: DelegationSelection): string {
@@ -111,9 +121,11 @@ export interface OwnerRoleChoice {
   readonly roleId:string; readonly roleCode:DelegationInspection['roleCode'];
   readonly command:'create'|'retire'; readonly expectedRevision:'0'|'1';
 }
-export function decodeOwnerRoleCatalog(value:unknown):readonly OwnerRoleChoice[] {
+export function decodeOwnerRoleCatalog(value:unknown,requestedCode?:string):readonly OwnerRoleChoice[] {
   const r=exact(value,['items']);
-  if(!Array.isArray(r['items'])||r['items'].length>3)throw new Error('delegation_invalid');
+  if((requestedCode!==undefined&&!isCustomRoleCode(requestedCode))||
+     !Array.isArray(r['items'])||r['items'].length>3||
+     (requestedCode!==undefined&&r['items'].length>1))throw new Error('delegation_invalid');
   const codes=new Set<string>(),ids=new Set<string>();
   const choices=r['items'].map(item=>{
     const c=exact(item,['authorityId','approvalReference','authorityRevision','entitlementRevision',
@@ -121,7 +133,7 @@ export function decodeOwnerRoleCatalog(value:unknown):readonly OwnerRoleChoice[]
     const authority=c['authorityId'],approval=c['approvalReference'],id=c['roleId'],role=c['roleCode'],er=c['entitlementRevision'];
     if(!guid(authority)||!guid(approval)||authority.toLowerCase()===approval.toLowerCase()||
        !guid(id)||ids.has(id.toLowerCase())||
-       typeof role!=='string'||!['tenant-staff','tenant-viewer','tenant-branch-manager'].includes(role)||codes.has(role)||
+       !registeredRoleCode(role)||(requestedCode===undefined?!builtInRoleCode(role):role!==requestedCode)||codes.has(role)||
        c['authorityRevision']!=='1'||typeof er!=='string'||!/^[1-9][0-9]{0,18}$/.test(er)||BigInt(er)>9223372036854775807n||
        (c['command']!=='create'&&c['command']!=='retire')||c['expectedRevision']!==(c['command']==='create'?'0':'1'))
       throw new Error('delegation_invalid');

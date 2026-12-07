@@ -420,7 +420,10 @@ public static class OperationalIdentityModule
                         !fields.TryAdd(property.Name, property.Value.GetString()!) ||
                         fields[property.Name].Length < 1 ||
                         fields[property.Name].Length > (property.Name is "response" or "pixels" ? 24000 : 512)) return Results.BadRequest();
-                if (fields.Count != expectedFields.Length) return Results.BadRequest();
+                if (fields.Count != expectedFields.Length &&
+                    !(ownerAdmin && operation == "owner/roles/catalog" && fields.Count == 0)) return Results.BadRequest();
+                if (ownerAdmin && operation == "owner/roles/catalog" &&
+                    !C06OwnerAdminHttpContract.IsValidCatalogRequest(fields)) return Results.BadRequest();
                 foreach (var (name, value) in fields)
                 {
                     if ((name is "challenge" or "token") && (value.Length != 64 || !value.All(Uri.IsHexDigit))) return Results.BadRequest();

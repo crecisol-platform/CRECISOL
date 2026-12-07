@@ -72,7 +72,10 @@ public sealed partial class MySqlOperationalIdentityFlow
               AND ia.security_revision=a.issuer_account_revision AND ia.account_state=1
               AND ia.mailbox_verified_at_utc IS NOT NULL
               AND role.revision=g.role_revision AND role.retired_at_utc IS NULL
-              AND role.role_code IN('tenant-staff','tenant-viewer','tenant-branch-manager')
+              AND (role.role_code IN ('tenant-staff','tenant-viewer','tenant-branch-manager') OR
+      (CHAR_LENGTH(role.role_code) BETWEEN 16 AND 38 AND LEFT(role.role_code,14)='tenant-custom-'
+       AND ASCII(SUBSTRING(role.role_code,15,1)) BETWEEN 97 AND 122
+       AND NOT REGEXP_LIKE(SUBSTRING(role.role_code,15),'[^a-z0-9]','c')))
               AND role.created_at_utc<=UTC_TIMESTAMP(6)
               AND c.revision=g.ceiling_revision AND c.may_assign=1 AND c.revoked_at_utc IS NULL
               AND c.valid_from_utc<=UTC_TIMESTAMP(6) AND c.valid_until_utc>UTC_TIMESTAMP(6)

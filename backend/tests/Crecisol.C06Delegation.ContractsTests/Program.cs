@@ -72,6 +72,12 @@ void Allow(C06LockedDelegationEvidence e,C06DelegationCommand command,long expec
 Allow(a,C06DelegationCommand.Assign,0,1,"owner with explicit exact ceiling and bound proof");
 Allow(a with { ActorRoleCode="tenant-admin",ActorEffectiveRead=OwnRead("tenant-admin") },C06DelegationCommand.Assign,0,1,"admin requires same explicit ceiling");
 Allow(r,C06DelegationCommand.Revoke,1,2,"owner revokes exact current grant");
+Allow(a with {TargetRoleCode="tenant-custom-operaciones"},C06DelegationCommand.Assign,0,1,"registered custom role receives exact bounded assignment");
+Allow(r with {TargetRoleCode="tenant-custom-operaciones"},C06DelegationCommand.Revoke,1,2,"registered custom role receives exact bounded revocation");
+Deny(a with {TargetRoleCode="tenant-custom-operaciones",RoleActive=false},"retired custom role cannot receive access");
+Deny(a with {TargetRoleCode="tenant-custom-operaciones",CommercialAccessVerified=false},"custom role cannot bypass independent entitlement");
+foreach(var invalidRole in new[]{"tenant-custom-","tenant-custom-a","tenant-custom-9abc","tenant-custom-Admin","tenant-custom-a_b","tenant-custom-ab\n","tenant-custom-"+new string('a',25),"tenant-custom-área"})
+    Deny(a with {TargetRoleCode=invalidRole},"invalid custom registry code denied");
 Allow(r with { SubjectMembershipActive=false },C06DelegationCommand.Revoke,1,2,"revocation can close inactive subject");
 Allow(r with { Existing=grant with { UntilUtc=now } },C06DelegationCommand.Revoke,1,2,"revocation can close expired grant");
 Deny(null,"missing evidence");

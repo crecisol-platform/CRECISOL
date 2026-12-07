@@ -288,15 +288,17 @@ internal static class OwnerRoleFlowFixture
             await OwnerReject(emptyFields,HttpStatusCode.Unauthorized,host:"owner-b.example.test",operation:catalog);
             await OwnerReject(emptyFields,HttpStatusCode.BadRequest,csrf:false,operation:catalog);
             await OwnerReject(new Dictionary<string,string>{{"tenantId",Id("22").ToString("D")}},HttpStatusCode.BadRequest,operation:catalog);
-            async Task<Dictionary<string,string>[]> RoleChoices()
+            async Task<Dictionary<string,string>[]> RoleChoices(string? customCode=null)
             {
-                var result=await OwnerHttp(catalog,emptyFields);
+                var result=await OwnerHttp(catalog,customCode is null?emptyFields:new Dictionary<string,string>{{"roleCode",customCode}});
                 Check(result.Allowed&&result.Value is JsonElement,"authorized owner role catalog receipt");
                 var value=(JsonElement)result.Value!;
                 Check(value.EnumerateObject().Select(p=>p.Name).SequenceEqual(new[]{"items"}),"catalog has only bounded choices");
                 var choices=value.GetProperty("items").EnumerateArray().Select(row=>row.EnumerateObject()
                     .ToDictionary(p=>p.Name,p=>p.Value.GetString()!,StringComparer.Ordinal)).ToArray();
-                Check(choices.Length<=3&&choices.Select(x=>x["roleCode"]).Distinct(StringComparer.Ordinal).Count()==choices.Length&&
+                Check(choices.Length<=(customCode is null?3:1)&&
+                    (customCode is null||choices.All(x=>x["roleCode"]==customCode))&&
+                    choices.Select(x=>x["roleCode"]).Distinct(StringComparer.Ordinal).Count()==choices.Length&&
                     choices.All(x=>x.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(create.Keys)),
                     "catalog exposes only exact distinct role intents");
                 return choices;
@@ -438,12 +440,36 @@ internal static class OwnerRoleFlowFixture
                 "concurrent role CAS creates exactly one active role");
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=@u AND role_id=@r AND revision=1",("u",foreign),("r",Key(role))))==1,
                 "colliding foreign role unchanged");
+            // Additional complete custom lifecycle; preserve the three legacy events.
+            const string customCode="tenant-custom-operaciones";
+            var customFields=new Dictionary<string,string>{{"roleCode",customCode}};
+            await OwnerReject(customFields,HttpStatusCode.Unauthorized,who:2,operation:catalog);
+            await OwnerReject(customFields,HttpStatusCode.Unauthorized,host:"owner-b.example.test",operation:catalog);
+            await OwnerReject(new Dictionary<string,string>{{"roleCode","tenant-admin"}},HttpStatusCode.BadRequest,operation:catalog);
+            await OwnerReject(new Dictionary<string,string>{{"roleCode","tenant-custom-Admin"}},HttpStatusCode.BadRequest,operation:catalog);
+            var customChoice=(await RoleChoices(customCode)).Single();
+            Check(customChoice["command"]=="create"&&customChoice["expectedRevision"]=="0"&&
+                (await RoleChoices()).All(x=>x["roleCode"]!=customCode),"custom role discovery exact and not an unbounded directory");
+            var customId=Guid.Parse(customChoice["roleId"]);
+            var customChallenge=((JsonElement)(await OwnerHttp(prepare,customChoice)).Value!).GetProperty("challenge").GetString()!;
+            await Deny(confirm,Confirm(Change(customChoice,"roleCode","tenant-custom-otro"),customChallenge,Code()),"custom code substitution cannot consume MFA");
+            var customProof=await FreshCode(await AcceptedStep());
+            Receipt(await OwnerHttp(confirm,Confirm(customChoice,customChallenge,customProof.Value)),"1","created",customId);
+            await VerifyCommit(customId,1,customProof.Step,4,beforeAudits+4,"custom role created with independent approval and consumed MFA");
+            var customRetire=(await RoleChoices(customCode)).Single();
+            Check(customRetire["roleId"]==customId.ToString("D")&&customRetire["command"]=="retire","custom role retirement exact identity");
+            var customRetireChallenge=((JsonElement)(await OwnerHttp(prepare,customRetire)).Value!).GetProperty("challenge").GetString()!;
+            var customRetireProof=await FreshCode(await AcceptedStep());
+            Receipt(await OwnerHttp(confirm,Confirm(customRetire,customRetireChallenge,customRetireProof.Value)),"2","retired",customId);
+            await VerifyCommit(customId,2,customRetireProof.Step,5,beforeAudits+5,"custom role retirement commits separately and preserves history");
+            Check((await RoleChoices(customCode)).Length==0,"retired custom role is terminal");
+            await Deny(prepare,customChoice,"custom role cannot revive");
             Check(Convert.ToInt64(await Scalar("SELECT COUNT(*) FROM c06_delegation_grant"))==0,"role administration grants no private access");
             Check(await Exec("""
                 UPDATE c06_owner_admin_authority SET revision=2,revoked_at_utc=UTC_TIMESTAMP(6)
                 WHERE tenant_id=@t AND authority_id=@id AND revision=1
                 """,("t",t),("id",Key(authority)))==1,"fixture withdraws final independent role approval");
-            Check((await RoleChoices()).Length==0&&await Events()==3&&await Consumed()==3&&await AcceptedStep()==raceProof.Step,
+            Check((await RoleChoices()).Length==0&&(await RoleChoices(customCode)).Length==0&&await Events()==5&&await Consumed()==5&&await AcceptedStep()==customRetireProof.Step,
                 "catalog without live approval returns no choices and changes no authority or MFA");
             await OwnerReject(retire,HttpStatusCode.Unauthorized,operation:prepare);
             Console.WriteLine($"PASS C06-11 OWNER ROLE FLOW MYSQL checks={checks}; real C05 MFA; isolated browser/bearer create/retire, rollback and audit; no normative route");
