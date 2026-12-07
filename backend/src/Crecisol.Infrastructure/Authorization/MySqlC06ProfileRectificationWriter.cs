@@ -93,7 +93,7 @@ internal sealed class MySqlC06ProfileRectificationWriter(MySqlConnection connect
         if(before is null)return null;
         var b=verified.Binding;
         var source=new C06ProfileRectificationSource(scope,b.Plan,b.Target,b.Handler,b.PlanApprovalEvidenceId,
-            b.TargetVerificationEvidenceId,b.ReplacementEvidenceId,before,replacement.Value,evidence.NowUtc,true);
+            b.TargetVerificationEvidenceId,b.ReplacementEvidenceId,before,replacement.Value,evidence.NowUtc,true,replacement.PreferencePatch);
         return new(old,before,source,verified);
     }
 

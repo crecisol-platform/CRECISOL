@@ -1,4 +1,5 @@
 using Crecisol.Application.Identity;
+using Crecisol.Domain.Authorization;
 
 namespace Crecisol.Api.Contracts;
 
@@ -15,7 +16,7 @@ public static class C06OwnerAdminHttpContract
         "mayAssign","mayRevoke","expiresAtUtc","rootApprovalReference","sourceGrantId","sourceRevision","priorIssueEventId"];
     private static readonly IReadOnlyDictionary<string,string[]> Fields=new Dictionary<string,string[]>(StringComparer.Ordinal)
     {
-        ["owner/roles/catalog"]=[],
+        ["owner/roles/catalog"]=["roleCode"],
         ["owner/roles/prepare"]=RoleIntent,
         ["owner/roles/confirm"]=[..RoleIntent,"challenge","code"],
         ["owner/ceilings/catalog"]=["cursor"],
@@ -36,6 +37,12 @@ public static class C06OwnerAdminHttpContract
         fields=Fields.TryGetValue(operation,out var found)?found.ToArray():null;
         return fields is not null;
     }
+
+    // Empty request preserves the predefined catalogue; a custom request
+    // is a single exact identifier, never a prefix search or a directory.
+    public static bool IsValidCatalogRequest(IReadOnlyDictionary<string,string> fields)=>
+        fields.Count==0||(fields.Count==1&&fields.TryGetValue("roleCode",out var code)&&
+            C06RegisteredRoleCode.IsCustom(code));
 
     private static bool PositiveRevision(string? value)=>
         value is not null&&long.TryParse(value,System.Globalization.NumberStyles.None,
@@ -58,14 +65,20 @@ public static class C06OwnerAdminHttpContract
         OperationalIdentityResult result,out OperationalIdentityResult safe)
     {
         safe=new(false);
-        if(!Fields.TryGetValue(operation,out var names)||intent.Count!=names.Length||
-           names.Any(n=>!intent.ContainsKey(n)))return false;
+        if(!Fields.TryGetValue(operation,out var names))return false;
+        if(operation=="owner/roles/catalog")
+        {
+            if(!IsValidCatalogRequest(intent))return false;
+        }
+        else if(intent.Count!=names.Length||names.Any(n=>!intent.ContainsKey(n)))return false;
         if(!result.Allowed)return true;
         if(result.SessionIdleMinutes is not (>=5 and <=120)||
            result.SessionExpiresAtUtc is not {} sessionUntil||sessionUntil.Offset!=TimeSpan.Zero)return false;
         if(operation=="owner/roles/catalog")
         {
-            if(result.Value is not C06OwnerRoleCatalog catalog||catalog.Items is null||catalog.Items.Count>3)return false;
+            var requested=intent.TryGetValue("roleCode",out var code)?code:null;
+            if(result.Value is not C06OwnerRoleCatalog catalog||catalog.Items is null||catalog.Items.Count>3||
+               (requested is not null&&catalog.Items.Count>1))return false;
             var seen=new HashSet<string>(StringComparer.Ordinal);
             var ids=new HashSet<Guid>();
             var items=new List<object>(catalog.Items.Count);
@@ -74,7 +87,7 @@ public static class C06OwnerAdminHttpContract
                 if(item is null||item.AuthorityId==Guid.Empty||item.ApprovalReference==Guid.Empty||
                    item.AuthorityId==item.ApprovalReference||item.RoleId==Guid.Empty||!ids.Add(item.RoleId)||
                    item.AuthorityRevision!="1"||!PositiveRevision(item.EntitlementRevision)||
-                   item.RoleCode is not ("tenant-staff" or "tenant-viewer" or "tenant-branch-manager")||
+                   !(requested is null?C06RegisteredRoleCode.IsBuiltIn(item.RoleCode):item.RoleCode==requested)||
                    !seen.Add(item.RoleCode)||item.Command is not ("create" or "retire")||
                    item.ExpectedRevision!=(item.Command=="create"?"0":"1"))return false;
                 items.Add(new {authorityId=item.AuthorityId,approvalReference=item.ApprovalReference,

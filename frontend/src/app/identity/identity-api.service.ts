@@ -534,8 +534,8 @@ export class IdentityApiService {
       throw new Error('identity_unavailable');
     return response;
   }
-  async ownerRoleCatalog():Promise<readonly OwnerRoleChoice[]>{
-    return decodeOwnerRoleCatalog(await this.ownerRolePost('catalog',{}));
+  async ownerRoleCatalog(roleCode?:string):Promise<readonly OwnerRoleChoice[]>{
+    return decodeOwnerRoleCatalog(await this.ownerRolePost('catalog',roleCode===undefined?{}:{roleCode}),roleCode);
   }
   async ownerRolePrepare(choice:OwnerRoleChoice):Promise<DelegationChallenge>{
     return decodeDelegationChallenge(await this.ownerRolePost('prepare',exactOwnerRoleChoice(choice)));

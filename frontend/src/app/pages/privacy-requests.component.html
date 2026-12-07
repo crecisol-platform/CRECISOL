@@ -118,8 +118,7 @@
                               @if(membershipAccess(); as ownMembership) {
                                 <p class="privacy-kicker" role="status">VERSIÓN AUTORIZADA PARA TU CONSULTA</p>
                                 <dl class="privacy-profile-fields">
-                                  <div><dt>Código de rol</dt><dd class="privacy-id">{{ ownMembership.roleCode }}</dd></div>
-                                  <div><dt>Tipo de perfil (código)</dt><dd>{{ ownMembership.profileKind }}</dd></div>
+                                  <div><dt>Rol registrado</dt><dd>{{ membershipRoleLabel(ownMembership.roleCode) }}</dd></div>
                                   <div><dt>Membresía concedida el</dt><dd><time [attr.datetime]="ownMembership.grantedAtUtc">{{ date(ownMembership.grantedAtUtc) }}</time></dd></div>
                                   <div><dt>Vigencia hasta</dt><dd><time [attr.datetime]="ownMembership.expiresAtUtc">{{ date(ownMembership.expiresAtUtc) }}</time></dd></div>
                                   <div><dt>Último cambio de membresía</dt><dd><time [attr.datetime]="ownMembership.changedAtUtc">{{ date(ownMembership.changedAtUtc) }}</time></dd></div>
@@ -128,7 +127,10 @@
                                 </dl>
                                 <p>Publicado el <time [attr.datetime]="ownMembership.recordedAtUtc">{{ date(ownMembership.recordedAtUtc) }}</time></p>
                                 <p>Estos datos corresponden únicamente a la versión autorizada de tu membresía en esta empresa. No constituyen una entrega integral de datos ni cierran tu solicitud.</p>
-                                <details><summary>Ver referencia de publicación</summary><dl>
+                                <details><summary>Ver códigos y referencia de publicación</summary>
+                                <p>Los códigos identifican el registro autorizado; no conceden permisos adicionales.</p><dl>
+                                  <div><dt>Código de rol</dt><dd class="privacy-id">{{ ownMembership.roleCode }}</dd></div>
+                                  <div><dt>Tipo de perfil (código registrado)</dt><dd>{{ ownMembership.profileKind }}</dd></div>
                                   <div><dt>Publicación</dt><dd class="privacy-id">{{ ownMembership.publicationId }}</dd></div>
                                   <div><dt>Revisión</dt><dd>{{ ownMembership.revision }}</dd></div>
                                 </dl></details>

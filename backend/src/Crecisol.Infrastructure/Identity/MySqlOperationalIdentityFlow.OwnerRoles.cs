@@ -27,7 +27,7 @@ public sealed partial class MySqlOperationalIdentityFlow
         if(!Guid.TryParseExact(r.Fields["authorityId"],"D",out var authority)||authority==Guid.Empty||
            !Guid.TryParseExact(r.Fields["approvalReference"],"D",out var approval)||approval==Guid.Empty||
            !Guid.TryParseExact(r.Fields["roleId"],"D",out var role)||role==Guid.Empty||
-           r.Fields["roleCode"] is not ("tenant-staff" or "tenant-viewer" or "tenant-branch-manager"))return null;
+           !C06RegisteredRoleCode.IsValid(r.Fields["roleCode"]))return null;
         static long Revision(string value)=>long.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out var n)&&
             n>=0&&value==n.ToString(CultureInfo.InvariantCulture)?n:-1;
         var revision=Revision(r.Fields["authorityRevision"]);var entitlement=Revision(r.Fields["entitlementRevision"]);
@@ -71,9 +71,11 @@ public sealed partial class MySqlOperationalIdentityFlow
         Dictionary<string,object> account,Dictionary<string,object> member,Dictionary<string,object> session,
         Dictionary<string,object> sessionFactor,int idle,OperationalIdentityRequest r,CancellationToken ct)
     {
+        var customCode=r.Fields.TryGetValue("roleCode",out var requestedCode)?requestedCode:null;
         if(Environment.GetEnvironmentVariable("CRECISOL_C06_OWNER_ROLE_LAB_ENABLED")!="true"||
            !r.Host.EndsWith(".example.test",StringComparison.Ordinal)||!u.VerifiedActor||u.VerifiedHost is null||
-           Text(member,"role_code") is not ("OWNER" or "tenant-owner")||r.Fields.Count!=0||
+           Text(member,"role_code") is not ("OWNER" or "tenant-owner")||
+           (r.Fields.Count!=0&&(r.Fields.Count!=1||!C06RegisteredRoleCode.IsCustom(customCode)))||
            !await HasCurrentTerms(u,tenant,actor))return new(false);
         var stepFactor=await u.One("""
             SELECT factor_id,factor_revision FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_kind=1
@@ -122,7 +124,8 @@ public sealed partial class MySqlOperationalIdentityFlow
         var create=await Source(C06RoleAdminCommand.Create);
         var retire=await Source(C06RoleAdminCommand.Retire);
         var items=new List<C06OwnerRoleChoice>(3);
-        foreach(var code in new[]{"tenant-staff","tenant-viewer","tenant-branch-manager"})
+        var codes=customCode is null?new[]{"tenant-staff","tenant-viewer","tenant-branch-manager"}:new[]{customCode};
+        foreach(var code in codes)
         {
             ct.ThrowIfCancellationRequested();
             var role=OwnerRoleRow(await u.One("""

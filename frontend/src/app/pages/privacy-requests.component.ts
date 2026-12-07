@@ -4,7 +4,7 @@ import { identityDateLabel, identityReferenceLabel } from '../identity/identity-
 import { privacyRightOptions,privacyCategoryOptions,privacyRightLabel,privacyCategoryLabel,isPrivacyRight,isPrivacyCategory,
   type PrivacyIntent,type PrivacyReceipt,type PrivacyRight } from '../identity/privacy-request-client.model';
 import type { DelegationChallenge } from '../identity/delegation-client.model';
-import { privacyNoticeLabel,type PrivacyNoticeReceipt,type RectificationReceipt,type PhotoMinimizationReceipt,type PhotoRestrictionReceipt,type PrivacyIdentityMembershipAccess } from '../identity/privacy-notice-client.model';
+import { privacyNoticeLabel,privacyMembershipRoleLabel,type PrivacyNoticeReceipt,type RectificationReceipt,type PhotoMinimizationReceipt,type PhotoRestrictionReceipt,type PrivacyIdentityMembershipAccess } from '../identity/privacy-notice-client.model';
 import type { PrivacyProfileAccess } from '../identity/privacy-profile-access-client.model';
 import { InstitutionalModalComponent } from '../ui/institutional-modal/institutional-modal.component';
 import { InstitutionalStateComponent } from '../ui/institutional-system';
@@ -34,6 +34,7 @@ export class PrivacyRequestsComponent implements OnDestroy {
   readonly notice=signal<PrivacyNoticeReceipt|null>(null);
   readonly noticeStatus=signal<'idle'|'loading'|'ready'|'unavailable'>('idle');
   readonly noticeLabel=privacyNoticeLabel;
+  readonly membershipRoleLabel=privacyMembershipRoleLabel;
   private noticeEpoch=0;
   readonly profileRequestId=signal<string|null>(null);
   readonly profileAccess=signal<PrivacyProfileAccess|null>(null);

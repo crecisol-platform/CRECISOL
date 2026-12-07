@@ -14,6 +14,21 @@
         <div><strong #roleCatalogHeading tabindex="-1">Acciones disponibles</strong><p>Solo se muestran acciones con aprobación vigente.</p></div>
         <button class="delegation-secondary" type="button" (click)="load()" [disabled]="busy() || status() === 'loading'">Actualizar roles</button>
       </div>
+      @if (opened()) {
+        <form class="delegation-form" (submit)="consultCustomRole($event)">
+          <label for="owner-custom-role">Nombre corto del rol personalizado</label>
+          <input class="cs-ui-control" id="owner-custom-role" name="roleSlug" type="text"
+            required minlength="2" maxlength="24" pattern="[a-z][a-z0-9]{1,23}"
+            autocomplete="off" autocapitalize="none" spellcheck="false"
+            [value]="customRoleCode()?.slice(14) ?? ''"
+            aria-describedby="owner-custom-role-help" [disabled]="busy() || status() === 'loading' || !!selected()">
+          <p id="owner-custom-role-help" class="delegation-help">Usa de 2 a 24 letras minúsculas o números, comenzando por una letra. Ejemplo: operaciones. El rol nace sin permisos.</p>
+          <button class="delegation-secondary" type="submit" [disabled]="busy() || status() === 'loading' || !!selected()">Consultar rol personalizado</button>
+          @if (customRoleCode()) {
+            <button class="delegation-secondary" type="button" (click)="showBuiltInRoles()" [disabled]="busy() || status() === 'loading' || !!selected()">Ver roles predefinidos</button>
+          }
+        </form>
+      }
       @if (message()) { <p class="delegation-success" role="status">{{ message() }}</p> }
       @switch (status()) {
         @case ('loading') {

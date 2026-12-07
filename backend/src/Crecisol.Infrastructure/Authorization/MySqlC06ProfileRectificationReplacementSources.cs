@@ -39,7 +39,7 @@ internal sealed class C06VerifiedProfileReplacement
     // evidence. Prepare must have no consumed proof; confirm must have one.
     // The caller must still verify the old plaintext, apply CAS and commit
     // MFA, effect, audit and publication atomically. Never return to HTTP.
-    internal PrivateDisplayName? OpenAuthorized(MySqlConnection callerConnection,MySqlTransaction callerTransaction,
+    internal C06ApprovedProfileReplacement? OpenAuthorized(MySqlConnection callerConnection,MySqlTransaction callerTransaction,
         C06LockedPrivacyResolutionEvidence? evidence,bool afterMfa,long commitmentKeyVersion,
         ReadOnlySpan<byte> commitmentKey,ReadOnlySpan<byte> currentProfile,
         ReadOnlySpan<byte> currentPhoto,long replacementKeyVersion,ReadOnlySpan<byte> replacementKey)
@@ -103,7 +103,7 @@ internal sealed class MySqlC06ProfileRectificationReplacementSources(MySqlConnec
         if(!await row.ReadAsync(ct))return null;
         var keyVersion=row.GetInt64(0);var envelope=(byte[])row.GetValue(1);
         var recorded=new DateTimeOffset(DateTime.SpecifyKind(row.GetDateTime(2),DateTimeKind.Utc));
-        if(keyVersion<=0||envelope.Length!=C06ProfileRectificationReplacementEnvelope.EnvelopeLength||envelope[0]!=1||
+        if(keyVersion<=0||envelope.Length!=C06ProfileRectificationReplacementEnvelope.EnvelopeLength||envelope[0] is not (1 or 2)||
            recorded<source.RecordedAtUtc||recorded>now||await row.ReadAsync(ct)||
            !source.MatchesCiphertexts(commitmentKeyVersion,commitmentKey.Span,currentProfile.Span,currentPhoto.Span,envelope))return null;
         return new(source,envelope,keyVersion,now,connection,transaction);

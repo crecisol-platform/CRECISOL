@@ -222,6 +222,7 @@ public static class C06PrivacyResolutionPolicy
         if(auth.Scope!=s||!Version(i.Authority)||auth.Version!=i.Authority||!auth.CurrentApproved||
            auth.ApprovalEvidenceId==Guid.Empty||auth.Actor!=e.Identity.ActorId||
            auth.Actor==s.Subject||auth.Actor==a.Reviewer||auth.Actor==t.Reviewer||
+           auth.Version.Id==a.AuthorityId||auth.Version.Id==t.AuthorityId||
            auth.MembershipId!=e.Identity.MembershipId||auth.MembershipId==a.ReviewerMembershipId||
            auth.MembershipId==t.ReviewerMembershipId||auth.AccountRevision!=e.Identity.AccountRevision||
            auth.MembershipRevision!=e.Identity.MembershipRevision||auth.RevokedAtUtc is not null||

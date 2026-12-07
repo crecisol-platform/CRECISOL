@@ -104,10 +104,7 @@ public static class C06OwnerAdministrationPolicy
 {
     private const C06OwnerAdminActions RoleActions=C06OwnerAdminActions.CreateRole|C06OwnerAdminActions.RetireRole;
     private const C06OwnerAdminActions CeilingActions=C06OwnerAdminActions.IssueCeiling|C06OwnerAdminActions.RevokeCeiling;
-    // Match migration 024 exactly. Custom/general roles need an independently
-    // approved catalogue successor; no platform or owner role can be created.
-    private static bool RoleCode(string? code) =>
-        code is "tenant-staff" or "tenant-viewer" or "tenant-branch-manager";
+    // The registry defines role identifiers only, not an inherited grant.
     private static bool Utc(DateTimeOffset value) => value!=default&&value.Offset==TimeSpan.Zero;
     private static bool Window(DateTimeOffset from,DateTimeOffset until,DateTimeOffset now) =>
         Utc(from)&&Utc(until)&&from<=now&&now<until;
@@ -150,7 +147,7 @@ public static class C06OwnerAdministrationPolicy
         var i=e.Intent;var c=e.Context;
         var action=i.Command==C06RoleAdminCommand.Create?C06OwnerAdminActions.CreateRole:C06OwnerAdminActions.RetireRole;
         if(!Common(c,i,action,RoleActions,requireProof)||c.Authority.Scope is not null||
-           c.Authority.MayAssign||c.Authority.MayRevoke||i.RoleId==Guid.Empty||!RoleCode(i.RoleCode))return null;
+           c.Authority.MayAssign||c.Authority.MayRevoke||i.RoleId==Guid.Empty||!C06RegisteredRoleCode.IsValid(i.RoleCode))return null;
         if(i.Command==C06RoleAdminCommand.Create)
         {
             // Both unique keys must have been locked/checked. Retired codes

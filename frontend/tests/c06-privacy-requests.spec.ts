@@ -2,7 +2,7 @@
 import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {decodePrivacyReceipt} from '../src/app/identity/privacy-request-client.model';
-import {decodePrivacyNotice,decodeRectificationReceipt,decodePhotoMinimizationReceipt,decodePhotoRestrictionReceipt,decodePrivacyIdentityMembershipAccess} from '../src/app/identity/privacy-notice-client.model';
+import {decodePrivacyNotice,decodeRectificationReceipt,decodePhotoMinimizationReceipt,decodePhotoRestrictionReceipt,decodePrivacyIdentityMembershipAccess,privacyMembershipRoleLabel} from '../src/app/identity/privacy-notice-client.model';
 import {decodePrivacyProfileAccess} from '../src/app/identity/privacy-profile-access-client.model';
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const requestId='11111111-2222-4333-8444-555555555555';
@@ -691,12 +691,17 @@ for(const viewport of sizes)test('C06 subject membership access responsive '+vie
   const button=section.getByRole('button',{name:'Consultar datos de membresía',exact:true});
   await button.focus();await button.press('Enter');
   const panel=section.getByRole('region',{name:'Respuesta de acceso a tu membresía'});
-  await expect(panel.getByText('MEMBER',{exact:true})).toBeVisible();
+  await expect(panel.getByText('Miembro básico',{exact:true})).toBeVisible();
+  await expect(panel.getByText('MEMBER',{exact:true})).toBeHidden();
+  await expect(panel.getByText('Tipo de perfil (código registrado)',{exact:true})).toBeHidden();
   await expect(panel.getByText(/No constituyen una entrega integral/)).toBeVisible();
   await expect(panel.getByText('Vigencia hasta',{exact:true})).toBeVisible();
   await expect(panel.getByRole('img')).toHaveCount(0);
   await capture(page,info,'privacy-membership-access-'+viewport.width);
-  await panel.getByText('Ver referencia de publicación',{exact:true}).click();
+  await panel.getByText('Ver códigos y referencia de publicación',{exact:true}).click();
+  await expect(panel.getByText('MEMBER',{exact:true})).toBeVisible();
+  await expect(panel.getByText('Tipo de perfil (código registrado)',{exact:true})).toBeVisible();
+  await expect(panel.getByText(String(value.profileKind),{exact:true})).toBeVisible();
   await expect(panel.getByText(publicationId,{exact:true})).toBeVisible();
   await expect(panel.getByText(value.revision,{exact:true})).toBeVisible();
   await capture(page,info,'privacy-membership-access-details-'+viewport.width);
@@ -716,8 +721,17 @@ test('C06 membership denied or malformed response is neutral',async({page},info)
     const panel=section.getByRole('region',{name:'Respuesta de acceso a tu membresía'});
     await expect(panel.getByText(/No hay datos de membresía disponibles/)).toBeVisible();
     await expect(panel.getByText('MEMBER',{exact:true})).toHaveCount(0);
+    await expect(panel.getByText('Miembro básico',{exact:true})).toHaveCount(0);
     await capture(page,info,'privacy-membership-access-'+(malformed?'malformed':'denied'));
     await section.getByRole('button',{name:'Cerrar datos de membresía',exact:true}).click();
     await page.unroute(endpoint);
   }
+});
+
+
+test('C06 membership labels remain presentation only',()=>{
+  expect(privacyMembershipRoleLabel('MEMBER')).toBe('Miembro básico');
+  expect(privacyMembershipRoleLabel('tenant-branch-manager')).toBe('Responsable de sucursal');
+  expect(privacyMembershipRoleLabel('unregistered')).toBe('Rol registrado (consulta el código)');
+  expect(privacyMembershipRoleLabel('<script>')).toBe('Rol registrado (consulta el código)');
 });

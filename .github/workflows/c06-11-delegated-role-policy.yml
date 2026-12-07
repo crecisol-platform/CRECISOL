@@ -241,6 +241,22 @@ on:
       - 'database/migrations/024_c06_delegated_role_ledger.sql'
       - 'database/migrations/024_c06_delegated_role_ledger.down.sql'
       - 'database/tests/c06_11_delegated_role_mysql.sh'
+      - 'qa/c06_08_query_audits.py'
+      - 'qa/c05_operational_flow_e2e.mjs'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceFlow.cs'
+      - 'backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootApprovedRequestSource.cs'
+      - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.RootGovernance.cs'
+      - 'backend/src/Crecisol.Application/Identity/C06RootGovernanceReceipt.cs'
+      - 'database/migrations/053_c06_root_approved_request.sql'
+      - 'database/migrations/053_c06_root_approved_request.down.sql'
+      - 'database/migrations/054_c06_privacy_independent_authority.sql'
+      - 'database/migrations/054_c06_privacy_independent_authority.down.sql'
+      - 'database/migrations/055_c06_custom_role_registry.sql'
+      - 'database/migrations/055_c06_custom_role_registry.down.sql'
+      - 'database/migrations/056_c06_custom_role_confirmation.sql'
+      - 'database/migrations/056_c06_custom_role_confirmation.down.sql'
+      - 'database/migrations/057_c06_profile_rectification_preferences.sql'
+      - 'database/migrations/057_c06_profile_rectification_preferences.down.sql'
 permissions:
   contents: read
 jobs:

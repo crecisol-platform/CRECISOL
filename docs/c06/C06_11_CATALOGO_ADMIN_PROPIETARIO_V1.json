@@ -17,7 +17,18 @@
         "items"
       ],
       "read_only": true,
-      "maximum_items": 3
+      "maximum_items": 3,
+      "optional_request_fields": [
+        "roleCode"
+      ],
+      "custom_role_selector": {
+        "scope": "exact_identifier_current_verified_tenant",
+        "prefix": "tenant-custom-",
+        "suffix_pattern": "[a-z][a-z0-9]{1,23}",
+        "maximum_items": 1,
+        "default_grants": [],
+        "terminal_retirement": true
+      }
     },
     {
       "family": "roles",
@@ -100,5 +111,11 @@
         "status"
       ]
     }
-  ]
+  ],
+  "custom_role_code_support": {
+    "registered_role_only": true,
+    "default_grants": [],
+    "current_effective_action": "identity.private.read",
+    "normative_general_activation": false
+  }
 }

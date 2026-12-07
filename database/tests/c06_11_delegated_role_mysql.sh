@@ -39,9 +39,15 @@ reject() {
     printf 'FAIL C06-11 D wrong SQL rejection: %s (expected %s, actual %s)\n' "$2" "$3" "$(printf '%s' "$error" | grep -oE 'ERROR [0-9]+' | head -n 1 || true)" >&2
     exit 1
   fi
-  if [[ -n "${4:-}" && "$error" != *"\`$4\`"* ]]; then
-    printf 'FAIL C06-11 D wrong constraint: %s (expected %s)\n' "$2" "$4" >&2
-    exit 1
+  if [[ -n "${4:-}" ]]; then
+    # MySQL CHECK diagnostics use single quotes; FK diagnostics use backticks.
+    if [[ "$3" == 3819 ]]; then
+      [[ "$error" == *"Check constraint '$4' is violated."* || "$error" == *"Check constraint \`$4\` is violated."* ]] || {
+        printf 'FAIL C06-11 D wrong constraint: %s (expected %s)\n' "$2" "$4" >&2; exit 1;
+      }
+    elif [[ "$error" != *"\`$4\`"* ]]; then
+      printf 'FAIL C06-11 D wrong constraint: %s (expected %s)\n' "$2" "$4" >&2; exit 1
+    fi
   fi
   rejected=$((rejected+1))
   echo "PASS C06-11 D rejected $2 (MySQL $3)"
@@ -66,6 +72,17 @@ assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='creci
 apply "$DOWN"
 assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='crecisol_c05' AND table_name IN('c06_delegation_role','c06_delegation_ceiling','c06_delegation_grant','c06_delegation_revocation')" "0" "empty isolated migration reversal"
 apply "$UP"
+custom_registry_up="$ROOT/database/migrations/055_c06_custom_role_registry.sql"
+custom_registry_down="$ROOT/database/migrations/055_c06_custom_role_registry.down.sql"
+role_seed_code="tenant-staff"
+if [[ "${C06_DELEGATION_FLOW_TESTS:-0}" == 1 || "${C06_OWNER_ROLE_FLOW_TESTS:-0}" == 1 ]]; then
+  apply "$custom_registry_up"
+  apply "$custom_registry_down"
+  apply "$custom_registry_up"
+fi
+if [[ "${C06_DELEGATION_FLOW_TESTS:-0}" == 1 ]]; then
+  role_seed_code="tenant-custom-operaciones"
+fi
 T="UNHEX(REPEAT('11',16))"
 U="UNHEX(REPEAT('22',16))"
 A="UNHEX(REPEAT('31',16))"
@@ -107,7 +124,7 @@ INSERT INTO c05_identity_membership(tenant_id,membership_id,account_id,membershi
 ($T,$MD,$D,1,'MEMBER',$PAST,UTC_TIMESTAMP(6)+INTERVAL 1 DAY,$PAST);
 INSERT INTO c05_identity_branch VALUES($T,$BR,TRUE),($U,$BR,TRUE),($T,$BR2,TRUE);
 INSERT INTO c05_identity_private_resource VALUES($T,$BR,$RES,$B,1,'SYNTHETIC-A'),($U,$BR,$RES,$C,1,'SYNTHETIC-B'),($T,$BR2,$R2,$D,1,'SYNTHETIC-C');
-INSERT INTO c06_delegation_role VALUES($T,$ROLE,'tenant-staff',1,$PAST,NULL),($U,$ROLE,'tenant-staff',1,$PAST,NULL);
+INSERT INTO c06_delegation_role VALUES($T,$ROLE,'$role_seed_code',1,$PAST,NULL),($U,$ROLE,'tenant-staff',1,$PAST,NULL);
 INSERT INTO c06_delegation_ceiling VALUES($T,$MA,$BR,$RES,$ACTION,1,1,1,$PAST,UTC_TIMESTAMP(6)+INTERVAL 2 HOUR,NULL),($U,$MC,$BR,$RES,$ACTION,1,1,1,$PAST,UTC_TIMESTAMP(6)+INTERVAL 2 HOUR,NULL);"
 assert "SELECT COUNT(*) FROM c06_delegation_ceiling" "2" "colliding tenant scope remains separate"
 
@@ -314,6 +331,10 @@ if [[ "${C06_DELEGATION_FLOW_TESTS:-0}" == 1 ]]; then
   C06_DELEGATION_FIXTURE_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_delegation_fixture_test;Password=$fixture_password;SslMode=None;Pooling=False" \
   C06_DELEGATION_ROLLBACK_DSN="Server=127.0.0.1;Port=$flow_port;Database=crecisol_c05;User ID=c06_delegation_rollback_test;Password=$rollback_password;SslMode=None;Pooling=False" \
     dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj"
+  assert "SELECT role_code FROM c06_delegation_role WHERE tenant_id=$T AND role_id=$ROLE" "tenant-custom-operaciones" "actual delegation flow used a custom registered role"
+  assert "SELECT COUNT(*) FROM c06_delegation_grant WHERE tenant_id=$T AND role_id=$ROLE" "3" "custom role assignments and reissue retained"
+  if error="$(apply "$custom_registry_down" 2>&1)"; then echo "FAIL populated custom role registry reversal" >&2; exit 1; fi
+  [[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 custom role history must be preserved"* ]]
   assert "SELECT COUNT(*) FROM c06_delegation_confirmation WHERE consumed_at_utc IS NOT NULL" "5" "five confirmations committed including reissue and later revoke"
   assert "SELECT COUNT(*) FROM c06_delegation_authority" "3" "three immutable issuance provenance rows"
   assert "SELECT COUNT(*) FROM c06_delegation_grant" "3" "all original and reissued grants retained"

@@ -10,6 +10,14 @@ assert "SELECT (SELECT COUNT(*) FROM c06_owner_role_confirmation)+(SELECT COUNT(
 apply "$role_down"
 assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='crecisol_c05' AND table_name IN('c06_owner_role_confirmation','c06_owner_role_event')" "0" "empty owner role migration reversible"
 apply "$role_up"
+custom_proof_up="$ROOT/database/migrations/056_c06_custom_role_confirmation.sql"
+custom_proof_down="$ROOT/database/migrations/056_c06_custom_role_confirmation.down.sql"
+apply "$custom_proof_up"
+apply "$custom_proof_down"
+apply "$custom_proof_up"
+for invalid_role in tenant-admin tenant-custom-a tenant-custom-Admin tenant-custom-9abc tenant-custom-a_b; do
+  reject "INSERT INTO c06_delegation_role VALUES($T,UNHEX(REPEAT('69',16)),'$invalid_role',1,$PAST,NULL)" "invalid custom role code $invalid_role" 3819 ck_c06_dr_custom_code
+done
 AO="UNHEX(REPEAT('91',16))"
 AP="UNHEX(REPEAT('96',16))"
 SO="UNHEX(REPEAT('92',16))"
@@ -69,16 +77,21 @@ C06_OWNER_ROLE_FIXTURE_DSN="Server=127.0.0.1;Port=$role_flow_port;Database=creci
 C06_OWNER_ROLE_FLOW_DSN="Server=127.0.0.1;Port=$role_flow_port;Database=crecisol_c05;User ID=c06_owner_role_flow;Password=$role_flow_password;SslMode=None;Pooling=False" \
 C06_OWNER_ROLE_ROLLBACK_DSN="Server=127.0.0.1;Port=$role_flow_port;Database=crecisol_c05;User ID=c06_owner_role_rollback;Password=$role_rollback_password;SslMode=None;Pooling=False" \
  dotnet run -c Release --project "$ROOT/backend/tests/Crecisol.C06Delegation.FlowTests/Crecisol.C06Delegation.FlowTests.csproj"
-assert "SELECT COUNT(*) FROM c06_owner_role_event" "3" "three exact immutable owner role events"
-assert "SELECT COUNT(*) FROM c06_owner_role_confirmation WHERE consumed_at_utc IS NOT NULL" "3" "three separate consumed MFA proofs"
+assert "SELECT COUNT(*) FROM c06_owner_role_event" "5" "three predefined and two custom immutable owner role events"
+assert "SELECT COUNT(*) FROM c06_owner_role_confirmation WHERE consumed_at_utc IS NOT NULL" "5" "five separate consumed MFA proofs"
 assert "SELECT COUNT(*) FROM c06_owner_role_confirmation WHERE consumed_at_utc IS NULL" "2" "withdrawn and losing proofs remain unconsumed"
 assert "SELECT CONCAT(revision,':',retired_at_utc IS NOT NULL) FROM c06_delegation_role WHERE tenant_id=$T AND role_id=$VR" "2:1" "owner role terminal retirement"
 assert "SELECT COUNT(*) FROM c06_delegation_role WHERE tenant_id=$U AND role_id=$VR AND revision=1 AND retired_at_utc IS NULL" "1" "foreign role untouched"
-assert "SELECT COUNT(*) FROM c06_delegation_role" "5" "no extra role mutation"
+assert "SELECT COUNT(*) FROM c06_delegation_role" "6" "no extra role mutation"
+assert "SELECT CONCAT(revision,':',retired_at_utc IS NOT NULL) FROM c06_delegation_role WHERE tenant_id=$T AND role_code='tenant-custom-operaciones'" "2:1" "custom registry lifecycle persisted"
+if error="$(apply "$custom_proof_down" 2>&1)"; then echo "FAIL populated custom role confirmation reversal" >&2; exit 1; fi
+[[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 custom role confirmation history must be preserved"* ]]
+if error="$(apply "$custom_registry_down" 2>&1)"; then echo "FAIL populated custom role registry reversal" >&2; exit 1; fi
+[[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 custom role history must be preserved"* ]]
 assert "SELECT COUNT(*) FROM c06_delegation_ceiling" "2" "no ceiling issued by role flow"
 assert "SELECT COUNT(*) FROM c06_delegation_grant" "0" "no private read grant issued"
 assert "SELECT COUNT(*) FROM c06_owner_admin_authority WHERE tenant_id=$T AND revision=2 AND revoked_at_utc IS NOT NULL" "2" "both fixture approvals withdrawn and no catalog mint"
-assert "SELECT COUNT(*) FROM c06_owner_role_confirmation" "5" "catalog adds no hidden confirmation"
+assert "SELECT COUNT(*) FROM c06_owner_role_confirmation" "7" "catalog adds no hidden confirmation"
 reject "UPDATE c06_owner_role_event SET revision=1" "owner role event immutable" 1644
 reject "DELETE FROM c06_owner_role_event" "owner role event history immutable" 1644
 reject "UPDATE c06_owner_role_confirmation SET consumed_at_utc=NULL,accepted_step=NULL WHERE consumed_at_utc IS NOT NULL" "owner role proof cannot revive" 1644
@@ -86,7 +99,7 @@ reject "DELETE FROM c06_owner_role_confirmation" "owner role proof history immut
 reject "INSERT INTO c06_owner_role_event(tenant_id,event_id,challenge_hmac,role_id,revision,recorded_at_utc) VALUES($T,UNHEX(REPEAT('88',16)),UNHEX(REPEAT('88',32)),$VR,2,UTC_TIMESTAMP(6))" "owner role event requires exact consumed proof" 1644
 if error="$(apply "$role_down" 2>&1)"; then echo "FAIL C06-11 populated owner role rollback" >&2; exit 1; fi
 [[ "$error" == *"ERROR 1644 "* ]]
-assert "SELECT COUNT(*) FROM c06_owner_role_event" "3" "populated down preserves owner role history"
+assert "SELECT COUNT(*) FROM c06_owner_role_event" "5" "populated down preserves owner role history"
 [[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
 sql "DROP USER 'c06_owner_role_flow'@'%','c06_owner_role_fixture'@'%','c06_owner_role_rollback'@'%';"
 echo "PASS C06-11 OWNER ROLE MYSQL actual C05 MFA, role CAS, immutable events, rollback and no runtime privilege changes"

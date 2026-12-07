@@ -177,6 +177,14 @@ internal static class PrivacyResolutionContracts
                 decision.ResponsePublicationId!=Guid.Empty&&
                 (decision.CategoryExecutionId is null)==(e.Intent.Effect==C06PrivacyResolutionEffect.Notice),
                 "resolution exact receipt "+label);
+            foreach(var reused in new[]{e.Assessment.AuthorityId,e.LatestAttestation.AuthorityId})
+            {
+                var authority=e.Intent.Authority with {Id=reused};
+                var intent=e.Intent with {Authority=authority};
+                var collision=e with {Intent=intent,Authority=e.Authority with {Version=authority},Proof=Proof(intent)};
+                check(!C06PrivacyResolutionPolicy.CanPrepare(collision with {Proof=null}),"resolution prepares deny reused reviewer authority "+label);
+                Deny(collision,"reused reviewer authority "+label);
+            }
         }
         var valid=Build("erase","profile",C06PrivacyReviewOutcome.FurtherReview);
         var i0=valid.Intent;var s0=i0.Scope;var target=valid.Target!;var proof=valid.Proof!;
@@ -707,6 +715,39 @@ internal static class PrivacyResolutionContracts
         check(initialName is not null&&initialName.After.PhotoState==0&&initialName.After.PhotoCommitment is null,
             "rectification preserves legitimate absent photo and blank original name");
 
+        foreach(var preferencePatch in new[]{
+            new C06ProfileRectificationPreferencePatch(C06ProfileRectificationPreference.Language,"en"),
+            new C06ProfileRectificationPreferencePatch(C06ProfileRectificationPreference.TimeZone,"UTC")})
+        {
+            var preferenceSource=approved with {ReplacementDisplayName="",PreferencePatch=preferencePatch};
+            var preferenceExpected=preferencePatch.Field==C06ProfileRectificationPreference.Language?
+                before with {Language=preferencePatch.Value,UpdatedAtUtc=now}:
+                before with {TimeZone=preferencePatch.Value,UpdatedAtUtc=now};
+            var preferenceMutation=C06ProfileRectificationPolicy.PlanAfterMfa(correction,preferenceSource,before);
+            check(preferenceMutation?.After==preferenceExpected&&
+                C06ProfileRectificationPolicy.CanPrepare(correction with {Proof=null},preferenceSource,before),
+                "rectification preference exact independently approved field");
+            check(C06ProfileRectificationPolicy.MatchesApplied(correction,preferenceSource,before,preferenceMutation,preferenceExpected),
+                "rectification preference exact readback");
+            check(!C06ProfileRectificationPolicy.MatchesApplied(correction,preferenceSource,before,preferenceMutation,
+                preferenceExpected with {DisplayName="Unapproved"}),"rectification preference rejects extra field");
+            check(C06ProfileRectificationPolicy.PlanAfterMfa(correction with {Proof=null},preferenceSource,before) is null,
+                "rectification preference missing MFA denied");
+            check(C06ProfileRectificationPolicy.PlanAfterMfa(correction,preferenceSource with {ReplacementDisplayName="Extra"},before) is null,
+                "rectification preference mixed payload denied");
+            check(C06ProfileRectificationPolicy.PlanAfterMfa(correction with {Basis=correction.Basis with {Hold=C06PrivacyHold.Active}},
+                preferenceSource,before) is null,"rectification preference hold denied");
+        }
+        foreach(var invalidPreference in new[]{
+            new C06ProfileRectificationPreferencePatch(C06ProfileRectificationPreference.Language,"fr"),
+            new C06ProfileRectificationPreferencePatch(C06ProfileRectificationPreference.Language,before.Language),
+            new C06ProfileRectificationPreferencePatch(C06ProfileRectificationPreference.TimeZone,"Invalid/Zone"),
+            new C06ProfileRectificationPreferencePatch(C06ProfileRectificationPreference.TimeZone,before.TimeZone),
+            new C06ProfileRectificationPreferencePatch((C06ProfileRectificationPreference)3,"en")})
+            check(C06ProfileRectificationPolicy.PlanAfterMfa(correction,
+                approved with {ReplacementDisplayName="",PreferencePatch=invalidPreference},before) is null,
+                "rectification preference invalid field value or no-op denied");
+
         void DenyCorrection(C06LockedPrivacyResolutionEvidence? evidence,C06ProfileRectificationSource? source,
             C06ProfileRectificationSnapshot? row,string label)=>
             check(C06ProfileRectificationPolicy.PlanAfterMfa(evidence,source,row) is null,"rectification denies "+label);
@@ -1048,6 +1089,36 @@ internal static class PrivacyResolutionContracts
                 check(!Opens(correction,authorizedBinding with {Plan=Ref()},true,now),"rectification replacement substituted live plan denied");
                 check(!Opens(correction,authorizedBinding with {PlanApprovalEvidenceId=Guid.NewGuid()},true,now),
                     "rectification replacement substituted live approval denied");
+
+                foreach(var preferencePatch in new[]{
+                    new C06ProfileRectificationPreferencePatch(C06ProfileRectificationPreference.Language,"en"),
+                    new C06ProfileRectificationPreferencePatch(C06ProfileRectificationPreference.TimeZone,"UTC")})
+                {
+                    var preferenceEnvelope=C06ProfileRectificationReplacementEnvelope.SealPreference(secondKey,4,authorizedBinding,preferencePatch)
+                        ??throw new InvalidOperationException("Synthetic preference sealing denied.");
+                    try
+                    {
+                        check(preferenceEnvelope.Length==285&&preferenceEnvelope[0]==2&&
+                            C06ProfileRectificationReplacementEnvelope.OpenAuthorized(correction,authorizedBinding,now,true,4,secondKey,preferenceEnvelope)
+                                ?.PreferencePatch==preferencePatch,"rectification preference v2 authorized roundtrip");
+                        check(C06ProfileRectificationReplacementEnvelope.Open(secondKey,4,authorizedBinding,preferenceEnvelope) is null,
+                            "rectification preference cannot impersonate v1 name");
+                        check(C06ProfileRectificationReplacementEnvelope.OpenAuthorized(correction with {Proof=null},authorizedBinding,now,true,4,secondKey,preferenceEnvelope) is null,
+                            "rectification preference envelope missing MFA denied");
+                        check(C06ProfileRectificationReplacementEnvelope.OpenAuthorized(correction,authorizedBinding with {ReplacementEvidenceId=Guid.NewGuid()},now,true,4,secondKey,preferenceEnvelope) is null,
+                            "rectification preference envelope foreign binding denied");
+                        check(C06ProfileRectificationReplacementEnvelope.OpenAuthorized(correction,authorizedBinding,now,true,5,secondKey,preferenceEnvelope) is null,
+                            "rectification preference envelope wrong key version denied");
+                        foreach(var offset in new[]{0,1,13,29,284})
+                        {
+                            var alteredPreference=(byte[])preferenceEnvelope.Clone();alteredPreference[offset]^=1;
+                            try{check(C06ProfileRectificationReplacementEnvelope.OpenAuthorized(correction,authorizedBinding,now,true,4,secondKey,alteredPreference) is null,
+                                "rectification preference envelope tamper denied");}
+                            finally{CryptographicOperations.ZeroMemory(alteredPreference);}
+                        }
+                    }
+                    finally{CryptographicOperations.ZeroMemory(preferenceEnvelope);}
+                }
 
                 var intentKey=RandomNumberGenerator.GetBytes(32);
                 var sourceMac=RandomNumberGenerator.GetBytes(32);

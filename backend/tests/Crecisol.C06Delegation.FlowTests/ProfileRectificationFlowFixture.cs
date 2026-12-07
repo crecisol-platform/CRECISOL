@@ -1065,7 +1065,17 @@ internal static class ProfileRectificationFlowFixture
             var binding=new C06ProfileRectificationBinding(scope,new(plan,1),new(targetId,1),handler,approved,verified,replacement,
                 new DateTimeOffset(DateTime.SpecifyKind(previousTime,DateTimeKind.Utc)),previousState);
             const string corrected="Synthetic Corrected";
-            var envelope=C06ProfileRectificationReplacementEnvelope.Seal(rectKeys[1],1,binding,corrected)
+            var preferenceMode=Environment.GetEnvironmentVariable("C06_RECT_PREFERENCE")??"name";
+            C06ProfileRectificationPreferencePatch? preferencePatch=preferenceMode switch
+            {
+                "name"=>null,
+                "language"=>new(C06ProfileRectificationPreference.Language,"en"),
+                "timezone"=>new(C06ProfileRectificationPreference.TimeZone,"UTC"),
+                _=>throw new InvalidOperationException("Unknown isolated rectification preference.")
+            };
+            var envelope=(preferencePatch is null?
+                C06ProfileRectificationReplacementEnvelope.Seal(rectKeys[1],1,binding,corrected):
+                C06ProfileRectificationReplacementEnvelope.SealPreference(rectKeys[1],1,binding,preferencePatch))
                 ??throw new InvalidOperationException("Synthetic replacement denied.");
             var commitment=C06ProfileRectificationCommitment.Compute(rectKeys[0],binding,previousCipher,previousPhoto,envelope)
                 ??throw new InvalidOperationException("Synthetic source commitment denied.");
@@ -1268,9 +1278,10 @@ internal static class ProfileRectificationFlowFixture
                 var read=await Call("profile/read",new(StringComparer.Ordinal),3);
                 Check(read.Allowed&&read.Value is not null,"rectification subject actual profile read");
                 using var json=JsonDocument.Parse(JsonSerializer.Serialize(read.Value,new JsonSerializerOptions(JsonSerializerDefaults.Web)));
-                Check(json.RootElement.GetProperty("displayName").GetString()==corrected&&json.RootElement.GetProperty("language").GetString()=="es-HN"&&
-                    json.RootElement.GetProperty("timeZone").GetString()=="America/Tegucigalpa"&&json.RootElement.GetProperty("hasPhoto").GetBoolean(),
-                    "rectification only approved name changes");
+                Check(json.RootElement.GetProperty("displayName").GetString()==(preferenceMode=="name"?corrected:"Synthetic Original")&&
+                    json.RootElement.GetProperty("language").GetString()==(preferenceMode=="language"?"en":"es-HN")&&
+                    json.RootElement.GetProperty("timeZone").GetString()==(preferenceMode=="timezone"?"UTC":"America/Tegucigalpa")&&json.RootElement.GetProperty("hasPhoto").GetBoolean(),
+                    preferenceMode=="name"?"rectification only approved name changes":"rectification only approved preference changes "+preferenceMode);
                 var after=await ProfileHash();var consumedCounter=await Counter();
                 await Deny(confirm,command,"rectification consumed proof replay denied",2);
                 Check(await Events()==1&&await Executions()==1&&await Consumed()==1&&await Effects()==1&&Equals(after,await ProfileHash())&&
@@ -1335,7 +1346,8 @@ internal static class ProfileRectificationFlowFixture
                 Check(Convert.ToInt64(await Scalar("""
                     SELECT COUNT(*) FROM c06_privacy_request WHERE tenant_id=@t AND request_id=@q AND disposition_state='pending'
                     """,("t",t),("q",q)))==1,"rectification is not final legal disposition");
-                Console.WriteLine($"PASS C06-11 RECTIFICATION FLOW MYSQL checks={checks}; actual isolated MFA and category effect");
+                if(preferenceMode=="name")Console.WriteLine($"PASS C06-11 RECTIFICATION FLOW MYSQL checks={checks}; actual isolated MFA and category effect");
+                else Console.WriteLine($"PASS C06-11 RECTIFICATION PREFERENCE FLOW MYSQL field={preferenceMode} checks={checks}; actual isolated MFA and exact preference effect");
             }
             finally
             {

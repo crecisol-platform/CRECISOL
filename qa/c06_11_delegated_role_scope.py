@@ -51,10 +51,32 @@ def git(*args):
 def need(ok,why):
     if not ok:
         raise AssertionError("C06-11 DELEGATION NO-GO: "+why)
+POST_INTEGRATION_BASE="55cc1cdb30e30f5674bede324798d1ef0b35c7b2"
+POST_INTEGRATION_ADDED=frozenset(["database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql","database/migrations/055_c06_custom_role_registry.sql","database/migrations/055_c06_custom_role_registry.down.sql","database/migrations/056_c06_custom_role_confirmation.sql","database/migrations/056_c06_custom_role_confirmation.down.sql","database/migrations/057_c06_profile_rectification_preferences.sql","database/migrations/057_c06_profile_rectification_preferences.down.sql"])
+PATHS=PATHS | POST_INTEGRATION_ADDED
+POST_INTEGRATION_PATHS=frozenset(["qa/c06_11_delegated_role_scope.py",".github/workflows/c06-11-delegated-role-policy.yml","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md","database/tests/c06_11_root_mfa_proof_fixture.sh","frontend/src/app/identity/privacy-notice-client.model.ts","frontend/src/app/pages/privacy-requests.component.ts","frontend/src/app/pages/privacy-requests.component.html","frontend/tests/c06-privacy-requests.spec.ts","backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs","backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs","database/tests/c06_11_privacy_resolution_sources_fixture.sh","database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql","backend/src/Crecisol.Domain/Authorization/C06OwnerAdministrationPolicy.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerRoles.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs","backend/src/Crecisol.Api/Contracts/C06OwnerAdminHttpContract.cs","backend/src/Crecisol.Api/Contracts/C06DelegationHttpContract.cs","backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/OwnerAdministrationContracts.cs","backend/tests/Crecisol.C06Delegation.FlowTests/Program.cs","backend/tests/Crecisol.C06Delegation.FlowTests/OwnerRoleFlowFixture.cs","frontend/src/app/identity/delegation-client.model.ts","frontend/src/app/identity/identity-api.service.ts","frontend/src/app/pages/owner-role-editor.component.ts","frontend/src/app/pages/owner-role-editor.component.html","frontend/tests/c06-delegation-editor.spec.ts","database/tests/c06_11_delegated_role_mysql.sh","database/tests/c06_11_owner_role_flow_fixture.sh","docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json","database/migrations/055_c06_custom_role_registry.sql","database/migrations/055_c06_custom_role_registry.down.sql","database/migrations/056_c06_custom_role_confirmation.sql","database/migrations/056_c06_custom_role_confirmation.down.sql","docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json","backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs","backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs","backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs","database/tests/c06_11_profile_rectification_flow_fixture.sh","database/tests/c06_11_privacy_notice_fixture.sh","database/migrations/057_c06_profile_rectification_preferences.sql","database/migrations/057_c06_profile_rectification_preferences.down.sql"])
+
 def require_exact(paths):
     actual=frozenset(paths)
-    need(len(paths)==len(actual) and actual==PATHS,
-         "scope drift: "+repr(sorted(actual ^ PATHS)))
+    need(len(paths)==len(actual),"duplicate scope paths")
+    if actual==PATHS:
+        return paths
+    # This one reviewed validation PR follows the owner's explicit integration.
+    # Keep the original full-history allowlist and accept only this exact delta
+    # from the immutable integrated dev commit, never an arbitrary subset.
+    need(actual==POST_INTEGRATION_PATHS,"scope drift: "+repr(sorted(actual ^ PATHS)))
+    need(os.environ.get("GITHUB_EVENT_NAME")=="pull_request" and
+         os.environ.get("GITHUB_BASE_REF")=="dev","post-integration validation must be a PR to dev")
+    need(git("rev-parse","origin/dev")==POST_INTEGRATION_BASE and
+         git("merge-base","origin/dev","HEAD")==POST_INTEGRATION_BASE,
+         "post-integration base must match the approved integrated SHA")
+    need(frozenset(git("diff","--name-only",POST_INTEGRATION_BASE,"HEAD").splitlines())==actual,
+         "post-integration PR delta differs from the approved exact scope")
+    status=git("diff","--name-status","--no-renames",POST_INTEGRATION_BASE,"HEAD").splitlines()
+    need(len(status)==len(actual) and set(status)=={("A\t" if p in POST_INTEGRATION_ADDED else "M\t")+p for p in actual},
+         "post-integration validation may modify approved files and add only the exact reviewed migration pairs")
+    need(frozenset(git("diff","--name-only",BASE,"HEAD").splitlines())==PATHS,
+         "post-integration cumulative scope differs from original C06-11 allowlist")
     return paths
 
 # Precisely reviewed historical source edits only.
@@ -587,7 +609,15 @@ def main():
     need(os.environ.get("GITHUB_EVENT_NAME")=="pull_request" and os.environ.get("GITHUB_BASE_REF")=="dev","only draft candidate PR to dev")
     paths=git("diff","--name-only",BASE,"HEAD").splitlines()
     require_exact(paths)
-    require_exact(git("diff","--name-only","origin/dev...HEAD").splitlines())
+    pr_paths=require_exact(git("diff","--name-only","origin/dev...HEAD").splitlines())
+    if frozenset(pr_paths)!=PATHS:
+        for attack in (pr_paths[:-1],pr_paths+[pr_paths[0]],pr_paths+["backend/src/unreviewed.cs"],
+                       pr_paths+["database/migrations/unreviewed.sql"]):
+            try:
+                require_exact(attack)
+            except AssertionError:
+                continue
+            raise AssertionError("post-integration scope mutation passed")
     need(set(git("log","--format=","--name-only","--no-renames",BASE+"..HEAD").splitlines())-{""} <= PATHS,"historic scope drift")
     for path in ("backend/src/Crecisol.Domain/Authorization/C06PreparedRoleSnapshot.cs",
                  "backend/src/Crecisol.Application/Authorization/InspectPreparedTenantRoles.cs",
@@ -1426,6 +1456,9 @@ def main():
                 "C06 membership denied or malformed response is neutral","C06 membership access decoder rejects")),
             "membership subject exact decoder, cleanup, protected view and browser oracles required")
     verify_identity_membership_subject_ui()
+    need('privacyMembershipRoleLabel' in (ROOT/'frontend/src/app/identity/privacy-notice-client.model.ts').read_text(encoding='utf-8'), 'membership presentation labels required')
+    independence=(ROOT/'database/migrations/054_c06_privacy_independent_authority.sql').read_text(encoding='utf-8')
+    need(all(x in independence for x in ('BEFORE INSERT ON c06_privacy_resolution_authority','e.tenant_id=NEW.tenant_id','e.request_id=NEW.request_id','e.authority_id=NEW.authority_id','SIGNAL SQLSTATE')), 'independent resolver SQL registration guard required')
     def verify_identity_membership_resolver_ui():
         api=(ROOT/"frontend/src/app/identity/identity-api.service.ts").read_text(encoding="utf-8")
         review=(ROOT/"frontend/src/app/pages/privacy-review.component.ts").read_text(encoding="utf-8")
@@ -1542,6 +1575,47 @@ def main():
                       "rectification logs redact profile and identifiers"):
         need(invariant in resolution_tests,"rectification contract oracle missing "+invariant)
     need("backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs" in workflow,"rectification gate missing")
+    for invariant in ("C06ProfileRectificationPreference : byte", "source.PreferencePatch",
+                      'source.ReplacementDisplayName!=""', "ValidPreferencePatch(patch)",
+                      "TimeZoneInfo.TryFindSystemTimeZoneById", "Language=patch.Value", "TimeZone=patch.Value"):
+        need(invariant in rectification,"rectification preference policy missing "+invariant)
+    for invariant in ("rectification preference exact independently approved field",
+                      "rectification preference rejects extra field", "rectification preference missing MFA denied",
+                      "rectification preference mixed payload denied", "rectification preference hold denied",
+                      "rectification preference invalid field value or no-op denied",
+                      "rectification preference v2 authorized roundtrip", "rectification preference envelope tamper denied"):
+        need(invariant in resolution_tests,"rectification preference oracle missing "+invariant)
+    preference_up=(ROOT/"database/migrations/057_c06_profile_rectification_preferences.sql").read_text(encoding="utf-8")
+    preference_down=(ROOT/"database/migrations/057_c06_profile_rectification_preferences.down.sql").read_text(encoding="utf-8")
+    # 057 must change exactly one CHECK on the isolated replacement table.
+    # Unlike the blanket no-ALTER rule for new ledgers, this narrow allowlist
+    # validates the complete executable SQL, including the binary literals.
+    def preference_migration_exact(source, expected):
+        return " ".join(re.sub(r"(?m)^\s*--[^\n]*$", "", source).split()) == expected
+    preference_table="ALTER TABLE c06_privacy_profile_rectification_replacement "
+    preference_up_exact=(preference_table+"DROP CHECK ck_c06_prreplace_envelope, "
+        "ADD CONSTRAINT ck_c06_prreplace_envelope_v2 CHECK(OCTET_LENGTH(replacement_envelope)=285 "
+        "AND SUBSTRING(replacement_envelope,1,1) IN (X'01',X'02'));")
+    preference_down_exact=(preference_table+"DROP CHECK ck_c06_prreplace_envelope_v2, "
+        "ADD CONSTRAINT ck_c06_prreplace_envelope CHECK(OCTET_LENGTH(replacement_envelope)=285 "
+        "AND SUBSTRING(replacement_envelope,1,1)=X'01');")
+    need(preference_migration_exact(preference_up,preference_up_exact) and
+         preference_migration_exact(preference_down,preference_down_exact),
+         "preference envelope migration must preserve v1 and require exact version")
+    for mutation in (
+        preference_up.replace("285","286"),
+        preference_up.replace("X'01',X'02'","X'01',X'02',X'03'"),
+        preference_up.replace("c06_privacy_profile_rectification_replacement","c05_identity_account"),
+        preference_up+"\nGRANT SELECT ON sample TO sample_role;",
+        preference_up+"\nDELETE FROM c06_privacy_profile_rectification_replacement;",
+        preference_up+"\nALTER TABLE c05_identity_account ADD COLUMN unsafe INT;",
+        preference_up.replace("DROP CHECK ck_c06_prreplace_envelope,","DROP CHECK ck_c06_prreplace_envelope, DROP COLUMN replacement_envelope,"),
+    ):
+        need(not preference_migration_exact(mutation,preference_up_exact),"unsafe preference migration mutation accepted")
+    need(not preference_migration_exact(preference_down.replace("=X'01'","IN (X'01',X'02')"),preference_down_exact),
+         "incompatible preference downgrade mutation accepted")
+    print("PASS C06-11 preference CHECK-only DDL and 8 unsafe mutations denied")
+    need("database/migrations/057_c06_profile_rectification_preferences.sql" in workflow and "database/migrations/057_c06_profile_rectification_preferences.down.sql" in workflow,"preference migration workflow coverage missing")
     photo_commitment=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs").read_text(encoding="utf-8")
     for invariant in ('"CRECISOL/C06/profile-photo-minimization/profile/v1"u8',
                       '"CRECISOL/C06/profile-photo-minimization/photo/v1"u8',
@@ -2410,6 +2484,13 @@ def main():
 
     rectification_flow_test=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs").read_text(encoding="utf-8")
     rectification_flow_fixture=(ROOT/"database/tests/c06_11_profile_rectification_flow_fixture.sh").read_text(encoding="utf-8")
+    need("SealPreference" in rectification_flow_test and
+         "rectification only approved preference changes" in rectification_flow_test and
+         "C06_RECT_PREFERENCE=language source" in notice_fixture and
+         "C06_RECT_PREFERENCE=timezone source" in notice_fixture and
+         "two real v2 preference effects" in notice_fixture and
+         "preference reversal preserves both authenticated envelopes" in notice_fixture,
+         "both authenticated preference effects and incompatible rollback must execute in the real fixture")
     # Both synthetic identity inserts must be structurally complete before
     # running the real MySQL fixture. Count commas only outside function calls.
     def rectification_sql_arity(value):
@@ -3034,7 +3115,7 @@ def main():
                       "(a.Actions&required)!=required","(a.Actions&~allowed)!=0","ent.Revision!=b.EntitlementRevision",
                       "p.Intent==i","p.SessionId==c.SessionId","p.FactorId==c.FactorId","p.FactorRevision==c.FactorRevision",
                       "p.HostRevision==id.HostRevision","p.CatalogRevision==id.TenantCatalogRevision","p.ConsumedAtUtc==n",
-                      'code is "tenant-staff" or "tenant-viewer" or "tenant-branch-manager"',
+                      'C06RegisteredRoleCode.IsValid(i.RoleCode)',
                       "c.Authority.Scope is not null","e.ExistingById is not null||e.ExistingByCode is not null",
                       "e.ExistingByCode!=role","role.RetiredAtUtc is not null",
                       "i.Scope!=e.VerifiedScope","c.Authority.Scope!=i.Scope","i.Recipient==c.Identity.ActorId",
@@ -3211,8 +3292,24 @@ def main():
                       "C06OwnerAdministrationPolicy.DecideRole(evidence with {Context=proved})",
                       "INSERT INTO c06_owner_role_event","stored.ByCode!=role","role.Revision!=decision.NextRevision"):
         need(invariant in role_flow,"owner role flow guard missing "+invariant)
+    # The catalog selector is the only literal owner-role route permitted in
+    # transport. Both occurrences are exact validation branches, not mappings.
+    # All owner routes still require the independent HTTP and writer gates.
+    role_catalog_checks = (
+        "!(ownerAdmin && operation == \"owner/roles/catalog\" && fields.Count == 0)) return Results.BadRequest();",
+        "if (ownerAdmin && operation == \"owner/roles/catalog\" &&\n                    !C06OwnerAdminHttpContract.IsValidCatalogRequest(fields)) return Results.BadRequest();",
+    )
+    role_transport_gates = (
+        "var ownerAdmin = C06OwnerAdminHttpContract.TryFields(operation, out var ownerFields);",
+        "if (ownerAdmin && !C06OwnerAdminHttpContract.EnabledFor(operation)) return Results.NotFound();",
+        "foreach (var operation in C06OwnerAdminHttpContract.Operations.Where(C06OwnerAdminHttpContract.EnabledFor))",
+        "C06OwnerAdminHttpContract.TryApply(operation, fields, result, out var ownerSafe)",
+    )
+    need(all(transport.count(x)==1 for x in role_catalog_checks+role_transport_gates) and
+         transport.count("owner/roles/")==2,
+         "owner role transport must use only exact gated catalog validation and closed receipts")
     need("INSERT INTO c06_delegation_role" not in role_flow and "UPDATE c06_delegation_role" not in role_flow and
-         "CommitAsync" not in role_flow and "owner/roles/" not in transport and
+         "CommitAsync" not in role_flow and
          "new C06OwnerRoleReceipt(" in role_flow and "new C06OwnerAdminPreparation(" in role_flow,
          "owner role flow must use atomic event and closed receipts only")
     for invariant in ("role composition disabled by default","employee cannot borrow owner authority",
@@ -3763,7 +3860,7 @@ def main():
     need('or "owner/roles/catalog"' in unit_flow and 'r.Operation == "owner/roles/catalog"' in auth_flow and
          "return await C06OwnerRoleCatalogRead(u,tenant,actor,account,member,session,factor,idle,r,ct);" in auth_flow,
          "role discovery must be bound to authenticated Serializable flow")
-    for invariant in ('["owner/roles/catalog"]=[]','"owner/roles/catalog" or "owner/roles/prepare" or "owner/roles/confirm"',
+    for invariant in ('["owner/roles/catalog"]=["roleCode"]','IsValidCatalogRequest(intent)','"owner/roles/catalog" or "owner/roles/prepare" or "owner/roles/confirm"',
                       "result.Value is not C06OwnerRoleCatalog catalog","catalog.Items.Count>3","!seen.Add(item.RoleCode)",
                       "!ids.Add(item.RoleId)","!PositiveRevision(item.EntitlementRevision)",
                       'item.ExpectedRevision!=(item.Command=="create"?"0":"1")'):
@@ -4310,7 +4407,10 @@ def main():
     for marker in ("approved request exact trigger inventory","approved request rollback removes every added trigger",
                    "approved request reapplication restores every added trigger"):
         need(marker in root_mfa_fixture,"approved request migration oracle missing "+marker)
-    for invariant in ("SQL approved root terms enforced","SQL approved request cancellation enforced"):
+    for invariant in ("SQL approved root terms enforced","SQL approved request cancellation enforced",
+                      "before-proof before-event",'root_terminal_sql "" "$cancel_statement"',
+                      'root_terminal_sql "$cancel_statement"',"C06 cancellation inserted",
+                      "cancellation SQL lost literal quotes","cancellation probe rollback ($stage)"):
         need(invariant in root_mfa_fixture,"approved request SQL oracle missing "+invariant)
     for invariant in ("DROP TRIGGER trg_c06_rge_approved","DROP TRIGGER trg_c06_rmp_approved","DROP TRIGGER trg_c06_rmc_approved"):
         need(invariant in approved_down,"approved request rollback missing "+invariant)
@@ -4329,7 +4429,22 @@ def main():
     need("CreateRootGovernanceLab" in root_mfa_test and "approved root request history preserved" in root_mfa_fixture and
          "GRANT SELECT ON crecisol_c05.c06_root_approved_request " in root_mfa_fixture,
          "root operational entry must exercise protected read-only approval sources")
+    custom_domain=(ROOT/"backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs").read_text(encoding="utf-8")
+    custom_up=(ROOT/"database/migrations/055_c06_custom_role_registry.sql").read_text(encoding="utf-8")
+    custom_proof=(ROOT/"database/migrations/056_c06_custom_role_confirmation.sql").read_text(encoding="utf-8")
+    custom_reader=(ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs").read_text(encoding="utf-8")
+    need(all(x in custom_domain for x in ("C06RegisteredRoleCode.IsValid(e.TargetRoleCode)","code.Length is <16 or >38","tenant-custom-")) and
+         all(x in custom_up+custom_proof for x in ("ck_c06_dr_custom_code","ck_c06_ourc_custom_intent","REGEXP_LIKE","BETWEEN 16 AND 38")) and
+         "REGEXP_LIKE(SUBSTRING(role.role_code,15)" in custom_reader and
+         "C06RegisteredRoleCode.IsCustom(customCode)" in owner_catalog and
+         "catalog.Items.Count>1" in admin_http and "custom role retirement commits separately" in role_tests and
+         "C06 custom role registration and retirement" in owner_spec,
+         "custom registry exact syntax, constrained read, MFA lifecycle and UI evidence required")
     print("PASS C06-11 DELEGATION "+str(len(PATHS))+" isolated paths; bounded owner administration, independent root sources and structured notice; no normative activation")
+
+# Exact reviewed successor edits to files that predate C06-11.
+HISTORICAL_EDITS["backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"].append(["                if (fields.Count != expectedFields.Length) return Results.BadRequest();","                if (fields.Count != expectedFields.Length &&\n                    !(ownerAdmin && operation == \"owner/roles/catalog\" && fields.Count == 0)) return Results.BadRequest();\n                if (ownerAdmin && operation == \"owner/roles/catalog\" &&\n                    !C06OwnerAdminHttpContract.IsValidCatalogRequest(fields)) return Results.BadRequest();"])
+HISTORICAL_EDITS["frontend/src/app/identity/identity-api.service.ts"].append(["  async ownerRoleCatalog():Promise<readonly OwnerRoleChoice[]>{\n    return decodeOwnerRoleCatalog(await this.ownerRolePost('catalog',{}));\n  }","  async ownerRoleCatalog(roleCode?:string):Promise<readonly OwnerRoleChoice[]>{\n    return decodeOwnerRoleCatalog(await this.ownerRolePost('catalog',roleCode===undefined?{}:{roleCode}),roleCode);\n  }"])
 
 if __name__=="__main__":
     main()

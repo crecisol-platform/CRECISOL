@@ -143,6 +143,7 @@ root_terminal_sql(){
  cat <<SQL
 SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
 START TRANSACTION;
+${2:-}
 SET @proof_now=UTC_TIMESTAMP(6);
 SET @proof_step=TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',@proof_now) DIV 30;
 UPDATE c05_platform_operator SET last_totp_step=@proof_step WHERE operator_id=$O2;
@@ -197,15 +198,27 @@ if [[ "$terminal" == 1 ]]; then
  [[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 root approved request required"* ]]
  assert_root_terminal_rollback
  echo "PASS C06-11 SQL approved root terms enforced"
- cancel_sql="$(root_terminal_sql)"
- cancel_sql="${cancel_sql/SET @proof_now=UTC_TIMESTAMP(6);/INSERT INTO c06_root_approved_request_cancellation VALUES($T,UNHEX(REPEAT('66',16)),UNHEX(REPEAT('6e',16)),UTC_TIMESTAMP(6)); SET @proof_now=UTC_TIMESTAMP(6);}"
- if error="$(sql "$cancel_sql" 2>&1)"; then
-   echo "FAIL terminal bypassed approved request cancellation" >&2; exit 1
- fi
- [[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 root approved request required"* ]]
- assert_root_terminal_rollback
- assert "SELECT COUNT(*) FROM c06_root_approved_request_cancellation" "1" "cancellation probe rollback"
- echo "PASS C06-11 SQL approved request cancellation enforced"
+ # Pass the statement as data, not a Bash pattern-replacement literal:
+ # quotes around hexadecimal IDs must survive shell expansion.
+ cancel_statement="INSERT INTO c06_root_approved_request_cancellation VALUES($T,UNHEX(REPEAT('66',16)),UNHEX(REPEAT('6e',16)),UTC_TIMESTAMP(6)); SELECT 'C06 cancellation inserted';"
+ for stage in before-proof before-event; do
+   if [[ "$stage" == before-proof ]]; then
+     cancel_sql="$(root_terminal_sql "" "$cancel_statement")"
+   else
+     cancel_sql="$(root_terminal_sql "$cancel_statement")"
+   fi
+   [[ "$cancel_sql" == *"$cancel_statement"* ]] || { echo "FAIL cancellation SQL lost literal quotes" >&2; exit 1; }
+   if error="$(sql "$cancel_sql" 2>&1)"; then
+     echo "FAIL terminal bypassed approved request cancellation ($stage)" >&2; exit 1
+   fi
+   if [[ "$error" != *"C06 cancellation inserted"* || "$error" != *"ERROR 1644 "* || "$error" != *"C06 root approved request required"* ]]; then
+     printf 'FAIL SQL cancellation probe (%s): expected successful cancellation followed by exact approval denial; code=%s\n' "$stage" "$(printf '%s' "$error" | grep -oE 'ERROR [0-9]+' | head -n 1 || true)" >&2
+     exit 1
+   fi
+   assert_root_terminal_rollback
+   assert "SELECT COUNT(*) FROM c06_root_approved_request_cancellation" "1" "cancellation probe rollback ($stage)"
+   echo "PASS C06-11 SQL approved request cancellation enforced ($stage)"
+ done
  reject_root_terminal "UPDATE c06_root_factor_identity SET retired_at_utc=UTC_TIMESTAMP(6) WHERE factor_id=$F1;" "retired proposer factor after proof"
  reject_root_terminal "UPDATE c06_root_actor_binding SET withdrawn_at_utc=UTC_TIMESTAMP(6) WHERE factor_id=$F2 AND factor_revision=1;" "withdrawn ratifier binding after proof"
  reject_root_terminal "UPDATE c05_platform_session SET revoked_at_utc=UTC_TIMESTAMP(6) WHERE session_id=$S2;" "revoked ratifier session after proof"

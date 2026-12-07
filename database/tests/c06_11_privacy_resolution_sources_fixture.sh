@@ -13,6 +13,14 @@ done
 apply "$resolution_down"
 assert "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN($resolution_tables)" "0" "empty resolution source reversal"
 apply "$resolution_up"
+independence_up="$ROOT/database/migrations/054_c06_privacy_independent_authority.sql"
+independence_down="$ROOT/database/migrations/054_c06_privacy_independent_authority.down.sql"
+independence_trigger="trg_c06_pru_independent_id"
+apply "$independence_up"
+assert "SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE() AND trigger_name='$independence_trigger'" "1" "independent resolver identifier guard installed"
+apply "$independence_down"
+assert "SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE() AND trigger_name='$independence_trigger'" "0" "independent resolver identifier guard reversal"
+apply "$independence_up"
 rdeny() {
   local error
   if error="$(sql "$1" 2>&1)"; then
@@ -96,6 +104,14 @@ rdeny "$(authority_source_sql "$T" "$Q2" 1 "$E" "$ME" 3)" "assessor cannot resol
 rdeny "$(authority_source_sql "$T" "$Q2" 1 "$F" "$MF" 3)" "attester cannot resolve" "$authority_message"
 rdeny "$(authority_source_sql "$T" "$Q2" 1 "$C" "$MC" 3)" "foreign resolver membership" "$authority_message"
 rdeny "$(authority_source_sql "$T" "$Q2" 1 "$resolver" "$resolver_member" 4)" "resolver wrong effect" "$authority_message"
+saved_resolver_authority="$resolver_authority"
+for review_revision in 1 2; do
+  reviewer_authority_hex="$(sql "SELECT HEX(authority_id) FROM c06_privacy_review_event WHERE tenant_id=$T AND request_id=$Q2 AND revision=$review_revision")"
+  [[ "$reviewer_authority_hex" =~ ^[0-9A-F]{32}$ ]]
+  resolver_authority="UNHEX('$reviewer_authority_hex')"
+  rdeny "$(authority_source_sql "$T" "$Q2" 1 "$resolver" "$resolver_member" 3)" "resolver cannot reuse authority of review stage $review_revision" "$authority_message"
+done
+resolver_authority="$saved_resolver_authority"
 sql "$(authority_source_sql "$T" "$Q2" 1 "$resolver" "$resolver_member" 3)"
 rdeny "$(authority_source_sql "$T" "$Q2" 1 "$resolver" "$resolver_member" 3)" "authority stale revision" "$authority_message"
 resolution_source_password="$(openssl rand -hex 24)"

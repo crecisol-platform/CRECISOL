@@ -14,18 +14,24 @@ public sealed record C06ProfileRectificationSnapshot(
     public override string ToString()=>"C06ProfileRectificationSnapshot[redacted]";
 }
 
+public enum C06ProfileRectificationPreference : byte { Language=1,TimeZone=2 }
+public sealed record C06ProfileRectificationPreferencePatch(C06ProfileRectificationPreference Field,string Value)
+{
+    public override string ToString()=>"C06ProfileRectificationPreferencePatch[redacted]";
+}
+
 public sealed record C06ProfileRectificationSource(
     C06PrivacyReviewScope Scope,C06PrivacyVersionRef Plan,C06PrivacyVersionRef Target,
     C06PrivacyVersionRef Handler,Guid PlanApprovalEvidenceId,Guid TargetVerificationEvidenceId,
     Guid ReplacementEvidenceId,
     C06ProfileRectificationSnapshot ApprovedBefore,string ReplacementDisplayName,
-    DateTimeOffset VerifiedAtUtc,bool CurrentVerified)
+    DateTimeOffset VerifiedAtUtc,bool CurrentVerified,C06ProfileRectificationPreferencePatch? PreferencePatch=null)
 {
     public override string ToString()=>"C06ProfileRectificationSource[redacted]";
 }
 
 // No grant, receipt or assertion that a database effect has occurred.
-// Only the exact authorized display-name transformation is represented.
+// Only the exact independently authorized single-field transformation is represented.
 public sealed record C06ProfileRectificationMutation(
     C06PrivacyResolutionIntent Intent,C06ProfileRectificationSnapshot Before,
     C06ProfileRectificationSnapshot After)
@@ -34,9 +40,9 @@ public sealed record C06ProfileRectificationMutation(
 }
 
 /// <summary>
-/// Closed first handler for rectify/profile: display name only, with exact
-/// old/new values, independent authorization and current consumed MFA.
-/// No photo, language, timezone, account, credential or membership changes.
+/// Closed rectify/profile handler: name (v1) or one approved language/timezone
+/// preference (v2), exact old/new values, independent authorization and MFA.
+/// No photo, account, credential or membership changes.
 /// An adapter must still perform the CAS, verify the actual readback, preserve
 /// all protected records and commit MFA, audit, effect and publication together.
 /// </summary>
@@ -77,6 +83,16 @@ public static class C06ProfileRectificationPolicy
         catch(ArgumentException){return null;}
     }
 
+    public static bool ValidPreferencePatch(C06ProfileRectificationPreferencePatch? patch)=>
+        patch is not null&&(patch.Field switch
+        {
+            C06ProfileRectificationPreference.Language=>patch.Value is "es-HN" or "es" or "en",
+            C06ProfileRectificationPreference.TimeZone=>patch.Value is {Length:>=1 and <=64} zone&&
+                zone.All(c=>char.IsAsciiLetterOrDigit(c)||c is '/' or '_' or '+' or '-')&&
+                TimeZoneInfo.TryFindSystemTimeZoneById(zone,out _),
+            _=>false
+        });
+
     public static bool CanPrepare(C06LockedPrivacyResolutionEvidence? evidence,
         C06ProfileRectificationSource? source,C06ProfileRectificationSnapshot? lockedBefore)=>
         Build(evidence,source,lockedBefore,false) is not null;
@@ -112,6 +128,19 @@ public static class C06ProfileRectificationPolicy
         // This is a handler denial, not a legal rejection of rectification.
         if(!CanOverwriteWithoutPreservation(evidence.Basis,evidence.NowUtc))return null;
 
+        if(source.PreferencePatch is { } patch)
+        {
+            if(source.ReplacementDisplayName!=""||!ValidPreferencePatch(patch))return null;
+            C06ProfileRectificationSnapshot? after=patch.Field switch
+            {
+                C06ProfileRectificationPreference.Language when patch.Value!=lockedBefore.Language=>
+                    lockedBefore with {Language=patch.Value,UpdatedAtUtc=evidence.NowUtc},
+                C06ProfileRectificationPreference.TimeZone when patch.Value!=lockedBefore.TimeZone=>
+                    lockedBefore with {TimeZone=patch.Value,UpdatedAtUtc=evidence.NowUtc},
+                _=>null
+            };
+            return after is null?null:new(i,lockedBefore,after);
+        }
         var name=ParseReplacement(source.ReplacementDisplayName);
         if(name is null||name.Value==lockedBefore.DisplayName)return null;
         return new(i,lockedBefore,lockedBefore with
