@@ -34,6 +34,20 @@ export function privacyNoticeLabel(status:PrivacyNoticeStatus):string{
   }
 }
 
+/** Presentation only: the registered code remains available in publication details. */
+export function privacyMembershipRoleLabel(code:string):string{
+  switch(code){
+    case 'MEMBER':return 'Miembro básico';
+    case 'OWNER':case 'tenant-owner':return 'Propietario';
+    case 'ADMIN':case 'tenant-admin':return 'Administrador';
+    case 'STAFF':case 'tenant-staff':return 'Personal';
+    case 'VIEWER':case 'tenant-viewer':return 'Consulta';
+    case 'MANAGER':return 'Responsable';
+    case 'tenant-branch-manager':return 'Responsable de sucursal';
+    default:return 'Rol registrado (consulta el código)';
+  }
+}
+
 /** Resolver metadata is independently authorized, never a grant or fulfilment. */
 export type NoticeOutcome='needs-evidence'|'deferred'|'not-applicable';
 export interface NoticePublicationIntent{

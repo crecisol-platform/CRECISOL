@@ -249,6 +249,8 @@ on:
       - 'backend/src/Crecisol.Application/Identity/C06RootGovernanceReceipt.cs'
       - 'database/migrations/053_c06_root_approved_request.sql'
       - 'database/migrations/053_c06_root_approved_request.down.sql'
+      - 'database/migrations/054_c06_privacy_independent_authority.sql'
+      - 'database/migrations/054_c06_privacy_independent_authority.down.sql'
 permissions:
   contents: read
 jobs:

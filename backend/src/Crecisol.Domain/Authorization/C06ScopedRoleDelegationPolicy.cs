@@ -132,9 +132,9 @@ public static class C06ScopedRoleDelegationPolicy
     private const string ReadAction = "identity.private.read";
     private static readonly HashSet<string> Administrators = new(StringComparer.Ordinal)
         { "OWNER", "ADMIN", "tenant-owner", "tenant-admin" };
+    // The target is a registered delegated role, not a raw identity membership label.
     private static readonly HashSet<string> RecipientRoles = new(StringComparer.Ordinal)
-        { "MEMBER", "STAFF", "VIEWER", "MANAGER", "tenant-staff", "tenant-viewer",
-          "tenant-branch-manager" };
+        { "tenant-staff", "tenant-viewer", "tenant-branch-manager" };
 
     /// <summary>Checks eligibility only, never produces a mutation decision or proof.</summary>
     public static bool CanPrepare(C06LockedDelegationEvidence? e) => DecideCore(e, false) is not null;

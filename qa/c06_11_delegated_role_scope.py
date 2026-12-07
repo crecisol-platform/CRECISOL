@@ -52,7 +52,9 @@ def need(ok,why):
     if not ok:
         raise AssertionError("C06-11 DELEGATION NO-GO: "+why)
 POST_INTEGRATION_BASE="55cc1cdb30e30f5674bede324798d1ef0b35c7b2"
-POST_INTEGRATION_PATHS=frozenset(["qa/c06_11_delegated_role_scope.py",".github/workflows/c06-11-delegated-role-policy.yml","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md","database/tests/c06_11_root_mfa_proof_fixture.sh"])
+POST_INTEGRATION_ADDED=frozenset(["database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql"])
+PATHS=PATHS | POST_INTEGRATION_ADDED
+POST_INTEGRATION_PATHS=frozenset(["qa/c06_11_delegated_role_scope.py",".github/workflows/c06-11-delegated-role-policy.yml","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md","database/tests/c06_11_root_mfa_proof_fixture.sh","frontend/src/app/identity/privacy-notice-client.model.ts","frontend/src/app/pages/privacy-requests.component.ts","frontend/src/app/pages/privacy-requests.component.html","frontend/tests/c06-privacy-requests.spec.ts","backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs","backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs","database/tests/c06_11_privacy_resolution_sources_fixture.sh","database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql"])
 
 def require_exact(paths):
     actual=frozenset(paths)
@@ -71,8 +73,8 @@ def require_exact(paths):
     need(frozenset(git("diff","--name-only",POST_INTEGRATION_BASE,"HEAD").splitlines())==actual,
          "post-integration PR delta differs from the approved exact scope")
     status=git("diff","--name-status","--no-renames",POST_INTEGRATION_BASE,"HEAD").splitlines()
-    need(len(status)==len(actual) and set(status)=={"M\t"+p for p in actual},
-         "post-integration validation may modify only existing approved files")
+    need(len(status)==len(actual) and set(status)=={("A\t" if p in POST_INTEGRATION_ADDED else "M\t")+p for p in actual},
+         "post-integration validation may modify approved files and add only the exact reviewed migration pair")
     need(frozenset(git("diff","--name-only",BASE,"HEAD").splitlines())==PATHS,
          "post-integration cumulative scope differs from original C06-11 allowlist")
     return paths
@@ -1454,6 +1456,9 @@ def main():
                 "C06 membership denied or malformed response is neutral","C06 membership access decoder rejects")),
             "membership subject exact decoder, cleanup, protected view and browser oracles required")
     verify_identity_membership_subject_ui()
+    need('privacyMembershipRoleLabel' in (ROOT/'frontend/src/app/identity/privacy-notice-client.model.ts').read_text(encoding='utf-8'), 'membership presentation labels required')
+    independence=(ROOT/'database/migrations/054_c06_privacy_independent_authority.sql').read_text(encoding='utf-8')
+    need(all(x in independence for x in ('BEFORE INSERT ON c06_privacy_resolution_authority','e.tenant_id=NEW.tenant_id','e.request_id=NEW.request_id','e.authority_id=NEW.authority_id','SIGNAL SQLSTATE')), 'independent resolver SQL registration guard required')
     def verify_identity_membership_resolver_ui():
         api=(ROOT/"frontend/src/app/identity/identity-api.service.ts").read_text(encoding="utf-8")
         review=(ROOT/"frontend/src/app/pages/privacy-review.component.ts").read_text(encoding="utf-8")

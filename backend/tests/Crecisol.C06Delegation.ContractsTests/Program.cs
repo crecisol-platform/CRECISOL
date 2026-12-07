@@ -83,6 +83,8 @@ Deny(a with { TargetRoleCode="tenant-owner" },"no owner promotion");
 Deny(a with { TargetRoleCode="tenant-admin" },"no admin promotion");
 Deny(a with { TargetRoleCode="platform-operator" },"no platform target");
 Deny(a with { TargetRoleCode="tenant-custom" },"unreviewed role not enabled");
+foreach(var membershipLabel in new[]{"MEMBER","STAFF","VIEWER","MANAGER"})
+    Deny(a with { TargetRoleCode=membershipLabel },"raw membership label is not a registered delegated role: "+membershipLabel);
 Deny(a with { CommercialAccessVerified=false },"unknown or suspended contract fails closed");
 Deny(a with { BranchActive=false },"inactive branch");
 Deny(a with { ResourceActive=false },"inactive resource");

@@ -177,6 +177,14 @@ internal static class PrivacyResolutionContracts
                 decision.ResponsePublicationId!=Guid.Empty&&
                 (decision.CategoryExecutionId is null)==(e.Intent.Effect==C06PrivacyResolutionEffect.Notice),
                 "resolution exact receipt "+label);
+            foreach(var reused in new[]{e.Assessment.AuthorityId,e.LatestAttestation.AuthorityId})
+            {
+                var authority=e.Intent.Authority with {Id=reused};
+                var intent=e.Intent with {Authority=authority};
+                var collision=e with {Intent=intent,Authority=e.Authority with {Version=authority},Proof=Proof(intent)};
+                check(!C06PrivacyResolutionPolicy.CanPrepare(collision with {Proof=null}),"resolution prepares deny reused reviewer authority "+label);
+                Deny(collision,"reused reviewer authority "+label);
+            }
         }
         var valid=Build("erase","profile",C06PrivacyReviewOutcome.FurtherReview);
         var i0=valid.Intent;var s0=i0.Scope;var target=valid.Target!;var proof=valid.Proof!;
