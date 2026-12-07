@@ -255,6 +255,8 @@ on:
       - 'database/migrations/055_c06_custom_role_registry.down.sql'
       - 'database/migrations/056_c06_custom_role_confirmation.sql'
       - 'database/migrations/056_c06_custom_role_confirmation.down.sql'
+      - 'database/migrations/057_c06_profile_rectification_preferences.sql'
+      - 'database/migrations/057_c06_profile_rectification_preferences.down.sql'
 permissions:
   contents: read
 jobs:

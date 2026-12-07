@@ -259,6 +259,20 @@ source "$ROOT/database/tests/c06_11_profile_photo_restriction_execution_fixture.
 source "$ROOT/database/tests/c06_11_profile_photo_restriction_flow_fixture.sh"
 source "$ROOT/database/tests/c06_11_identity_membership_access_source_fixture.sh"
 source "$ROOT/database/tests/c06_11_identity_membership_access_flow_fixture.sh"
+# v2 runs after the historical fixed-count fixtures.
+rect_preferences_up="$ROOT/database/migrations/057_c06_profile_rectification_preferences.sql"
+rect_preferences_down="$ROOT/database/migrations/057_c06_profile_rectification_preferences.down.sql"
+apply "$rect_preferences_up"
+apply "$rect_preferences_down"
+apply "$rect_preferences_up"
+C06_RECT_PREFERENCE=language source "$ROOT/database/tests/c06_11_profile_rectification_flow_fixture.sh"
+C06_RECT_PREFERENCE=timezone source "$ROOT/database/tests/c06_11_profile_rectification_flow_fixture.sh"
+assert "SELECT COUNT(*) FROM c06_privacy_profile_rectification_execution x JOIN c06_privacy_profile_rectification_replacement r ON r.tenant_id=x.tenant_id AND r.request_id=x.request_id AND r.plan_revision=x.plan_revision WHERE SUBSTRING(r.replacement_envelope,1,1)=X'02'" "2" "two real v2 preference effects"
+if error="$(apply "$rect_preferences_down" 2>&1)"; then echo "FAIL populated preference reversal" >&2; exit 1; fi
+[[ "$error" == *"ERROR 3819 "* && "$error" == *"ck_c06_prreplace_envelope"* ]]
+assert "SELECT COUNT(*) FROM c06_privacy_profile_rectification_replacement WHERE SUBSTRING(replacement_envelope,1,1)=X'02'" "2" "preference reversal preserves both authenticated envelopes"
+assert "SELECT COUNT(*) FROM information_schema.table_constraints WHERE table_schema=DATABASE() AND table_name='c06_privacy_profile_rectification_replacement' AND constraint_name='ck_c06_prreplace_envelope_v2'" "1" "failed downgrade preserves v2 constraint"
+unset rect_preferences_up rect_preferences_down
 sql "DROP USER 'c06_privacy_notice_test'@'%','c06_privacy_notice_rollback_test'@'%';"
 echo "PASS C06-11 NOTICE SQL: real review MFA, real notice MFA and rollback, subject-only structured receipt; no category effect in notice path"
 echo "PASS C06-11 PROFILE ACCESS SQL: real MFA, version change, rollback, subject-only projection and history preservation"

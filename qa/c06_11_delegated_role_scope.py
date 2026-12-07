@@ -52,9 +52,9 @@ def need(ok,why):
     if not ok:
         raise AssertionError("C06-11 DELEGATION NO-GO: "+why)
 POST_INTEGRATION_BASE="55cc1cdb30e30f5674bede324798d1ef0b35c7b2"
-POST_INTEGRATION_ADDED=frozenset(["database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql","database/migrations/055_c06_custom_role_registry.sql","database/migrations/055_c06_custom_role_registry.down.sql","database/migrations/056_c06_custom_role_confirmation.sql","database/migrations/056_c06_custom_role_confirmation.down.sql"])
+POST_INTEGRATION_ADDED=frozenset(["database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql","database/migrations/055_c06_custom_role_registry.sql","database/migrations/055_c06_custom_role_registry.down.sql","database/migrations/056_c06_custom_role_confirmation.sql","database/migrations/056_c06_custom_role_confirmation.down.sql","database/migrations/057_c06_profile_rectification_preferences.sql","database/migrations/057_c06_profile_rectification_preferences.down.sql"])
 PATHS=PATHS | POST_INTEGRATION_ADDED
-POST_INTEGRATION_PATHS=frozenset(["qa/c06_11_delegated_role_scope.py",".github/workflows/c06-11-delegated-role-policy.yml","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md","database/tests/c06_11_root_mfa_proof_fixture.sh","frontend/src/app/identity/privacy-notice-client.model.ts","frontend/src/app/pages/privacy-requests.component.ts","frontend/src/app/pages/privacy-requests.component.html","frontend/tests/c06-privacy-requests.spec.ts","backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs","backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs","database/tests/c06_11_privacy_resolution_sources_fixture.sh","database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql","backend/src/Crecisol.Domain/Authorization/C06OwnerAdministrationPolicy.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerRoles.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs","backend/src/Crecisol.Api/Contracts/C06OwnerAdminHttpContract.cs","backend/src/Crecisol.Api/Contracts/C06DelegationHttpContract.cs","backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/OwnerAdministrationContracts.cs","backend/tests/Crecisol.C06Delegation.FlowTests/Program.cs","backend/tests/Crecisol.C06Delegation.FlowTests/OwnerRoleFlowFixture.cs","frontend/src/app/identity/delegation-client.model.ts","frontend/src/app/identity/identity-api.service.ts","frontend/src/app/pages/owner-role-editor.component.ts","frontend/src/app/pages/owner-role-editor.component.html","frontend/tests/c06-delegation-editor.spec.ts","database/tests/c06_11_delegated_role_mysql.sh","database/tests/c06_11_owner_role_flow_fixture.sh","docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json","database/migrations/055_c06_custom_role_registry.sql","database/migrations/055_c06_custom_role_registry.down.sql","database/migrations/056_c06_custom_role_confirmation.sql","database/migrations/056_c06_custom_role_confirmation.down.sql","docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json"])
+POST_INTEGRATION_PATHS=frozenset(["qa/c06_11_delegated_role_scope.py",".github/workflows/c06-11-delegated-role-policy.yml","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md","database/tests/c06_11_root_mfa_proof_fixture.sh","frontend/src/app/identity/privacy-notice-client.model.ts","frontend/src/app/pages/privacy-requests.component.ts","frontend/src/app/pages/privacy-requests.component.html","frontend/tests/c06-privacy-requests.spec.ts","backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs","backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs","database/tests/c06_11_privacy_resolution_sources_fixture.sh","database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql","backend/src/Crecisol.Domain/Authorization/C06OwnerAdministrationPolicy.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerRoles.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs","backend/src/Crecisol.Api/Contracts/C06OwnerAdminHttpContract.cs","backend/src/Crecisol.Api/Contracts/C06DelegationHttpContract.cs","backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/OwnerAdministrationContracts.cs","backend/tests/Crecisol.C06Delegation.FlowTests/Program.cs","backend/tests/Crecisol.C06Delegation.FlowTests/OwnerRoleFlowFixture.cs","frontend/src/app/identity/delegation-client.model.ts","frontend/src/app/identity/identity-api.service.ts","frontend/src/app/pages/owner-role-editor.component.ts","frontend/src/app/pages/owner-role-editor.component.html","frontend/tests/c06-delegation-editor.spec.ts","database/tests/c06_11_delegated_role_mysql.sh","database/tests/c06_11_owner_role_flow_fixture.sh","docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json","database/migrations/055_c06_custom_role_registry.sql","database/migrations/055_c06_custom_role_registry.down.sql","database/migrations/056_c06_custom_role_confirmation.sql","database/migrations/056_c06_custom_role_confirmation.down.sql","docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json","backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs","backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs","backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs","database/tests/c06_11_profile_rectification_flow_fixture.sh","database/tests/c06_11_privacy_notice_fixture.sh","database/migrations/057_c06_profile_rectification_preferences.sql","database/migrations/057_c06_profile_rectification_preferences.down.sql"])
 
 def require_exact(paths):
     actual=frozenset(paths)
@@ -1575,6 +1575,26 @@ def main():
                       "rectification logs redact profile and identifiers"):
         need(invariant in resolution_tests,"rectification contract oracle missing "+invariant)
     need("backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs" in workflow,"rectification gate missing")
+    for invariant in ("C06ProfileRectificationPreference : byte", "source.PreferencePatch",
+                      'source.ReplacementDisplayName!=""', "ValidPreferencePatch(patch)",
+                      "TimeZoneInfo.TryFindSystemTimeZoneById", "Language=patch.Value", "TimeZone=patch.Value"):
+        need(invariant in rectification,"rectification preference policy missing "+invariant)
+    for invariant in ("rectification preference exact independently approved field",
+                      "rectification preference rejects extra field", "rectification preference missing MFA denied",
+                      "rectification preference mixed payload denied", "rectification preference hold denied",
+                      "rectification preference invalid field value or no-op denied",
+                      "rectification preference v2 authorized roundtrip", "rectification preference envelope tamper denied"):
+        need(invariant in resolution_tests,"rectification preference oracle missing "+invariant)
+    preference_up=(ROOT/"database/migrations/057_c06_profile_rectification_preferences.sql").read_text(encoding="utf-8")
+    preference_down=(ROOT/"database/migrations/057_c06_profile_rectification_preferences.down.sql").read_text(encoding="utf-8")
+    need("DROP CHECK ck_c06_prreplace_envelope" in preference_up and
+         "ADD CONSTRAINT ck_c06_prreplace_envelope_v2" in preference_up and
+         "IN (X'01',X'02')" in preference_up and
+         "DROP CHECK ck_c06_prreplace_envelope_v2" in preference_down and
+         "=X'01'" in preference_down and
+         no_authority_change(cycle_executable(preference_up)+cycle_executable(preference_down)),
+         "preference envelope migration must preserve v1 and require exact version")
+    need("database/migrations/057_c06_profile_rectification_preferences.sql" in workflow and "database/migrations/057_c06_profile_rectification_preferences.down.sql" in workflow,"preference migration workflow coverage missing")
     photo_commitment=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs").read_text(encoding="utf-8")
     for invariant in ('"CRECISOL/C06/profile-photo-minimization/profile/v1"u8',
                       '"CRECISOL/C06/profile-photo-minimization/photo/v1"u8',
@@ -2443,6 +2463,13 @@ def main():
 
     rectification_flow_test=(ROOT/"backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs").read_text(encoding="utf-8")
     rectification_flow_fixture=(ROOT/"database/tests/c06_11_profile_rectification_flow_fixture.sh").read_text(encoding="utf-8")
+    need("SealPreference" in rectification_flow_test and
+         "rectification only approved preference changes" in rectification_flow_test and
+         "C06_RECT_PREFERENCE=language source" in notice_fixture and
+         "C06_RECT_PREFERENCE=timezone source" in notice_fixture and
+         "two real v2 preference effects" in notice_fixture and
+         "preference reversal preserves both authenticated envelopes" in notice_fixture,
+         "both authenticated preference effects and incompatible rollback must execute in the real fixture")
     # Both synthetic identity inserts must be structurally complete before
     # running the real MySQL fixture. Count commas only outside function calls.
     def rectification_sql_arity(value):
