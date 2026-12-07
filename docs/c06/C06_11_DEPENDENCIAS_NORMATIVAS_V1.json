@@ -777,11 +777,11 @@
   ],
   "local_validation_snapshot": {
     "status": "bounded_local_effects_verified_not_certification_or_general_activation",
-    "head_sha": "2a47daa81d2660fb4db5b9fdcc4ac38d61485d70",
-    "run_id": 47417205032,
-    "job_id": 145335977592,
+    "head_sha": "385eb39864d24797e780e3236d3854c921afcd1e",
+    "run_id": 47842532856,
+    "job_id": 146709664685,
     "catalog_blobs": {
-      "docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json": "804a3ae356abb76b55b16c2e0ab77f3c44eddcfc",
+      "docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json": "e486df60540d5025bfc80d4b2889b4e8660a3e29",
       "docs/c06/C06_11_CATALOGO_DELEGACION_V3.json": "0767b7bcf31cc179f13a2bf3b6d42084771f7970",
       "docs/c06/C06_11_CATALOGO_ACCESO_PERFIL_V1.json": "42010d2987993745b56e05da6a1fb11c60a63a9e",
       "docs/c06/C06_11_CATALOGO_RESOLUTOR_PERFIL_V1.json": "eb8eafea81fc8879bb968678a66a9bd0524e3c18",
@@ -796,8 +796,8 @@
         "cumulative": false
       },
       "roles": {
-        "marker": "PASS C06-11 OWNER ROLE FLOW MYSQL checks=159;",
-        "checks": 159,
+        "marker": "PASS C06-11 OWNER ROLE FLOW MYSQL checks=223;",
+        "checks": 223,
         "cumulative": false
       },
       "ceilings": {
