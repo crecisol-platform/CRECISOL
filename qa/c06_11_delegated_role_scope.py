@@ -51,10 +51,30 @@ def git(*args):
 def need(ok,why):
     if not ok:
         raise AssertionError("C06-11 DELEGATION NO-GO: "+why)
+POST_INTEGRATION_BASE="55cc1cdb30e30f5674bede324798d1ef0b35c7b2"
+POST_INTEGRATION_PATHS=frozenset(["qa/c06_11_delegated_role_scope.py",".github/workflows/c06-11-delegated-role-policy.yml","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md"])
+
 def require_exact(paths):
     actual=frozenset(paths)
-    need(len(paths)==len(actual) and actual==PATHS,
-         "scope drift: "+repr(sorted(actual ^ PATHS)))
+    need(len(paths)==len(actual),"duplicate scope paths")
+    if actual==PATHS:
+        return paths
+    # This one reviewed validation PR follows the owner's explicit integration.
+    # Keep the original full-history allowlist and accept only this exact delta
+    # from the immutable integrated dev commit, never an arbitrary subset.
+    need(actual==POST_INTEGRATION_PATHS,"scope drift: "+repr(sorted(actual ^ PATHS)))
+    need(os.environ.get("GITHUB_EVENT_NAME")=="pull_request" and
+         os.environ.get("GITHUB_BASE_REF")=="dev","post-integration validation must be a PR to dev")
+    need(git("rev-parse","origin/dev")==POST_INTEGRATION_BASE and
+         git("merge-base","origin/dev","HEAD")==POST_INTEGRATION_BASE,
+         "post-integration base must match the approved integrated SHA")
+    need(frozenset(git("diff","--name-only",POST_INTEGRATION_BASE,"HEAD").splitlines())==actual,
+         "post-integration PR delta differs from the approved exact scope")
+    status=git("diff","--name-status","--no-renames",POST_INTEGRATION_BASE,"HEAD").splitlines()
+    need(len(status)==len(actual) and set(status)=={"M\t"+p for p in actual},
+         "post-integration validation may modify only existing approved files")
+    need(frozenset(git("diff","--name-only",BASE,"HEAD").splitlines())==PATHS,
+         "post-integration cumulative scope differs from original C06-11 allowlist")
     return paths
 
 # Precisely reviewed historical source edits only.
@@ -587,7 +607,15 @@ def main():
     need(os.environ.get("GITHUB_EVENT_NAME")=="pull_request" and os.environ.get("GITHUB_BASE_REF")=="dev","only draft candidate PR to dev")
     paths=git("diff","--name-only",BASE,"HEAD").splitlines()
     require_exact(paths)
-    require_exact(git("diff","--name-only","origin/dev...HEAD").splitlines())
+    pr_paths=require_exact(git("diff","--name-only","origin/dev...HEAD").splitlines())
+    if frozenset(pr_paths)!=PATHS:
+        for attack in (pr_paths[:-1],pr_paths+[pr_paths[0]],pr_paths+["backend/src/unreviewed.cs"],
+                       pr_paths+["database/migrations/unreviewed.sql"]):
+            try:
+                require_exact(attack)
+            except AssertionError:
+                continue
+            raise AssertionError("post-integration scope mutation passed")
     need(set(git("log","--format=","--name-only","--no-renames",BASE+"..HEAD").splitlines())-{""} <= PATHS,"historic scope drift")
     for path in ("backend/src/Crecisol.Domain/Authorization/C06PreparedRoleSnapshot.cs",
                  "backend/src/Crecisol.Application/Authorization/InspectPreparedTenantRoles.cs",
