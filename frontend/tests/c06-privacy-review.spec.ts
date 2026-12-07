@@ -44,6 +44,13 @@ test('C06 reviewer projection rejects extra data, invalid revisions and false di
     expect(()=>decodeReviewReceipt({...receipt(true),...modified},intent)).toThrow('privacy_review_invalid');
 });
 
+test('C06 reviewer dates preserve valid UTC and reject calendar normalization',()=>{
+  for(const submittedAtUtc of ["2025-02-30T00:00:00Z","2025-01-01T24:00:00Z","2025-04-31T12:30:00.1234567+00:00","2023-02-29T00:00:00Z","1970-01-01T00:00:00Z","2099-01-01T00:00:00Z"])
+    expect(()=>decodeReviewCandidate({...candidate(true),submittedAtUtc})).toThrow('privacy_review_invalid');
+  for(const submittedAtUtc of ["2024-02-29T12:30:00Z","2024-02-29T12:30:00.1234567+00:00","2024-12-31T23:59:59.9999999Z","2025-04-30T12:30:00.1+00:00"])
+    expect(decodeReviewCandidate({...candidate(true),submittedAtUtc}).submittedAtUtc).toBe(submittedAtUtc);
+});
+
 interface Options {attest?:boolean;denied?:boolean;empty?:boolean;malformed?:boolean;confirmDenied?:boolean;inspectDenied?:boolean;wrongReceipt?:boolean;paged?:boolean;shortProof?:boolean}
 async function setup(page:Page,options:Options={}){
   const row=candidate(options.attest),writes:Record<string,string>[]=[];

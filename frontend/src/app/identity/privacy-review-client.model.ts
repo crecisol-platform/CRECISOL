@@ -34,7 +34,8 @@ function revision(v:unknown,minimum=1n,limit=maximum):v is string{
 }
 function utc(v:unknown):v is string{
   return typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(v)&&
-    Number.isFinite(Date.parse(v))&&Date.parse(v)>0&&Date.parse(v)<=Date.now()+1000;
+    Number.isFinite(Date.parse(v))&&Date.parse(v)>0&&Date.parse(v)<=Date.now()+1000&&
+    new Date(Date.parse(v)).toISOString().slice(0,19)===v.slice(0,19);
 }
 function outcome(v:unknown):v is ReviewOutcome{
   return v==='needs-evidence'||v==='deferred'||v==='not-applicable'||v==='further-review';

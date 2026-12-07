@@ -1,12 +1,19 @@
 /** Synthetic browser presentation only, not legal fulfilment or live authority. */
 import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import {decodePrivacyReceipt} from '../src/app/identity/privacy-request-client.model';
 import {decodePrivacyNotice,decodeRectificationReceipt,decodePhotoMinimizationReceipt,decodePhotoRestrictionReceipt,decodePrivacyIdentityMembershipAccess} from '../src/app/identity/privacy-notice-client.model';
 import {decodePrivacyProfileAccess} from '../src/app/identity/privacy-profile-access-client.model';
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const requestId='11111111-2222-4333-8444-555555555555';
 const receipt={requestId,right:'erase',category:'profile',submittedAtUtc:new Date().toISOString(),status:'received',
   assessment:{identity:'mfa-verified',purpose:'pending',legalBasis:'pending',retention:'pending',legalHold:'pending',disposition:'pending'}};
+test('C06 intake dates preserve valid UTC and reject calendar normalization',()=>{
+  for(const submittedAtUtc of ["2025-02-30T00:00:00Z","2025-01-01T24:00:00Z","2025-04-31T12:30:00.1234567+00:00","2023-02-29T00:00:00Z","1970-01-01T00:00:00Z","2099-01-01T00:00:00Z"])
+    expect(()=>decodePrivacyReceipt({...receipt,submittedAtUtc})).toThrow('privacy_invalid');
+  for(const submittedAtUtc of ["2024-02-29T12:30:00Z","2024-02-29T12:30:00.1234567+00:00","2024-12-31T23:59:59.9999999Z","2025-04-30T12:30:00.1+00:00"])
+    expect(decodePrivacyReceipt({...receipt,submittedAtUtc}).submittedAtUtc).toBe(submittedAtUtc);
+});
 async function setup(page:Page,denied=false,failed=false){
   let submitted=false;const writes:Record<string,string>[]=[];
   await page.route('**/api/v1/**',route=>route.fulfill({status:404,body:''}));

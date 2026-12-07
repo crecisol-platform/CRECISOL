@@ -42,7 +42,8 @@ export function decodePrivacyReceipt(value:unknown):PrivacyReceipt{
   if(typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)||
      id==='00000000-0000-0000-0000-000000000000'||!isPrivacyRight(r['right'])||!isPrivacyCategory(r['category'])||
      typeof date!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(date)||
-     !Number.isFinite(Date.parse(date))||Date.parse(date)>Date.now()+1000||r['status']!=='received')throw new Error('privacy_invalid');
+     !Number.isFinite(Date.parse(date))||Date.parse(date)<=0||Date.parse(date)>Date.now()+1000||
+     new Date(Date.parse(date)).toISOString().slice(0,19)!==date.slice(0,19)||r['status']!=='received')throw new Error('privacy_invalid');
   const assessment=exact(r['assessment'],['identity','purpose','legalBasis','retention','legalHold','disposition']);
   if(assessment['identity']!=='mfa-verified'||['purpose','legalBasis','retention','legalHold','disposition'].some(k=>assessment[k]!=='pending'))
     throw new Error('privacy_invalid');
