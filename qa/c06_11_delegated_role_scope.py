@@ -1587,13 +1587,34 @@ def main():
         need(invariant in resolution_tests,"rectification preference oracle missing "+invariant)
     preference_up=(ROOT/"database/migrations/057_c06_profile_rectification_preferences.sql").read_text(encoding="utf-8")
     preference_down=(ROOT/"database/migrations/057_c06_profile_rectification_preferences.down.sql").read_text(encoding="utf-8")
-    need("DROP CHECK ck_c06_prreplace_envelope" in preference_up and
-         "ADD CONSTRAINT ck_c06_prreplace_envelope_v2" in preference_up and
-         "IN (X'01',X'02')" in preference_up and
-         "DROP CHECK ck_c06_prreplace_envelope_v2" in preference_down and
-         "=X'01'" in preference_down and
-         no_authority_change(cycle_executable(preference_up)+cycle_executable(preference_down)),
+    # 057 must change exactly one CHECK on the isolated replacement table.
+    # Unlike the blanket no-ALTER rule for new ledgers, this narrow allowlist
+    # validates the complete executable SQL, including the binary literals.
+    def preference_migration_exact(source, expected):
+        return " ".join(re.sub(r"(?m)^\s*--[^\n]*$", "", source).split()) == expected
+    preference_table="ALTER TABLE c06_privacy_profile_rectification_replacement "
+    preference_up_exact=(preference_table+"DROP CHECK ck_c06_prreplace_envelope, "
+        "ADD CONSTRAINT ck_c06_prreplace_envelope_v2 CHECK(OCTET_LENGTH(replacement_envelope)=285 "
+        "AND SUBSTRING(replacement_envelope,1,1) IN (X'01',X'02'));")
+    preference_down_exact=(preference_table+"DROP CHECK ck_c06_prreplace_envelope_v2, "
+        "ADD CONSTRAINT ck_c06_prreplace_envelope CHECK(OCTET_LENGTH(replacement_envelope)=285 "
+        "AND SUBSTRING(replacement_envelope,1,1)=X'01');")
+    need(preference_migration_exact(preference_up,preference_up_exact) and
+         preference_migration_exact(preference_down,preference_down_exact),
          "preference envelope migration must preserve v1 and require exact version")
+    for mutation in (
+        preference_up.replace("285","286"),
+        preference_up.replace("X'01',X'02'","X'01',X'02',X'03'"),
+        preference_up.replace("c06_privacy_profile_rectification_replacement","c05_identity_account"),
+        preference_up+"\nGRANT SELECT ON sample TO sample_role;",
+        preference_up+"\nDELETE FROM c06_privacy_profile_rectification_replacement;",
+        preference_up+"\nALTER TABLE c05_identity_account ADD COLUMN unsafe INT;",
+        preference_up.replace("DROP CHECK ck_c06_prreplace_envelope,","DROP CHECK ck_c06_prreplace_envelope, DROP COLUMN replacement_envelope,"),
+    ):
+        need(not preference_migration_exact(mutation,preference_up_exact),"unsafe preference migration mutation accepted")
+    need(not preference_migration_exact(preference_down.replace("=X'01'","IN (X'01',X'02')"),preference_down_exact),
+         "incompatible preference downgrade mutation accepted")
+    print("PASS C06-11 preference CHECK-only DDL and 8 unsafe mutations denied")
     need("database/migrations/057_c06_profile_rectification_preferences.sql" in workflow and "database/migrations/057_c06_profile_rectification_preferences.down.sql" in workflow,"preference migration workflow coverage missing")
     photo_commitment=(ROOT/"backend/src/Crecisol.Infrastructure/Authorization/C06ProfilePhotoMinimizationCommitment.cs").read_text(encoding="utf-8")
     for invariant in ('"CRECISOL/C06/profile-photo-minimization/profile/v1"u8',
