@@ -3244,8 +3244,24 @@ def main():
                       "C06OwnerAdministrationPolicy.DecideRole(evidence with {Context=proved})",
                       "INSERT INTO c06_owner_role_event","stored.ByCode!=role","role.Revision!=decision.NextRevision"):
         need(invariant in role_flow,"owner role flow guard missing "+invariant)
+    # The catalog selector is the only literal owner-role route permitted in
+    # transport. Both occurrences are exact validation branches, not mappings.
+    # All owner routes still require the independent HTTP and writer gates.
+    role_catalog_checks = (
+        "!(ownerAdmin && operation == \"owner/roles/catalog\" && fields.Count == 0)) return Results.BadRequest();",
+        "if (ownerAdmin && operation == \"owner/roles/catalog\" &&\n                    !C06OwnerAdminHttpContract.IsValidCatalogRequest(fields)) return Results.BadRequest();",
+    )
+    role_transport_gates = (
+        "var ownerAdmin = C06OwnerAdminHttpContract.TryFields(operation, out var ownerFields);",
+        "if (ownerAdmin && !C06OwnerAdminHttpContract.EnabledFor(operation)) return Results.NotFound();",
+        "foreach (var operation in C06OwnerAdminHttpContract.Operations.Where(C06OwnerAdminHttpContract.EnabledFor))",
+        "C06OwnerAdminHttpContract.TryApply(operation, fields, result, out var ownerSafe)",
+    )
+    need(all(transport.count(x)==1 for x in role_catalog_checks+role_transport_gates) and
+         transport.count("owner/roles/")==2,
+         "owner role transport must use only exact gated catalog validation and closed receipts")
     need("INSERT INTO c06_delegation_role" not in role_flow and "UPDATE c06_delegation_role" not in role_flow and
-         "CommitAsync" not in role_flow and "owner/roles/" not in transport and
+         "CommitAsync" not in role_flow and
          "new C06OwnerRoleReceipt(" in role_flow and "new C06OwnerAdminPreparation(" in role_flow,
          "owner role flow must use atomic event and closed receipts only")
     for invariant in ("role composition disabled by default","employee cannot borrow owner authority",
