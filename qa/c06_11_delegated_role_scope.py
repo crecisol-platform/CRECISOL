@@ -52,7 +52,7 @@ def need(ok,why):
     if not ok:
         raise AssertionError("C06-11 DELEGATION NO-GO: "+why)
 POST_INTEGRATION_BASE="55cc1cdb30e30f5674bede324798d1ef0b35c7b2"
-POST_INTEGRATION_PATHS=frozenset(["qa/c06_11_delegated_role_scope.py",".github/workflows/c06-11-delegated-role-policy.yml","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md"])
+POST_INTEGRATION_PATHS=frozenset(["qa/c06_11_delegated_role_scope.py",".github/workflows/c06-11-delegated-role-policy.yml","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md","database/tests/c06_11_root_mfa_proof_fixture.sh"])
 
 def require_exact(paths):
     actual=frozenset(paths)
@@ -4338,7 +4338,10 @@ def main():
     for marker in ("approved request exact trigger inventory","approved request rollback removes every added trigger",
                    "approved request reapplication restores every added trigger"):
         need(marker in root_mfa_fixture,"approved request migration oracle missing "+marker)
-    for invariant in ("SQL approved root terms enforced","SQL approved request cancellation enforced"):
+    for invariant in ("SQL approved root terms enforced","SQL approved request cancellation enforced",
+                      "before-proof before-event",'root_terminal_sql "" "$cancel_statement"',
+                      'root_terminal_sql "$cancel_statement"',"C06 cancellation inserted",
+                      "cancellation SQL lost literal quotes","cancellation probe rollback ($stage)"):
         need(invariant in root_mfa_fixture,"approved request SQL oracle missing "+invariant)
     for invariant in ("DROP TRIGGER trg_c06_rge_approved","DROP TRIGGER trg_c06_rmp_approved","DROP TRIGGER trg_c06_rmc_approved"):
         need(invariant in approved_down,"approved request rollback missing "+invariant)
