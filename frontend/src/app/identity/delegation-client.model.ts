@@ -40,7 +40,7 @@ const cycleRevision = (v: unknown, assigning: boolean): v is string => {
 };
 const utc = (v: unknown): v is string => typeof v === 'string' &&
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)$/.test(v) &&
-  Number.isFinite(Date.parse(v));
+  Number.isFinite(Date.parse(v)) && new Date(Date.parse(v)).toISOString().slice(0,19)===v.slice(0,19);
 const cursor = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9+/]{134}==$/.test(v);
 function exact(value: unknown, keys: readonly string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('delegation_invalid');
@@ -50,7 +50,7 @@ function exact(value: unknown, keys: readonly string[]): Record<string, unknown>
 }
 export function decodeInspection(value: unknown): DelegationInspection {
   const r = exact(value, ['roleCode','roleRevision','membershipRevision','ceilingRevision','grantRevision','canAssign','canRevoke','maxExpiresAtUtc']);
-  if (!['tenant-staff','tenant-viewer','tenant-branch-manager'].includes(String(r['roleCode'])) ||
+  if (typeof r['roleCode'] !== 'string' || !['tenant-staff','tenant-viewer','tenant-branch-manager'].includes(r['roleCode']) ||
       !revision(r['roleRevision']) || !revision(r['membershipRevision']) || !revision(r['ceilingRevision']) ||
       typeof r['canAssign'] !== 'boolean' || typeof r['canRevoke'] !== 'boolean' || r['canAssign'] === r['canRevoke'] ||
       !cycleRevision(r['grantRevision'], r['canAssign']) ||
@@ -162,7 +162,7 @@ const ceilingKeys=['authorityId','approvalReference','authorityRevision','entitl
   'branchId','resourceId','membershipId','membershipRevision','accountRevision','mayAssign','mayRevoke',
   'expiresAtUtc','rootApprovalReference','sourceGrantId','sourceRevision','priorIssueEventId'] as const;
 const ownerRevision=(v:unknown):v is string=>typeof v==='string'&&/^[1-9][0-9]{0,18}$/.test(v)&&BigInt(v)<=9223372036854775807n;
-const ownerCeilingExpiry=(v:unknown):v is string=>typeof v==='string'&&
+const ownerCeilingExpiry=(v:unknown):v is string=>utc(v)&&
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}0\+00:00$/.test(v)&&Number.isFinite(Date.parse(v))&&Date.parse(v)>Date.now();
 export function ownerCeilingKey(choice:OwnerCeilingChoice):string {
   return [choice.branchId,choice.resourceId,choice.membershipId].join('/').toLowerCase();

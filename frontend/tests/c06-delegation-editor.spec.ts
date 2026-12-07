@@ -3,7 +3,7 @@
  */
 import { type Locator, test, expect, type Page, type TestInfo } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { decodeDelegationPage, decodeInspection, decodeOwnerRoleCatalog, decodeOwnerRoleReceipt, type OwnerRoleChoice, decodeOwnerCeilingPage, decodeOwnerCeilingReceipt, narrowOwnerCeiling, delegationExpiry, type OwnerCeilingChoice } from '../src/app/identity/delegation-client.model';
+import { decodeDelegationPage, decodeInspection, decodeDelegationChallenge, decodeOwnerRoleCatalog, decodeOwnerRoleReceipt, type OwnerRoleChoice, decodeOwnerCeilingPage, decodeOwnerCeilingReceipt, narrowOwnerCeiling, delegationExpiry, type OwnerCeilingChoice } from '../src/app/identity/delegation-client.model';
 const sizes=[{width:320,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1440,height:900}];
 const selector={branchId:'11111111-2222-4333-8444-555555555555',resourceId:'22222222-3333-4444-8555-666666666666',
   membershipId:'33333333-4444-4555-8666-777777777777',roleId:'44444444-5555-4666-8777-888888888888'};
@@ -419,6 +419,23 @@ test('C06 owner ceiling strict page, revision, capability, expiry and receipt de
   for(const receipt of [{eventId:'bad',revision:'1',status:'issued'},{eventId:ownerChoice.roleId,revision:'2',status:'issued'},
     {eventId:ownerChoice.roleId,revision:'1',status:'revoked'},{eventId:ownerChoice.roleId,revision:'1',status:'issued',data:'not-public'}])
     expect(()=>decodeOwnerCeilingReceipt(receipt,offer)).toThrow('delegation_invalid');
+});
+test('C06 delegation rejects non-string roles and calendar normalization across all expiry projections',()=>{
+  const originalNow=Date.now;
+  Date.now=()=>Date.parse('2028-02-29T23:58:00Z');
+  try{
+    const inspection=rev(true),offer=ceilingOffer(),challenge='a'.repeat(64);
+    expect(()=>decodeInspection({...inspection,roleCode:['tenant-staff']})).toThrow('delegation_invalid');
+    for(const expiresAtUtc of ['2028-02-30T00:01:00Z','2028-02-29T24:00:00Z']){
+      expect(()=>decodeInspection({...inspection,maxExpiresAtUtc:expiresAtUtc})).toThrow('delegation_invalid');
+      expect(()=>decodeDelegationChallenge({challenge,expiresAtUtc})).toThrow('delegation_invalid');
+      const precise=expiresAtUtc.replace(/Z$/,'.0000000+00:00');
+      expect(()=>decodeOwnerCeilingPage({items:[{...offer,expiresAtUtc:precise}],nextCursor:null})).toThrow('delegation_invalid');
+    }
+    expect(decodeInspection(inspection)).toEqual(inspection);
+    expect(decodeDelegationChallenge({challenge,expiresAtUtc:'2028-03-01T00:01:00Z'}).challenge).toBe(challenge);
+    expect(decodeOwnerCeilingPage({items:[offer],nextCursor:null}).items[0]).toEqual(offer);
+  }finally{Date.now=originalNow;}
 });
 async function setupCeiling(page:Page,mode:'ok'|'denied'|'malformed'|'confirm-denied'|'revoke'|'paginated'|'assign-only'='ok'){
   const offer=ceilingOffer();
