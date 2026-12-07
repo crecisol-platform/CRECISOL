@@ -31,6 +31,15 @@ done
 # Existing disposable notice principals previously proved unable to read
 # these tables. Grant only the exact new privileges now, in the isolated DB.
 # The rollback principal still cannot insert the final publication.
+# Preference fixtures run AFTER the ordinary-photo gate (050). Its exact
+# read-only ledger access was deliberately revoked by the restriction fixture.
+# Restore only SELECT to the disposable principals, not the shared runtime role.
+if [[ "$rect_preference" != name ]]; then
+  for principal in c06_privacy_notice_test c06_privacy_notice_rollback_test; do
+    sql "GRANT SELECT ON crecisol_c05.c06_privacy_profile_photo_restriction_source TO '$principal'@'%';
+         GRANT SELECT ON crecisol_c05.c06_privacy_profile_photo_restriction_execution TO '$principal'@'%';"
+  done
+fi
 for principal in c06_privacy_notice_test c06_privacy_notice_rollback_test; do
   sql "GRANT SELECT ON crecisol_c05.c06_privacy_profile_rectification_source TO '$principal'@'%';
        GRANT SELECT ON crecisol_c05.c06_privacy_profile_rectification_replacement TO '$principal'@'%';
@@ -65,11 +74,20 @@ fi
 reject "UPDATE c06_privacy_profile_rectification_execution SET after_cipher_sha256=after_cipher_sha256" "rectification effect immutable" 1644
 reject "DELETE FROM c06_privacy_profile_rectification_execution" "rectification effect deletion denied" 1644
 if error="$(apply "$ROOT/database/migrations/045_c06_profile_rectification_execution.down.sql" 2>&1)"; then echo "FAIL populated rectification execution reversal" >&2; exit 1; fi
-[[ "$error" == *"ERROR 1644 "* ]]
+[[ "$error" == *"ERROR 1644 "* && "$error" == *"C06 rectification execution history must be preserved"* ]]
 assert "SELECT COUNT(*) FROM c06_privacy_profile_rectification_execution" "$((rect_effects_before+1))" "populated rectification execution reversal denied"
+# CALL deliberately fails before the DROP in 045-down; remove only the
+# disposable helper so the next independent preference can test refusal too.
+sql "DROP PROCEDURE c06_rectification_execution_assert_empty"
 sql "REVOKE INSERT ON crecisol_c05.c06_privacy_profile_rectification_source FROM 'c06_delegation_fixture_test'@'%';
      REVOKE INSERT ON crecisol_c05.c06_privacy_profile_rectification_replacement FROM 'c06_delegation_fixture_test'@'%';
      REVOKE SELECT ON crecisol_c05.c06_privacy_profile_rectification_execution FROM 'c06_delegation_fixture_test'@'%';"
+if [[ "$rect_preference" != name ]]; then
+  for principal in c06_privacy_notice_test c06_privacy_notice_rollback_test; do
+    sql "REVOKE SELECT ON crecisol_c05.c06_privacy_profile_photo_restriction_source FROM '$principal'@'%';
+         REVOKE SELECT ON crecisol_c05.c06_privacy_profile_photo_restriction_execution FROM '$principal'@'%';"
+  done
+fi
 [[ "$(sql "SHOW GRANTS FOR 'c05_identity_local_runtime'")" == "$before_grants" ]]
 unset rect_accounts rect_members rect_actor rect_member rect_login principal i
 if [[ "$rect_preference" == name ]]; then
