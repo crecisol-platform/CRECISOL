@@ -39,9 +39,15 @@ reject() {
     printf 'FAIL C06-11 D wrong SQL rejection: %s (expected %s, actual %s)\n' "$2" "$3" "$(printf '%s' "$error" | grep -oE 'ERROR [0-9]+' | head -n 1 || true)" >&2
     exit 1
   fi
-  if [[ -n "${4:-}" && "$error" != *"\`$4\`"* ]]; then
-    printf 'FAIL C06-11 D wrong constraint: %s (expected %s)\n' "$2" "$4" >&2
-    exit 1
+  if [[ -n "${4:-}" ]]; then
+    # MySQL CHECK diagnostics use single quotes; FK diagnostics use backticks.
+    if [[ "$3" == 3819 ]]; then
+      [[ "$error" == *"Check constraint '$4' is violated."* || "$error" == *"Check constraint \`$4\` is violated."* ]] || {
+        printf 'FAIL C06-11 D wrong constraint: %s (expected %s)\n' "$2" "$4" >&2; exit 1;
+      }
+    elif [[ "$error" != *"\`$4\`"* ]]; then
+      printf 'FAIL C06-11 D wrong constraint: %s (expected %s)\n' "$2" "$4" >&2; exit 1
+    fi
   fi
   rejected=$((rejected+1))
   echo "PASS C06-11 D rejected $2 (MySQL $3)"
