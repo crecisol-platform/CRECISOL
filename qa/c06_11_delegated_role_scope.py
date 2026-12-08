@@ -57,6 +57,9 @@ PATHS=PATHS | POST_INTEGRATION_ADDED
 POST_INTEGRATION_PATHS=frozenset(["qa/c06_11_delegated_role_scope.py",".github/workflows/c06-11-delegated-role-policy.yml","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md","database/tests/c06_11_root_mfa_proof_fixture.sh","frontend/src/app/identity/privacy-notice-client.model.ts","frontend/src/app/pages/privacy-requests.component.ts","frontend/src/app/pages/privacy-requests.component.html","frontend/tests/c06-privacy-requests.spec.ts","backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs","backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs","database/tests/c06_11_privacy_resolution_sources_fixture.sh","database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql","backend/src/Crecisol.Domain/Authorization/C06OwnerAdministrationPolicy.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerRoles.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs","backend/src/Crecisol.Api/Contracts/C06OwnerAdminHttpContract.cs","backend/src/Crecisol.Api/Contracts/C06DelegationHttpContract.cs","backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/OwnerAdministrationContracts.cs","backend/tests/Crecisol.C06Delegation.FlowTests/Program.cs","backend/tests/Crecisol.C06Delegation.FlowTests/OwnerRoleFlowFixture.cs","frontend/src/app/identity/delegation-client.model.ts","frontend/src/app/identity/identity-api.service.ts","frontend/src/app/pages/owner-role-editor.component.ts","frontend/src/app/pages/owner-role-editor.component.html","frontend/tests/c06-delegation-editor.spec.ts","database/tests/c06_11_delegated_role_mysql.sh","database/tests/c06_11_owner_role_flow_fixture.sh","docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json","database/migrations/055_c06_custom_role_registry.sql","database/migrations/055_c06_custom_role_registry.down.sql","database/migrations/056_c06_custom_role_confirmation.sql","database/migrations/056_c06_custom_role_confirmation.down.sql","docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json","backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs","backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs","backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs","database/tests/c06_11_profile_rectification_flow_fixture.sh","database/tests/c06_11_privacy_notice_fixture.sh","database/migrations/057_c06_profile_rectification_preferences.sql","database/migrations/057_c06_profile_rectification_preferences.down.sql"])
 
 def require_exact(paths):
+    if "docs/c07/C07_03_I03_SESION_INCIDENTES.md" in paths:
+        from c07_03_i03_scope import require_successor
+        return require_successor(paths)
     actual=frozenset(paths)
     need(len(paths)==len(actual),"duplicate scope paths")
     if actual==PATHS:
@@ -529,11 +532,12 @@ HISTORICAL_EDITS["frontend/src/app/ui/feedback/operation-feedback.component.html
 HISTORICAL_MODS=frozenset(HISTORICAL_EDITS) | {"qa/c06_02_role_model_audit.py"}
 
 def historical_product_end():
-    need(subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT).returncode==0,
+    end=reviewed_c07_successor_history()
+    need(subprocess.run(["git","merge-base","--is-ancestor",BASE,end],cwd=ROOT).returncode==0,
          "missing ratified historical baseline")
-    paths=git("diff","--name-only",BASE,"HEAD").splitlines()
+    paths=git("diff","--name-only",BASE,end).splitlines()
     require_exact(paths)
-    status=git("diff","--name-status","--no-renames",BASE,"HEAD").splitlines()
+    status=git("diff","--name-status","--no-renames",BASE,end).splitlines()
     expected={"M\t"+p if p in HISTORICAL_MODS else "A\t"+p for p in PATHS}
     need(len(status)==len(expected) and set(status)==expected,"unapproved path status")
     for path,pairs in HISTORICAL_EDITS.items():
@@ -541,7 +545,7 @@ def historical_product_end():
         for old,new in pairs:
             need(expected_text.count(old)==1,"historical marker drift "+path)
             expected_text=expected_text.replace(old,new)
-        need((ROOT/path).read_text(encoding="utf-8").strip()==expected_text,
+        need((git("show",end+":"+path) if end!="HEAD" else (ROOT/path).read_text(encoding="utf-8").strip())==expected_text,
              "historical audit modified beyond exact successor change: "+path)
     return BASE
 
@@ -638,11 +642,25 @@ HISTORICAL_EDITS["frontend/src/app/pages/identity-workspace.component.html"].app
 PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGovernanceFlow.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootApprovedRequestSource.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.RootGovernance.cs","backend/src/Crecisol.Application/Identity/C06RootGovernanceReceipt.cs","database/migrations/053_c06_root_approved_request.sql","database/migrations/053_c06_root_approved_request.down.sql"}
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].extend([["    private async Task<OperationalIdentityResult> ExecuteCoreAsync(OperationalIdentityRequest request, CancellationToken ct)\n    {\n        await using var db = new MySqlConnection(dsn);","    private async Task<OperationalIdentityResult> ExecuteCoreAsync(OperationalIdentityRequest request, CancellationToken ct)\n    {\n        // Separate opt-in root composition; ordinary runtime principals cannot\n        // enter it and the dedicated root principal cannot enter ordinary C05.\n        if(request.Operation.StartsWith(\"platform/root-governance/\",StringComparison.Ordinal))\n            return await C06RootGovernance(request,ct);\n        if(rootGovernanceKeys is not null)return new(false);\n        await using var db = new MySqlConnection(dsn);"],["        photoRestrictionKeys?.Dispose();","        photoRestrictionKeys?.Dispose();\n        DisposeRootGovernanceKeys();"]])
 
+def reviewed_c07_successor_history():
+    # No wildcard successor: exact I03 commit boundary, service changes and
+    # audit routing are checked against the already integrated I02 tree.
+    marker="docs/c07/C07_03_I03_SESION_INCIDENTES.md"
+    i03_base="52de06f0a74c5f8b42b7b02ee99adbd2dd7b9ff4"
+    if (ROOT/marker).is_file() and marker in git("diff","--name-only",i03_base,"HEAD").splitlines():
+        from c07_03_i03_scope import require_successor
+        require_successor()
+        end="e54ef0d837958555445198f1e802382ddbc73652"
+        need(git("merge-base",end,"HEAD")==end,"missing approved C06-11 history")
+        return end
+    return "HEAD"
+
 def main():
     historical_product_end()
-    need(subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT).returncode==0,"missing verified base")
+    end=reviewed_c07_successor_history()
+    need(subprocess.run(["git","merge-base","--is-ancestor",BASE,end],cwd=ROOT).returncode==0,"missing verified base")
     need(os.environ.get("GITHUB_EVENT_NAME")=="pull_request" and os.environ.get("GITHUB_BASE_REF")=="dev","only draft candidate PR to dev")
-    paths=git("diff","--name-only",BASE,"HEAD").splitlines()
+    paths=git("diff","--name-only",BASE,end).splitlines()
     require_exact(paths)
     pr_paths=require_exact(git("diff","--name-only","origin/dev...HEAD").splitlines())
     if frozenset(pr_paths)!=PATHS:
@@ -653,7 +671,7 @@ def main():
             except AssertionError:
                 continue
             raise AssertionError("post-integration scope mutation passed")
-    need(set(git("log","--format=","--name-only","--no-renames",BASE+"..HEAD").splitlines())-{""} <= PATHS,"historic scope drift")
+    need(set(git("log","--format=","--name-only","--no-renames",BASE+".."+end).splitlines())-{""} <= PATHS,"historic scope drift")
     for path in ("backend/src/Crecisol.Domain/Authorization/C06PreparedRoleSnapshot.cs",
                  "backend/src/Crecisol.Application/Authorization/InspectPreparedTenantRoles.cs",
                  "database/migrations/019_c06_prepared_roles.sql",

@@ -209,8 +209,14 @@ export class IdentityApiService {
   }
 
   async reportIncident(token: string): Promise<void> {
+    const revision = this.sessionRevision, context = this.delegationContext();
+    const csrf = this.csrfValue, state = this.state(), challenge = this.challengeValue;
     await this.post('incidents/report', { token }, false);
-    this.clear();
+    // The neutral report receipt does not prove that a later session was revoked.
+    // Clear only the browser context that submitted the report; the server
+    // independently enforces actual account/session revocation on every request.
+    if (revision === this.sessionRevision && context === this.delegationContext() &&
+        csrf === this.csrfValue && state === this.state() && challenge === this.challengeValue) this.clear();
   }
 
   async requestAssisted(mailbox: string): Promise<void> {
