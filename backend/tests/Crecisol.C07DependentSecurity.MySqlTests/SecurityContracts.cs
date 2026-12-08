@@ -140,7 +140,7 @@ internal static class PrivateContent
 }
 internal enum Stage { Open=1,Diagnosed=2,Approved=3,Closed=4 }
 internal sealed record CaseHead(Guid Tenant,Guid Id,long Version,Stage Stage,string ContentHash);
-internal sealed record CaseIntent(Scope Author,Guid Id,long Version,Stage From,Stage To,Guid RequestId,string ContentHash);
+internal sealed record CaseIntent(Scope Author,Guid Id,long Version,Stage From,Stage To,Guid RequestId,string ContentHash,string? AttachmentHash);
 internal sealed record CaseAcl(Scope Scope,Guid Id,long Version,bool MayTransition,bool MayRead);
 internal sealed record CaseApproval(CaseIntent Intent,Scope Reviewer,Guid Id,DateTimeOffset Issued,DateTimeOffset Expires,bool Active,bool MfaVerified);
 internal sealed record CaseAttachment(Guid Tenant,Guid CaseId,long Version,Scan Scan,string Digest);
@@ -156,8 +156,9 @@ internal static class Cases
            h.Id!=i.Id||h.Version!=i.Version||h.Version==long.MaxValue||h.Stage!=i.From||
            !Enum.IsDefined(h.Stage)||!Enum.IsDefined(i.To)||h.Stage==Stage.Closed||
            (int)i.To!=(int)h.Stage+1||i.RequestId==Guid.Empty||!Common.Equal(h.ContentHash,i.ContentHash)) return false;
+        if(attachment is null&&i.AttachmentHash is not null) return false;
         if(attachment is not null&&(attachment.Tenant!=h.Tenant||attachment.CaseId!=h.Id||
-           attachment.Version!=h.Version||attachment.Scan!=Scan.Clean||!Common.Digest(attachment.Digest))) return false;
+           attachment.Version!=h.Version||attachment.Scan!=Scan.Clean||!Common.Equal(attachment.Digest,i.AttachmentHash))) return false;
         if(i.To==Stage.Diagnosed) return approval is null;
         if(i.To==Stage.Closed&&attachment is null) return false;
         return approval is not null&&approval.Intent==i&&approval.Id!=Guid.Empty&&approval.Active&&approval.MfaVerified&&
