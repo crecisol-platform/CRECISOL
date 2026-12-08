@@ -131,7 +131,7 @@ try
     Need(PrivateContent.EncodeText(Encoding.UTF8.GetBytes("safe text"))=="safe text","valid text");
 
     var head=new CaseHead(a.Tenant,G(20),3,Stage.Approved,Hash("case-a"));
-    var ci=new CaseIntent(a,head.Id,3,Stage.Approved,Stage.Closed,G(600),head.ContentHash);
+    var ci=new CaseIntent(a,head.Id,3,Stage.Approved,Stage.Closed,G(600),head.ContentHash,Hash("synthetic-attachment"));
     var ca=new CaseAcl(a,head.Id,3,true,true);
     var approval=new CaseApproval(ci,reviewer,G(601),issued,expires,true,true);
     var attachment=new CaseAttachment(a.Tenant,head.Id,3,Scan.Clean,Hash("synthetic-attachment"));
@@ -144,6 +144,8 @@ try
     Need(!Cases.Transition(head,ci,ca,approval,attachment with {Scan=Scan.Unavailable},now),"scanner unavailable");
     Need(!Cases.Transition(head,ci,ca,approval,attachment with {Tenant=b.Tenant},now),"foreign attachment");
     Need(!Cases.Transition(head,ci,ca,approval,attachment with {Version=2},now),"stale attachment");
+    Need(!Cases.Transition(head,ci,ca,approval,attachment with {Digest=Hash("other-clean-attachment")},now),"clean attachment substitution denied");
+    Need(!Cases.Transition(head,ci with {AttachmentHash=Hash("other-clean-attachment")},ca,approval,attachment with {Digest=Hash("other-clean-attachment")},now),"approval binds attachment hash");
     Need(!Cases.Transition(head,ci,ca with {MayTransition=false},approval,attachment,now),"transition denied");
     Need(!Cases.Transition(head,ci,ca,approval with {Reviewer=a},attachment,now),"independent reviewer");
     Need(!Cases.Transition(head,ci,ca,approval with {MfaVerified=false},attachment,now),"reviewer MFA");
