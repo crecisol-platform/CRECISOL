@@ -1,0 +1,66 @@
+name: CRECISOL C07-03 I04 scoped quota fixture
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'backend/src/Crecisol.Infrastructure/Security/MySqlC07QuotaFixture.cs'
+      - 'backend/tests/Crecisol.C07Quota.MySqlTests/**'
+      - 'database/tests/c07_03_quota_fixture.sql'
+      - 'database/tests/c07_03_quota_mysql.sh'
+      - 'docs/c07/C07_03_I04_CUOTAS_AISLADAS.md'
+      - 'qa/c07_03_i04_scope.py'
+      - '.github/workflows/c07-03-i04-quota.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'backend/src/Crecisol.Infrastructure/Security/MySqlC07QuotaFixture.cs'
+      - 'backend/tests/Crecisol.C07Quota.MySqlTests/**'
+      - 'database/tests/c07_03_quota_fixture.sql'
+      - 'database/tests/c07_03_quota_mysql.sh'
+      - 'docs/c07/C07_03_I04_CUOTAS_AISLADAS.md'
+      - 'qa/c07_03_i04_scope.py'
+      - '.github/workflows/c07-03-i04-quota.yml'
+permissions:
+  contents: read
+jobs:
+  a-source:
+    name: A | Approved source and exact SEC-05 trace
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 qa/master_source_guard.py --self-test
+      - run: python3 qa/c07_03_i04_scope.py A
+  b-mysql:
+    name: B | Real .NET MySQL concurrent quota and fail-closed storage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: python3 qa/c07_03_i04_scope.py B
+      - run: dotnet build backend/tests/Crecisol.C07Quota.MySqlTests/Crecisol.C07Quota.MySqlTests.csproj -c Release -warnaserror
+      - run: bash -n database/tests/c07_03_quota_mysql.sh
+      - run: bash database/tests/c07_03_quota_mysql.sh
+  c-build:
+    name: C | API build and fixture-only architecture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: python3 qa/c07_03_i04_scope.py C
+      - run: dotnet build backend/src/Crecisol.Api/Crecisol.Api.csproj -c Release -warnaserror
