@@ -1,0 +1,60 @@
+name: CRECISOL C07-03 I06 bounded security transport
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'backend/src/Crecisol.Api/Security/C07SecurityTransport.cs'
+      - 'backend/tests/Crecisol.C07Transport.ContractsTests/**'
+      - 'docs/c07/C07_03_I06_TRANSPORTE_ACOTADO.md'
+      - 'qa/c07_03_i06_scope.py'
+      - '.github/workflows/c07-03-i06-transport.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'backend/tests/Crecisol.C07Transport.ContractsTests/**'
+      - 'docs/c07/C07_03_I06_TRANSPORTE_ACOTADO.md'
+      - 'qa/c07_03_i06_scope.py'
+      - '.github/workflows/c07-03-i06-transport.yml'
+permissions:
+  contents: read
+jobs:
+  a-source:
+    name: A | Master and exact SEC-04 trace
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 qa/master_source_guard.py --self-test
+      - run: python3 qa/c07_03_i06_scope.py A
+  b-contract:
+    name: B | Real .NET bounded JSON and transport contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: python3 qa/c07_03_i06_scope.py B
+      - run: dotnet build backend/tests/Crecisol.C07Transport.ContractsTests/Crecisol.C07Transport.ContractsTests.csproj -c Release -warnaserror
+      - run: dotnet run --no-build -c Release --project backend/tests/Crecisol.C07Transport.ContractsTests/Crecisol.C07Transport.ContractsTests.csproj
+  c-build:
+    name: C | API build and unchanged operational composition
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: python3 qa/c07_03_i06_scope.py C
+      - run: dotnet build backend/src/Crecisol.Api/Crecisol.Api.csproj -c Release -warnaserror
