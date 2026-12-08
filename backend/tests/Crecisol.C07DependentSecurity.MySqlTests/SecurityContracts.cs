@@ -41,7 +41,7 @@ internal sealed record Receipt(long Amount,string Currency)
 }
 internal sealed record RefundState(Scope Owner,Guid PaymentId,long Version,long Paid,long AlreadyRefunded,string Currency);
 internal sealed record RefundIntent(Scope Author,Guid PaymentId,long Version,long Amount,string Currency,Guid RequestId);
-internal sealed record RefundReview(RefundIntent Intent,Scope Reviewer,DateTimeOffset Issued,DateTimeOffset Expires,bool Authorized);
+internal sealed record RefundReview(RefundIntent Intent,Scope Reviewer,DateTimeOffset Issued,DateTimeOffset Expires,bool Authorized,bool MfaVerified);
 
 internal static class Commerce
 {
@@ -96,7 +96,7 @@ internal static class Commerce
             i.PaymentId!=Guid.Empty&&i.PaymentId==s.PaymentId&&i.Version==s.Version&&s.Version>0&&
             s.Version<long.MaxValue&&i.RequestId!=Guid.Empty&&Common.Currency(s.Currency)&&
             i.Currency==s.Currency&&s.Paid>0&&s.AlreadyRefunded>=0&&s.AlreadyRefunded<=s.Paid&&
-            i.Amount>0&&i.Amount<=s.Paid-s.AlreadyRefunded&&review.Intent==i&&review.Authorized&&
+            i.Amount>0&&i.Amount<=s.Paid-s.AlreadyRefunded&&review.Intent==i&&review.Authorized&&review.MfaVerified&&
             Common.Window(now,review.Issued,review.Expires);
     }
 }
@@ -142,7 +142,7 @@ internal enum Stage { Open=1,Diagnosed=2,Approved=3,Closed=4 }
 internal sealed record CaseHead(Guid Tenant,Guid Id,long Version,Stage Stage,string ContentHash);
 internal sealed record CaseIntent(Scope Author,Guid Id,long Version,Stage From,Stage To,Guid RequestId,string ContentHash);
 internal sealed record CaseAcl(Scope Scope,Guid Id,long Version,bool MayTransition,bool MayRead);
-internal sealed record CaseApproval(CaseIntent Intent,Scope Reviewer,Guid Id,DateTimeOffset Issued,DateTimeOffset Expires,bool Active);
+internal sealed record CaseApproval(CaseIntent Intent,Scope Reviewer,Guid Id,DateTimeOffset Issued,DateTimeOffset Expires,bool Active,bool MfaVerified);
 internal sealed record CaseAttachment(Guid Tenant,Guid CaseId,long Version,Scan Scan,string Digest);
 internal static class Cases
 {
@@ -152,14 +152,15 @@ internal static class Cases
     internal static bool Transition(CaseHead? h,CaseIntent? i,CaseAcl? acl,CaseApproval? approval,
         CaseAttachment? attachment,DateTimeOffset now)
     {
-        if(h is null||i is null||acl is null||!CanRead(h,acl,i.Author)||!acl.MayTransition||
+        if(!Common.Utc(now)||h is null||i is null||acl is null||!CanRead(h,acl,i.Author)||!acl.MayTransition||
            h.Id!=i.Id||h.Version!=i.Version||h.Version==long.MaxValue||h.Stage!=i.From||
            !Enum.IsDefined(h.Stage)||!Enum.IsDefined(i.To)||h.Stage==Stage.Closed||
            (int)i.To!=(int)h.Stage+1||i.RequestId==Guid.Empty||!Common.Equal(h.ContentHash,i.ContentHash)) return false;
         if(attachment is not null&&(attachment.Tenant!=h.Tenant||attachment.CaseId!=h.Id||
            attachment.Version!=h.Version||attachment.Scan!=Scan.Clean||!Common.Digest(attachment.Digest))) return false;
         if(i.To==Stage.Diagnosed) return approval is null;
-        return approval is not null&&approval.Intent==i&&approval.Id!=Guid.Empty&&approval.Active&&
+        if(i.To==Stage.Closed&&attachment is null) return false;
+        return approval is not null&&approval.Intent==i&&approval.Id!=Guid.Empty&&approval.Active&&approval.MfaVerified&&
             approval.Reviewer is {Valid:true}&&approval.Reviewer.Tenant==h.Tenant&&
             approval.Reviewer.Actor!=i.Author.Actor&&approval.Reviewer.Account!=i.Author.Account&&
             Common.Window(now,approval.Issued,approval.Expires);
