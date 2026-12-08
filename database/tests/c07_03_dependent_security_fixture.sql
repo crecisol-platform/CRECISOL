@@ -1,0 +1,63 @@
+-- SEC-10/12 disposable fixture ONLY; no product migration or grants.
+CREATE TABLE c07_offer (
+ tenant_id BINARY(16) NOT NULL, offer_id BINARY(16) NOT NULL, revision BIGINT NOT NULL,
+ unit_price BIGINT NOT NULL, quantity INT NOT NULL, tax_bp INT NOT NULL,
+ currency CHAR(3) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ token_hash BINARY(32) NOT NULL, issued_utc DATETIME(6) NOT NULL, expires_utc DATETIME(6) NOT NULL,
+ revoked TINYINT UNSIGNED NOT NULL DEFAULT 0, used TINYINT UNSIGNED NOT NULL DEFAULT 0,
+ PRIMARY KEY(tenant_id,offer_id), UNIQUE KEY uq_offer_token(token_hash),
+ CHECK(tenant_id<>X'00000000000000000000000000000000' AND offer_id<>X'00000000000000000000000000000000'),
+ CHECK(revision>0 AND unit_price BETWEEN 1 AND 1000000000 AND quantity BETWEEN 1 AND 1000 AND tax_bp BETWEEN 0 AND 10000),
+ CHECK(currency IN ('HNL','USD') AND revoked IN (0,1) AND used IN (0,1) AND expires_utc>issued_utc)
+) ENGINE=InnoDB;
+CREATE TABLE c07_effect (
+ tenant_id BINARY(16) NOT NULL, offer_id BINARY(16) NOT NULL,
+ request_id BINARY(16) NOT NULL, webhook_id BINARY(16) NOT NULL,
+ intent_hash BINARY(32) NOT NULL, amount BIGINT NOT NULL,
+ currency CHAR(3) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ PRIMARY KEY(tenant_id,offer_id), UNIQUE KEY uq_effect_request(tenant_id,request_id),
+ UNIQUE KEY uq_effect_webhook(tenant_id,webhook_id),
+ CONSTRAINT fk_effect_offer FOREIGN KEY(tenant_id,offer_id) REFERENCES c07_offer(tenant_id,offer_id),
+ CHECK(amount>0 AND currency IN ('HNL','USD') AND
+ request_id<>X'00000000000000000000000000000000' AND webhook_id<>X'00000000000000000000000000000000')
+) ENGINE=InnoDB;
+CREATE TABLE c07_case (
+ tenant_id BINARY(16) NOT NULL, case_id BINARY(16) NOT NULL, revision BIGINT NOT NULL,
+ stage TINYINT UNSIGNED NOT NULL, content_hash BINARY(32) NOT NULL,
+ PRIMARY KEY(tenant_id,case_id), CHECK(revision>0 AND stage BETWEEN 1 AND 4)
+) ENGINE=InnoDB;
+CREATE TABLE c07_case_event (
+ tenant_id BINARY(16) NOT NULL, case_id BINARY(16) NOT NULL, revision BIGINT NOT NULL,
+ from_stage TINYINT UNSIGNED NOT NULL, to_stage TINYINT UNSIGNED NOT NULL,
+ request_id BINARY(16) NOT NULL, approval_id BINARY(16) NOT NULL, attachment_hash BINARY(32) NOT NULL,
+ PRIMARY KEY(tenant_id,case_id,revision), UNIQUE KEY uq_case_request(tenant_id,request_id),
+ UNIQUE KEY uq_case_approval(approval_id),
+ CONSTRAINT fk_case_event FOREIGN KEY(tenant_id,case_id) REFERENCES c07_case(tenant_id,case_id),
+ CHECK(revision>1 AND from_stage=3 AND to_stage=4 AND
+ approval_id<>X'00000000000000000000000000000000')
+) ENGINE=InnoDB;
+DELIMITER $$
+CREATE TRIGGER c07_offer_step BEFORE UPDATE ON c07_offer FOR EACH ROW BEGIN
+ IF OLD.used<>0 OR NEW.used<>1 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C07_OFFER_CONSUMED'; END IF;
+END$$
+CREATE TRIGGER c07_effect_no_update BEFORE UPDATE ON c07_effect FOR EACH ROW BEGIN
+ SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C07_EFFECT_IMMUTABLE';
+END$$
+CREATE TRIGGER c07_effect_no_delete BEFORE DELETE ON c07_effect FOR EACH ROW BEGIN
+ SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C07_EFFECT_IMMUTABLE';
+END$$
+CREATE TRIGGER c07_case_step BEFORE UPDATE ON c07_case FOR EACH ROW BEGIN
+ IF OLD.stage<>3 OR NEW.stage<>4 OR NEW.revision<>OLD.revision+1 THEN
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C07_CASE_INVALID_CLOSE';
+ END IF;
+END$$
+CREATE TRIGGER c07_case_event_no_update BEFORE UPDATE ON c07_case_event FOR EACH ROW BEGIN
+ SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C07_CASE_EVENT_IMMUTABLE';
+END$$
+CREATE TRIGGER c07_case_event_no_delete BEFORE DELETE ON c07_case_event FOR EACH ROW BEGIN
+ SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='C07_CASE_EVENT_IMMUTABLE';
+END$$
+DELIMITER ;
+INSERT INTO c07_case(tenant_id,case_id,revision,stage,content_hash) VALUES
+ (X'00000001000000000000000000000000',X'00000014000000000000000000000000',3,3,UNHEX(SHA2('case-a',256))),
+ (X'00000002000000000000000000000000',X'00000014000000000000000000000000',3,3,UNHEX(SHA2('case-b',256)));
