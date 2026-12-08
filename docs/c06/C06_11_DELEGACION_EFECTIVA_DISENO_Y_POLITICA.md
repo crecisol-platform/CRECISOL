@@ -1143,3 +1143,7 @@ El formato histórico v1 de nombre permanece compatible. El formato v2 cifra un 
 ### C06-11 — correctivo acotado de auditoría POST (07-12-2026)
 
 El PR #223 se integró en dev mediante `0c67260b7350d87945169b6d717c77cd2c33d5e6`, sin diferencias respecto al candidato `e54ef0d837958555445198f1e802382ddbc73652` (PRE 47944849183: 7/7; 11 workflows aplicables). Los POST 47948662850 y 47948662607 fallaron por exigir pull_request en el auditor compartido cuando el evento era push. Se preservan los resultados fallidos y las pruebas originales. La nueva excepción de alcance solo admite los dos archivos existentes de auditor y este registro, modificados sobre el SHA integrado exacto; verifica PR a dev o push del merge sucesor con SHA, primer padre y árbol igual al segundo padre, y conserva el alcance acumulado y las pruebas de mutación. No se altera producto, permisos, migraciones, workflow, Maestro, main ni SOLQARYN. Se exige PRE y POST reales del correctivo; no se declara certificación integral ni activación general.
+
+## Continuidad C07-03 I03 (08-12-2026)
+
+Se conserva la verificación exacta histórica de C06-11 sobre el candidato aprobado `e54ef0d837958555445198f1e802382ddbc73652`. El sucesor I03 solo admite el delta explícito de su auditor `qa/c07_03_i03_scope.py`, sobre el árbol I02 ya integrado, sin modificación de autoridades C06. Los restantes controles C06-11 se ejecutan sobre las fuentes actuales y las pruebas operativas continúan aplicando. El registro no concede permisos ni cierra las siete obligaciones pendientes.
