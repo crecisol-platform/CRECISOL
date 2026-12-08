@@ -167,7 +167,9 @@ public static class C07IncidentTransitionPolicy
         if(RequiresIndependentApproval(i.To))
         {
             var a=s.Approval;
-            if(!Proof(s.AuthorProof,i,i.Author,now,p.MfaMaxAge) || a is null ||
+            if(!Proof(s.AuthorProof,i,i.Author,now,p.MfaMaxAge) ||
+               s.AuthorProof!.ConsumedAtUtc<p.FromUtc || s.AuthorProof.ConsumedAtUtc<s.AuthorAuthority.FromUtc ||
+               a is null ||
                a.Intent!=i || a.ApprovalId==Guid.Empty ||
                !Authority(a.Reviewer,i,C07IncidentDuty.IndependentReviewer,now) ||
                a.Reviewer.AuthorityId==i.AuthorityId ||
@@ -176,6 +178,7 @@ public static class C07IncidentTransitionPolicy
                a.Reviewer.Principal.MembershipId==i.Author.MembershipId ||
                a.Reviewer.Principal.SessionId==i.Author.SessionId ||
                !Proof(a.ReviewerProof,i,a.Reviewer.Principal,now,p.MfaMaxAge) ||
+               a.ReviewerProof.ConsumedAtUtc<p.FromUtc || a.ReviewerProof.ConsumedAtUtc<a.Reviewer.FromUtc ||
                a.ReviewerProof.ProofId==s.AuthorProof!.ProofId ||
                !Recent(a.ApprovedAtUtc,now,p.ApprovalMaxAge) ||
                !Utc(a.ExpiresAtUtc) || a.ExpiresAtUtc<=now ||
