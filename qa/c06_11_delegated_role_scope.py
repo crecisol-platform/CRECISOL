@@ -61,6 +61,41 @@ def require_exact(paths):
     need(len(paths)==len(actual),"duplicate scope paths")
     if actual==PATHS:
         return paths
+    # The #223 increment has already been integrated. A separate two-file
+    # corrective is authorized only on this immutable merged baseline.
+    # This handles actual POST pushes without treating them as PR events.
+    corrective_base="0c67260b7350d87945169b6d717c77cd2c33d5e6"
+    corrective_paths=frozenset(("qa/c06_11_delegated_role_scope.py",
+        "docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md"))
+    if actual==corrective_paths:
+        event=os.environ.get("GITHUB_EVENT_NAME")
+        if event=="pull_request":
+            need(os.environ.get("GITHUB_BASE_REF")=="dev" and
+                 git("rev-parse","origin/dev")==corrective_base and
+                 git("merge-base","origin/dev","HEAD")==corrective_base,
+                 "corrective PR must target the exact integrated #223 baseline")
+        elif event=="push":
+            need(os.environ.get("GITHUB_REF")=="refs/heads/dev" and
+                 os.environ.get("GITHUB_SHA")==git("rev-parse","HEAD") and
+                 git("rev-parse","HEAD^")==corrective_base,
+                 "corrective POST must be the exact successor on dev")
+            parents=git("rev-list","--parents","-n","1","HEAD").split()
+            need(len(parents)==3 and
+                 git("rev-parse","HEAD^{tree}")==git("rev-parse","HEAD^2^{tree}"),
+                 "corrective merge must preserve the tested candidate tree")
+        else:
+            need(False,"corrective requires a dev PR or its integrated POST")
+        need(git("rev-parse",corrective_base+"^{tree}")==git("rev-parse",
+             "e54ef0d837958555445198f1e802382ddbc73652^{tree}"),
+             "integrated #223 tree differs from the tested candidate")
+        need(frozenset(git("diff","--name-only",corrective_base,"HEAD").splitlines())==actual,
+             "corrective delta differs from the exact two-file scope")
+        status=git("diff","--name-status","--no-renames",corrective_base,"HEAD").splitlines()
+        need(len(status)==len(actual) and set(status)=={"M\t"+p for p in actual},
+             "corrective may only modify the auditor and its design record")
+        need(frozenset(git("diff","--name-only",BASE,"HEAD").splitlines())==PATHS,
+             "corrective cumulative scope drift")
+        return paths
     # This one reviewed validation PR follows the owner's explicit integration.
     # Keep the original full-history allowlist and accept only this exact delta
     # from the immutable integrated dev commit, never an arbitrary subset.
