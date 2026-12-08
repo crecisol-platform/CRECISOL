@@ -101,7 +101,7 @@ Need(await Read(C07QuotaRealm.Platform,null)==(1L,4L,3L,4L,4L),"platform separat
 Need(await Read(C07QuotaRealm.Tenant,G(1))==(1L,50L,10L,4L,50L),"platform cannot consume tenant quota");
 await Expect(Context(4,4000),C07QuotaOutcome.Reserved,"short window first reserve");
 await Expect(Context(4,4001),C07QuotaOutcome.Denied,"short window exhausted");
-await Task.Delay(TimeSpan.FromMilliseconds(2200));
+await Task.Delay(TimeSpan.FromMilliseconds(5200));
 await Expect(Context(4,4000),C07QuotaOutcome.Duplicate,"old request cannot renew after expiration");
 await Expect(Context(4,4002),C07QuotaOutcome.Reserved,"DB clock opens new window");
 Need(await Read(C07QuotaRealm.Tenant,G(4))==(2L,3L,2L,4L,1L),"new window independent historical receipt and alerts");
