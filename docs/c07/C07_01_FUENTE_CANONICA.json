@@ -1,0 +1,896 @@
+{
+  "schema_version": 1,
+  "authority": "DOCUMENTACION_NO_AUTORIZACION_RUNTIME",
+  "chapter": "C07",
+  "microtask": "C07-01",
+  "baseline_dev_sha": "bbad092532015415e0c1c89191fc48a93646aa51",
+  "master": {
+    "path": "docs/CRECISOL_DOCUMENTO_MAESTRO_UNICO.docx",
+    "blob_sha": "fe7aaab60b603f1844e18666e2f99c0ea97e86e9",
+    "sha256": "ea5afc89e74915a9b18b9753ddb832f4be8e5d00f5e66b0f008e02e03476444c",
+    "indexing": "zero-based all w:p in document.xml including cells",
+    "start_index": 1972,
+    "end_exclusive": 2071
+  },
+  "chapter_paragraphs": [
+    {
+      "index": 1972,
+      "text": "CAPÍTULO 07 DE 37 | FUENTE + IMPLEMENTACIÓN + AUDITORÍA"
+    },
+    {
+      "index": 1973,
+      "text": "07. Ciberseguridad integral y respuesta a incidentes"
+    },
+    {
+      "index": 1974,
+      "text": "FUENTE ORIGINAL | Contenido íntegro del diseño de 5 de noviembre de 2026: sin suprimir subapartados, requisitos ni filas de tablas."
+    },
+    {
+      "index": 1975,
+      "text": "La gestión de seguridad se construirá como proceso continuo: políticas, amenazas, pruebas, monitoreo, prevención, detección, recuperación y revisión. Objetivo: seguridad alta verificable y riesgo residual conocido; prometer “cero errores” absolutos sería técnicamente irresponsable."
+    },
+    {
+      "index": 1976,
+      "text": "Capacidad / regla"
+    },
+    {
+      "index": 1977,
+      "text": "Comportamiento funcional"
+    },
+    {
+      "index": 1978,
+      "text": "Control / aceptación"
+    },
+    {
+      "index": 1979,
+      "text": "Inventario y amenazas"
+    },
+    {
+      "index": 1980,
+      "text": "Mapear activos, actores, límites de confianza, datos sensibles, STRIDE/abuso y riesgos de cada módulo."
+    },
+    {
+      "index": 1981,
+      "text": "Registro por amenaza con propietario, mitigación y prueba negativa."
+    },
+    {
+      "index": 1982,
+      "text": "Secure SDLC"
+    },
+    {
+      "index": 1983,
+      "text": "Análisis de dependencias, secretos, contenedores, SAST, validación de contratos, pruebas E2E y revisión de cambios."
+    },
+    {
+      "index": 1984,
+      "text": "P0/P1 de seguridad bloquean publicación hasta resolver o decisión formal excepcional muy restringida."
+    },
+    {
+      "index": 1985,
+      "text": "Autenticación y autorización"
+    },
+    {
+      "index": 1986,
+      "text": "OWASP ASVS como marco, sesiones sólidas, control de permisos por objeto y operación."
+    },
+    {
+      "index": 1987,
+      "text": "Pruebas de BOLA/IDOR, SSRF, inyección, XSS, CSRF, control de tenant y MFA."
+    },
+    {
+      "index": 1988,
+      "text": "Entrada de datos"
+    },
+    {
+      "index": 1989,
+      "text": "Validación server-side, tamaño/rango/tipo, consultas parametrizadas y encoding contextual."
+    },
+    {
+      "index": 1990,
+      "text": "Fuzzing limitado y pruebas con cargas maliciosas."
+    },
+    {
+      "index": 1991,
+      "text": "Infraestructura"
+    },
+    {
+      "index": 1992,
+      "text": "Firewall de puertos mínimos, SSH por llave, MFA en panel VPS, Docker sin privilegios y actualizaciones."
+    },
+    {
+      "index": 1993,
+      "text": "Hardening verificable; MySQL no expuesto; secretos fuera de imágenes."
+    },
+    {
+      "index": 1994,
+      "text": "Resiliencia"
+    },
+    {
+      "index": 1995,
+      "text": "Backups cifrados externos, restauración, monitorización, rate limiting y protección del origen."
+    },
+    {
+      "index": 1996,
+      "text": "Pruebas DR periódicas con RPO/RTO medidos."
+    },
+    {
+      "index": 1997,
+      "text": "Fraude comercial"
+    },
+    {
+      "index": 1998,
+      "text": "Idempotencia en pagos/QR, límites de reembolso, comprobación de recibos y doble aprobación cuando proceda."
+    },
+    {
+      "index": 1999,
+      "text": "Pruebas de repetición, manipulación de total y condición de carrera."
+    },
+    {
+      "index": 2000,
+      "text": "Fuga multimedia"
+    },
+    {
+      "index": 2001,
+      "text": "URLs firmadas según visibilidad, verificación de propietario y expiración, antivirus/validación."
+    },
+    {
+      "index": 2002,
+      "text": "Prueba de ID de archivo ajeno y filtración por CDN."
+    },
+    {
+      "index": 2003,
+      "text": "Gestión de incidentes"
+    },
+    {
+      "index": 2004,
+      "text": "Clasificar impacto, contener, preservar evidencia, comunicar, recuperar y aprender."
+    },
+    {
+      "index": 2005,
+      "text": "Runbooks por credenciales, fuga de tenant, ransomware, corrupción DB y caída VPS."
+    },
+    {
+      "index": 2006,
+      "text": "Privacidad desde diseño"
+    },
+    {
+      "index": 2007,
+      "text": "Minimización de datos, consentimiento específico, cifrado y borrado verificable."
+    },
+    {
+      "index": 2008,
+      "text": "Evaluación de impacto cuando se procesen datos sensibles o de menores."
+    },
+    {
+      "index": 2009,
+      "text": "7.1. Taxonomía de riesgos P0"
+    },
+    {
+      "index": 2010,
+      "text": "Amenaza"
+    },
+    {
+      "index": 2011,
+      "text": "Mitigación obligatoria"
+    },
+    {
+      "index": 2012,
+      "text": "Prueba de aceptación"
+    },
+    {
+      "index": 2013,
+      "text": "BOLA / IDOR cross-tenant"
+    },
+    {
+      "index": 2014,
+      "text": "Scope por tenant + recurso + sucursal en servidor y datos."
+    },
+    {
+      "index": 2015,
+      "text": "Cambiar identificadores y hosts nunca expone recursos de otro tenant."
+    },
+    {
+      "index": 2016,
+      "text": "Toma de SuperAdmin"
+    },
+    {
+      "index": 2017,
+      "text": "Passkey/MFA, sesiones cortas, step-up y alerta por acceso anómalo."
+    },
+    {
+      "index": 2018,
+      "text": "No se puede operar una cuenta global sin factores y contexto vigentes."
+    },
+    {
+      "index": 2019,
+      "text": "QR reproducido"
+    },
+    {
+      "index": 2020,
+      "text": "Token firmado/aleatorio de un uso, expiración, revocación y antifraude."
+    },
+    {
+      "index": 2021,
+      "text": "Un canje repetido o cambiado entre empresas es rechazado."
+    },
+    {
+      "index": 2022,
+      "text": "Manipulación de pagos"
+    },
+    {
+      "index": 2023,
+      "text": "Precio/tax calculados en servidor, webhook autenticado e idempotencia."
+    },
+    {
+      "index": 2024,
+      "text": "Alterar importe del navegador no altera monto liquidado."
+    },
+    {
+      "index": 2025,
+      "text": "Escape desde CMS"
+    },
+    {
+      "index": 2026,
+      "text": "Sin HTML/script arbitrario, sanitización, CSP y componentes allowlist."
+    },
+    {
+      "index": 2027,
+      "text": "Un bloque configurado no ejecuta script ni consulta datos privados."
+    },
+    {
+      "index": 2028,
+      "text": "Exposición de DB"
+    },
+    {
+      "index": 2029,
+      "text": "Red privada, mínima superficie, credenciales dedicadas y backups cifrados."
+    },
+    {
+      "index": 2030,
+      "text": "Escaneo externo no encuentra MySQL publicado."
+    },
+    {
+      "index": 2031,
+      "text": "Acceso indebido a medios"
+    },
+    {
+      "index": 2032,
+      "text": "ACL en servicio de archivos, almacenamiento privado y firma temporal."
+    },
+    {
+      "index": 2033,
+      "text": "Copiar URL privada entre cuentas no entrega archivo si caducó o no está autorizado."
+    },
+    {
+      "index": 2034,
+      "text": "Resiliencia VPS"
+    },
+    {
+      "index": 2035,
+      "text": "Backups fuera del host, política DR y pruebas de restauración."
+    },
+    {
+      "index": 2036,
+      "text": "Restauración documentada y aprobada sobre entorno aislado."
+    },
+    {
+      "index": 2037,
+      "text": "Contrato de implementación y certificación del capítulo"
+    },
+    {
+      "index": 2038,
+      "text": "Plan de trabajo precedente integrado; debe ejecutarse como una única unidad de avance. Las pruebas aquí descritas son criterios a demostrar, no resultados realizados."
+    },
+    {
+      "index": 2039,
+      "text": "ESTADO: PENDIENTE DE IMPLEMENTACIÓN Y CERTIFICACIÓN    ·    DESARROLLO LOCAL"
+    },
+    {
+      "index": 2040,
+      "text": "Intención documentada. La gestión de seguridad se construirá como proceso continuo: políticas, amenazas, pruebas, monitoreo, prevención, detección, recuperación y revisión. Objetivo: seguridad alta verificable y riesgo residual conocido; prometer “cero errores” absolutos sería técnicamente irresponsable."
+    },
+    {
+      "index": 2041,
+      "text": "FRONTEND"
+    },
+    {
+      "index": 2042,
+      "text": "Patrones UX de seguridad: estados de sesión, errores sin filtraciones, confirmaciones críticas y acceso seguro a archivos."
+    },
+    {
+      "index": 2043,
+      "text": "BACKEND"
+    },
+    {
+      "index": 2044,
+      "text": "Threat model, validaciones server-side, rate limit, CSP, antifraude, scanner de cargas, alertas y manejo uniforme de errores."
+    },
+    {
+      "index": 2045,
+      "text": "BASE DE DATOS"
+    },
+    {
+      "index": 2046,
+      "text": "Auditoría inmutable lógica, eventos de seguridad, retenciones y pruebas de restauración con datos sintéticos."
+    },
+    {
+      "index": 2047,
+      "text": "Prueba de aceptación y riesgo"
+    },
+    {
+      "index": 2048,
+      "text": "Positivas / negativas. XSS, CSRF, BOLA/IDOR, SSRF, inyección, replay, manipulación de importes, seguridad de archivos; fallos bloquean cierre."
+    },
+    {
+      "index": 2049,
+      "text": "Control crítico. Prometer cero vulnerabilidades absolutas; usar checklist sin ejecutar pruebas."
+    },
+    {
+      "index": 2050,
+      "text": "Requisitos de origen que deben rastrearse"
+    },
+    {
+      "index": 2051,
+      "text": "INVENTARIO Y AMENAZAS"
+    },
+    {
+      "index": 2052,
+      "text": "Mapear activos, actores, límites de confianza, datos sensibles, STRIDE/abuso y riesgos de cada módulo."
+    },
+    {
+      "index": 2053,
+      "text": "SECURE SDLC"
+    },
+    {
+      "index": 2054,
+      "text": "Análisis de dependencias, secretos, contenedores, SAST, validación de contratos, pruebas E2E y revisión de cambios."
+    },
+    {
+      "index": 2055,
+      "text": "AUTENTICACIÓN Y AUTORIZACIÓN"
+    },
+    {
+      "index": 2056,
+      "text": "OWASP ASVS como marco, sesiones sólidas, control de permisos por objeto y operación."
+    },
+    {
+      "index": 2057,
+      "text": "Fuente completa: 2 tabla(s), 20 filas, 2 párrafos. Véase original y anexo textual; los tres ejemplos anteriores no sustituyen cobertura total."
+    },
+    {
+      "index": 2058,
+      "text": "Secuencia y auditorías (evidencia por completar)"
+    },
+    {
+      "index": 2059,
+      "text": "C07-01 Extraer / C07-02 Diseñar / C07-03 Codificar / C07-04 Probar / C07-05 Auditar A / C07-06 Auditar B / C07-07 Auditar C / C07-08 Acta."
+    },
+    {
+      "index": 2060,
+      "text": "AUDITORÍA A [  ]   AUDITORÍA B [  ]   AUDITORÍA C [  ]   ACTA [  ]   APROBACIÓN [  ]   CIERRE [  ]"
+    },
+    {
+      "index": 2061,
+      "text": "Control de aislamiento adicional obligatorio"
+    },
+    {
+      "index": 2062,
+      "text": "Fuzz de BOLA/IDOR/SSRF/XSS, tampering de audit, CORS, cachés y BYODB; P0/P1 bloquean cierre."
+    },
+    {
+      "index": 2063,
+      "text": "También ejecutar TEN-001/TEN-002/TEN-008/TEN-009/TEN-010/TEN-021/TEN-032 si la superficie del capítulo lo permite; documentar NO APLICA con razón verificable en casos sin datos o interfaz."
+    },
+    {
+      "index": 2064,
+      "text": "A. Producto / requisito | Mapa del capítulo 07, rutas y componentes; 2 párrafos sustantivos y 2 tablas originales (20 filas incl. encabezados)."
+    },
+    {
+      "index": 2065,
+      "text": "B. Seguridad / tenant | Pruebas positivas/negativas de roles, caché, bitácora y placement SHARED/DEDICATED según impacto."
+    },
+    {
+      "index": 2066,
+      "text": "C. Código / calidad | Compilación, pruebas, UI/rendimiento si aplica, revisión de cambios y rollback."
+    },
+    {
+      "index": 2067,
+      "text": "Cierre | Acta, hash local, registros de prueba y aprobación. Sin evidencia = NO CERTIFICADO."
+    },
+    {
+      "index": 2068,
+      "text": "Integración transversal · G.7 Seguimiento universal"
+    },
+    {
+      "index": 2069,
+      "text": "Añadir threat model de approval tampering, replay, IDOR en timeline, XSS de comentarios, malware de anexos, CSRF, SSRF y carreras de cierre. P0 bloquea cierre. UC-019..035."
+    },
+    {
+      "index": 2070,
+      "text": "Estado de esta integración: ESPECIFICADO / PENDIENTE DE CÓDIGO Y PRUEBAS. No acredita certificación del capítulo."
+    }
+  ],
+  "tenant_tests": [
+    {
+      "id": "TEN-001",
+      "paragraphs": [
+        {
+          "index": 1074,
+          "text": "TEN-001"
+        },
+        {
+          "index": 1075,
+          "text": "API GET id recurso B desde A"
+        },
+        {
+          "index": 1076,
+          "text": "No devuelve cuerpo ni existencia privada."
+        }
+      ]
+    },
+    {
+      "id": "TEN-002",
+      "paragraphs": [
+        {
+          "index": 1077,
+          "text": "TEN-002"
+        },
+        {
+          "index": 1078,
+          "text": "POST/PATCH/DELETE B con token A"
+        },
+        {
+          "index": 1079,
+          "text": "Denegado; B sin mutaciones."
+        }
+      ]
+    },
+    {
+      "id": "TEN-008",
+      "paragraphs": [
+        {
+          "index": 1095,
+          "text": "TEN-008"
+        },
+        {
+          "index": 1096,
+          "text": "Lectura audit B desde A"
+        },
+        {
+          "index": 1097,
+          "text": "Denegado, incluso export y filtros."
+        }
+      ]
+    },
+    {
+      "id": "TEN-009",
+      "paragraphs": [
+        {
+          "index": 1098,
+          "text": "TEN-009"
+        },
+        {
+          "index": 1099,
+          "text": "Escritura/alteración audit B desde A"
+        },
+        {
+          "index": 1100,
+          "text": "Denegado; bitácora B intacta."
+        }
+      ]
+    },
+    {
+      "id": "TEN-010",
+      "paragraphs": [
+        {
+          "index": 1101,
+          "text": "TEN-010"
+        },
+        {
+          "index": 1102,
+          "text": "Audit plataforma desde owner tenant"
+        },
+        {
+          "index": 1103,
+          "text": "Denegado; metadatos no expuestos."
+        }
+      ]
+    },
+    {
+      "id": "TEN-021",
+      "paragraphs": [
+        {
+          "index": 1134,
+          "text": "TEN-021"
+        },
+        {
+          "index": 1135,
+          "text": "SuperAdmin vista demos"
+        },
+        {
+          "index": 1136,
+          "text": "Solo datos sintéticos por defecto."
+        }
+      ]
+    },
+    {
+      "id": "TEN-032",
+      "paragraphs": [
+        {
+          "index": 1167,
+          "text": "TEN-032"
+        },
+        {
+          "index": 1168,
+          "text": "Falla conexión dedicada"
+        },
+        {
+          "index": 1169,
+          "text": "Fail-closed sin redirigir silenciosamente a shared u otro DB."
+        }
+      ]
+    }
+  ],
+  "transversal_context": [
+    {
+      "index": 1204,
+      "text": "O. Discrepancias conciliadas y criterios de precedencia"
+    },
+    {
+      "index": 1205,
+      "text": "ID / tension entre fuentes"
+    },
+    {
+      "index": 1206,
+      "text": "Resolución vinculante"
+    },
+    {
+      "index": 1207,
+      "text": "Impacto y estado"
+    },
+    {
+      "index": 1208,
+      "text": "D-00 - Plan anterior: selector si hay varias membresías; nuevo requisito: nunca selector de empresas en login."
+    },
+    {
+      "index": 1209,
+      "text": "Resolución contextual automática y backend-only; con multiscope ambiguo fail-closed y enlace oficial. SuperAdmin opera desde gestor central."
+    },
+    {
+      "index": 1210,
+      "text": "Afecta C02/C04/C05/C06/C07/C26/C27/C33/C36. Prioridad normativa nueva; AUTO-001..012 pendientes."
+    },
+    {
+      "index": 1211,
+      "text": "D-01 - Original: DB compartida; nueva instrucción: DB propia opcional."
+    },
+    {
+      "index": 1212,
+      "text": "SHARED predeterminada, DEDICATED opcional (managed/customer-hosted condicionado). Un código, placement por backend."
+    },
+    {
+      "index": 1213,
+      "text": "Afecta C03/C04/C06/C07/C24/C26/C27/C33/C35/C36. Diseño aprobado por nueva instrucción; pruebas pendientes."
+    },
+    {
+      "index": 1214,
+      "text": "D-02 - SuperAdmin ve todo vs privacidad de consumidores."
+    },
+    {
+      "index": 1215,
+      "text": "SuperAdmin ve todos los módulos/interfaces, estado/operación; datos reales bajo soporte scoped, step-up/break-glass, auditoría."
+    },
+    {
+      "index": 1216,
+      "text": "C02/C05/C06/C07/C08/C17/C23/C27/C36. Sin acceso irrestricto silencioso."
+    }
+  ],
+  "commercial_context": [
+    {
+      "id": "COM-T01",
+      "paragraphs": [
+        {
+          "index": 6840,
+          "text": "COM-T01"
+        },
+        {
+          "index": 6841,
+          "text": "Funcional"
+        },
+        {
+          "index": 6842,
+          "text": "Cambiar precio de catálogo no altera contrato aceptado anterior."
+        }
+      ]
+    },
+    {
+      "id": "COM-T02",
+      "paragraphs": [
+        {
+          "index": 6843,
+          "text": "COM-T02"
+        },
+        {
+          "index": 6844,
+          "text": "Funcional"
+        },
+        {
+          "index": 6845,
+          "text": "Oferta oculta no es contratada desde URL pública ni se filtra como visible."
+        }
+      ]
+    },
+    {
+      "id": "COM-T03",
+      "paragraphs": [
+        {
+          "index": 6846,
+          "text": "COM-T03"
+        },
+        {
+          "index": 6847,
+          "text": "Funcional"
+        },
+        {
+          "index": 6848,
+          "text": "Ciclo 3/6/12/24/36 meses calcula vencimiento correcto, incluido fin de mes."
+        }
+      ]
+    },
+    {
+      "id": "COM-T04",
+      "paragraphs": [
+        {
+          "index": 6849,
+          "text": "COM-T04"
+        },
+        {
+          "index": 6850,
+          "text": "Integridad"
+        },
+        {
+          "index": 6851,
+          "text": "Doble clic y webhook repetido generan un único cargo/factura por período."
+        }
+      ]
+    },
+    {
+      "id": "COM-T05",
+      "paragraphs": [
+        {
+          "index": 6852,
+          "text": "COM-T05"
+        },
+        {
+          "index": 6853,
+          "text": "Integridad"
+        },
+        {
+          "index": 6854,
+          "text": "Pago rechazado no aparece conciliado ni activa período de cobertura."
+        }
+      ]
+    },
+    {
+      "id": "COM-T06",
+      "paragraphs": [
+        {
+          "index": 6855,
+          "text": "COM-T06"
+        },
+        {
+          "index": 6856,
+          "text": "Integridad"
+        },
+        {
+          "index": 6857,
+          "text": "Mora permite suspender y reactivar sin borrar datos ni duplicar deuda."
+        }
+      ]
+    },
+    {
+      "id": "COM-T07",
+      "paragraphs": [
+        {
+          "index": 6858,
+          "text": "COM-T07"
+        },
+        {
+          "index": 6859,
+          "text": "Seguridad"
+        },
+        {
+          "index": 6860,
+          "text": "Tenant A no lee contrato, facturas ni campañas privadas de B."
+        }
+      ]
+    },
+    {
+      "id": "COM-T08",
+      "paragraphs": [
+        {
+          "index": 6861,
+          "text": "COM-T08"
+        },
+        {
+          "index": 6862,
+          "text": "Seguridad"
+        },
+        {
+          "index": 6863,
+          "text": "Propietario no cambia catálogo SaaS global ni condiciones de otro tenant."
+        }
+      ]
+    },
+    {
+      "id": "COM-T09",
+      "paragraphs": [
+        {
+          "index": 6864,
+          "text": "COM-T09"
+        },
+        {
+          "index": 6865,
+          "text": "Seguridad"
+        },
+        {
+          "index": 6866,
+          "text": "Host/slug/domain manipulado no concede tenant ni acceso a contrato."
+        }
+      ]
+    },
+    {
+      "id": "COM-T10",
+      "paragraphs": [
+        {
+          "index": 6867,
+          "text": "COM-T10"
+        },
+        {
+          "index": 6868,
+          "text": "Seguridad"
+        },
+        {
+          "index": 6869,
+          "text": "SuperAdmin sin motivo/step-up no ingresa a expedientes privados."
+        }
+      ]
+    },
+    {
+      "id": "COM-T11",
+      "paragraphs": [
+        {
+          "index": 6870,
+          "text": "COM-T11"
+        },
+        {
+          "index": 6871,
+          "text": "Legal/UX"
+        },
+        {
+          "index": 6872,
+          "text": "La solicitud de baja se acepta incluso con saldo pendiente y emite acuse."
+        }
+      ]
+    },
+    {
+      "id": "COM-T12",
+      "paragraphs": [
+        {
+          "index": 6873,
+          "text": "COM-T12"
+        },
+        {
+          "index": 6874,
+          "text": "Legal/UX"
+        },
+        {
+          "index": 6875,
+          "text": "Desactivar renovación evita nuevo cobro no autorizado."
+        }
+      ]
+    },
+    {
+      "id": "COM-T13",
+      "paragraphs": [
+        {
+          "index": 6876,
+          "text": "COM-T13"
+        },
+        {
+          "index": 6877,
+          "text": "Publicidad"
+        },
+        {
+          "index": 6878,
+          "text": "Campaña deshabilitada no aparece en dominios de clientes."
+        }
+      ]
+    },
+    {
+      "id": "COM-T14",
+      "paragraphs": [
+        {
+          "index": 6879,
+          "text": "COM-T14"
+        },
+        {
+          "index": 6880,
+          "text": "Publicidad"
+        },
+        {
+          "index": 6881,
+          "text": "Contenido publicitario inseguro se rechaza y no ejecuta HTML/JS."
+        }
+      ]
+    },
+    {
+      "id": "COM-T15",
+      "paragraphs": [
+        {
+          "index": 6882,
+          "text": "COM-T15"
+        },
+        {
+          "index": 6883,
+          "text": "Seguridad"
+        },
+        {
+          "index": 6884,
+          "text": "Solqaryn no recibe datos, sesiones ni credenciales de CRECISOL."
+        }
+      ]
+    },
+    {
+      "id": "COM-T16",
+      "paragraphs": [
+        {
+          "index": 6885,
+          "text": "COM-T16"
+        },
+        {
+          "index": 6886,
+          "text": "Integridad"
+        },
+        {
+          "index": 6887,
+          "text": "Cancelación simultánea con renovación conserva estado determinista."
+        }
+      ]
+    },
+    {
+      "id": "COM-T17",
+      "paragraphs": [
+        {
+          "index": 6888,
+          "text": "COM-T17"
+        },
+        {
+          "index": 6889,
+          "text": "Privacidad"
+        },
+        {
+          "index": 6890,
+          "text": "Exportación de terminación no contiene datos de otro tenant."
+        }
+      ]
+    },
+    {
+      "id": "COM-T18",
+      "paragraphs": [
+        {
+          "index": 6891,
+          "text": "COM-T18"
+        },
+        {
+          "index": 6892,
+          "text": "Regresión"
+        },
+        {
+          "index": 6893,
+          "text": "C01/C02/C03 certificados conservan pruebas y evidencia histórica válida."
+        }
+      ]
+    }
+  ]
+}
