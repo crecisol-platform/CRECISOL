@@ -13,7 +13,11 @@ TEST="frontend/tests/c07-incident-session-isolation.spec.ts"
 DOC="docs/c07/C07_03_I03_SESION_INCIDENTES.md"
 AUDIT="qa/c07_03_i03_scope.py"
 FLOW=".github/workflows/c07-03-i03-incident-session.yml"
-PATHS={TENANT,PLATFORM,TEST,DOC,AUDIT,FLOW}
+LEGACY="qa/c06_11_delegated_role_scope.py"
+LEGACY_DOC="docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md"
+PATHS={TENANT,PLATFORM,TEST,DOC,AUDIT,FLOW,LEGACY,LEGACY_DOC}
+LEGACY_EDITS=[["def require_exact(paths):\n    actual=frozenset(paths)","def require_exact(paths):\n    if \"docs/c07/C07_03_I03_SESION_INCIDENTES.md\" in paths:\n        from c07_03_i03_scope import require_successor\n        return require_successor(paths)\n    actual=frozenset(paths)"],["def historical_product_end():\n    need(subprocess.run([\"git\",\"merge-base\",\"--is-ancestor\",BASE,\"HEAD\"],cwd=ROOT).returncode==0,","def historical_product_end():\n    end=reviewed_c07_successor_history()\n    need(subprocess.run([\"git\",\"merge-base\",\"--is-ancestor\",BASE,end],cwd=ROOT).returncode==0,"],["    paths=git(\"diff\",\"--name-only\",BASE,\"HEAD\").splitlines()\n    require_exact(paths)\n    status=git(\"diff\",\"--name-status\",\"--no-renames\",BASE,\"HEAD\").splitlines()","    paths=git(\"diff\",\"--name-only\",BASE,end).splitlines()\n    require_exact(paths)\n    status=git(\"diff\",\"--name-status\",\"--no-renames\",BASE,end).splitlines()"],["        need((ROOT/path).read_text(encoding=\"utf-8\").strip()==expected_text,\n             \"historical audit modified beyond exact successor change: \"+path)","        need((git(\"show\",end+\":\"+path) if end!=\"HEAD\" else (ROOT/path).read_text(encoding=\"utf-8\").strip())==expected_text,\n             \"historical audit modified beyond exact successor change: \"+path)"],["def main():\n    historical_product_end()\n    need(subprocess.run([\"git\",\"merge-base\",\"--is-ancestor\",BASE,\"HEAD\"],cwd=ROOT).returncode==0,\"missing verified base\")\n    need(os.environ.get(\"GITHUB_EVENT_NAME\")==\"pull_request\" and os.environ.get(\"GITHUB_BASE_REF\")==\"dev\",\"only draft candidate PR to dev\")\n    paths=git(\"diff\",\"--name-only\",BASE,\"HEAD\").splitlines()\n    require_exact(paths)\n    pr_paths=require_exact(git(\"diff\",\"--name-only\",\"origin/dev...HEAD\").splitlines())","def reviewed_c07_successor_history():\n    # No wildcard successor: exact I03 commit boundary, service changes and\n    # audit routing are checked against the already integrated I02 tree.\n    marker=\"docs/c07/C07_03_I03_SESION_INCIDENTES.md\"\n    i03_base=\"52de06f0a74c5f8b42b7b02ee99adbd2dd7b9ff4\"\n    if (ROOT/marker).is_file() and marker in git(\"diff\",\"--name-only\",i03_base,\"HEAD\").splitlines():\n        from c07_03_i03_scope import require_successor\n        require_successor()\n        end=\"e54ef0d837958555445198f1e802382ddbc73652\"\n        need(git(\"merge-base\",end,\"HEAD\")==end,\"missing approved C06-11 history\")\n        return end\n    return \"HEAD\"\n\ndef main():\n    historical_product_end()\n    end=reviewed_c07_successor_history()\n    need(subprocess.run([\"git\",\"merge-base\",\"--is-ancestor\",BASE,end],cwd=ROOT).returncode==0,\"missing verified base\")\n    need(os.environ.get(\"GITHUB_EVENT_NAME\")==\"pull_request\" and os.environ.get(\"GITHUB_BASE_REF\")==\"dev\",\"only draft candidate PR to dev\")\n    paths=git(\"diff\",\"--name-only\",BASE,end).splitlines()\n    require_exact(paths)\n    pr_paths=require_exact(git(\"diff\",\"--name-only\",\"origin/dev...HEAD\").splitlines())"],["    need(set(git(\"log\",\"--format=\",\"--name-only\",\"--no-renames\",BASE+\"..HEAD\").splitlines())-{\"\"} <= PATHS,\"historic scope drift\")","    need(set(git(\"log\",\"--format=\",\"--name-only\",\"--no-renames\",BASE+\"..\"+end).splitlines())-{\"\"} <= PATHS,\"historic scope drift\")"]]
+LEGACY_NOTE="\n\n## Continuidad C07-03 I03 (08-12-2026)\n\nSe conserva la verificación exacta histórica de C06-11 sobre el candidato aprobado `e54ef0d837958555445198f1e802382ddbc73652`. El sucesor I03 solo admite el delta explícito de su auditor `qa/c07_03_i03_scope.py`, sobre el árbol I02 ya integrado, sin modificación de autoridades C06. Los restantes controles C06-11 se ejecutan sobre las fuentes actuales y las pruebas operativas continúan aplicando. El registro no concede permisos ni cierra las siete obligaciones pendientes."
 OLD_TENANT="""  async reportIncident(token: string): Promise<void> {
     await this.post('incidents/report', { token }, false);
     this.clear();
@@ -59,14 +63,15 @@ def expected_services():
     return tenant,platform
 
 def scope(lines):
-    expected={("M\t" if p in (TENANT,PLATFORM) else "A\t")+p for p in PATHS}
-    need(len(lines)==len(expected) and set(lines)==expected,"exact six I03 paths")
+    expected={("M\t" if p in (TENANT,PLATFORM,LEGACY,LEGACY_DOC) else "A\t")+p for p in PATHS}
+    need(len(lines)==len(expected) and set(lines)==expected,"exact eight I03 paths")
 
 def verify_services(tenant,platform,expected):
     need((tenant,platform)==expected,"change beyond exact approved report context boundary")
 
-def main():
-    need(len(sys.argv)==2 and sys.argv[1] in ("A","B","C"),"choose audit")
+def require_successor(paths=None):
+    if paths is not None:
+        need(len(paths)==len(PATHS) and set(paths)==PATHS,"legacy successor exact delta")
     subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT,check=True)
     event=os.environ.get("GITHUB_EVENT_NAME")
     tree=git("rev-parse",BASE+"^{tree}")
@@ -81,6 +86,10 @@ def main():
     scope(git("diff","--name-status","--no-renames",BASE,"HEAD").splitlines())
     expected=expected_services()
     verify_services(read(TENANT),read(PLATFORM),expected)
+    legacy=git("show",BASE+":"+LEGACY)
+    for old,new in LEGACY_EDITS: legacy=exact_replace(legacy,old,new)
+    need(read(LEGACY)==legacy,"unapproved legacy auditor modification")
+    need(read(LEGACY_DOC)==git("show",BASE+":"+LEGACY_DOC)+LEGACY_NOTE,"legacy record changed beyond append")
     for path in ("docs/CRECISOL_DOCUMENTO_MAESTRO_UNICO.docx","docs/CRECISOL_DOCUMENTO_MAESTRO_UNICO.pdf",
                  "docs/MASTER_REFERENCE.md","docs/ESTADO_VIGENTE_CAPITULOS.md",
                  "docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json",
@@ -91,6 +100,12 @@ def main():
                   "getComponent","await held","incidents/report","X-Crecisol-Idle-Minutes"):
         need(token in read(TEST),"missing browser regression "+token)
     need("9.5/10" in read(DOC),"quality threshold")
+    return list(paths) if paths is not None else sorted(PATHS)
+
+def main():
+    need(len(sys.argv)==2 and sys.argv[1] in ("A","B","C"),"choose audit")
+    require_successor()
+    expected=expected_services()
     if sys.argv[1]=="B":
         bad=[(expected[0].replace("csrf === this.csrfValue && ",""),expected[1]),
              (expected[0].replace("context === this.delegationContext() &&",""),expected[1]),
@@ -104,6 +119,6 @@ def main():
             else: raise AssertionError("unsafe service mutation accepted")
         print(f"PASS C07-03 I03 B {count}/{count} exact source mutations rejected; browser cases separate.")
     else:
-        print("PASS C07-03 I03 "+sys.argv[1]+": exact incident receipt changes only, six paths and protected source unchanged.")
+        print("PASS C07-03 I03 "+sys.argv[1]+": exact incident receipt changes only, eight paths and protected source unchanged.")
 
 if __name__=="__main__": main()
