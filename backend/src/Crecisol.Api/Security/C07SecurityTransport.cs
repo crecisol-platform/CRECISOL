@@ -22,12 +22,14 @@ public static class C07SecurityTransport
     // No Origin supplied by a caller establishes a tenant or grants authority.
     public static bool AcceptEnvelope(string? method,string? contentType,long? length,
         bool hasQuery,bool transferEncoding,bool contentEncoding,bool authorityHeader,
-        IReadOnlyList<string> origins,string? verifiedOrigin,bool browser,bool csrfVerified)
+        IReadOnlyList<string> origins,string? verifiedOrigin,bool browser,bool csrfVerified,
+        bool hasCookie,bool hasAuthorization)
     {
         if(method!="POST"||!string.Equals(contentType,"application/json",StringComparison.OrdinalIgnoreCase)||
            length is null or <2 or >MaxBodyBytes||hasQuery||transferEncoding||contentEncoding||
            authorityHeader||origins is null||origins.Count>1) return false;
-        if(browser&&(!csrfVerified||origins.Count!=1)) return false;
+        if(browser&&(!csrfVerified||origins.Count!=1||!hasCookie||hasAuthorization)) return false;
+        if(!browser&&hasCookie) return false;
         if(origins.Count==0) return !browser;
         return IsCanonicalOrigin(verifiedOrigin)&&string.Equals(origins[0],verifiedOrigin,StringComparison.Ordinal);
     }
@@ -36,7 +38,8 @@ public static class C07SecurityTransport
     {
         if(value is null||value.Length>300||!Uri.TryCreate(value,UriKind.Absolute,out var uri)||
            uri.Scheme!="https"||uri.HostNameType!=UriHostNameType.Dns||!uri.IsDefaultPort||
-           uri.UserInfo.Length!=0||uri.AbsolutePath!="/"||uri.Query.Length!=0||uri.Fragment.Length!=0)
+           uri.UserInfo.Length!=0||uri.AbsolutePath!="/"||uri.Query.Length!=0||uri.Fragment.Length!=0||
+           uri.IdnHost.EndsWith(".",StringComparison.Ordinal)||uri.IdnHost.Contains('*'))
             return false;
         // No wildcard, suffix test, port alias or userinfo. The DNS name itself
         // is supplied by the protected resolver, not by request headers.
