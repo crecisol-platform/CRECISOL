@@ -19,7 +19,7 @@ byte[] key=Convert.FromHexString(Environment.GetEnvironmentVariable("C07_RECOVER
     ??throw new InvalidOperationException("Missing ephemeral recovery key."));
 Guid G(int n)=>new(n,0,0,new byte[8]);
 byte[] Bytes(Guid id)=>id.ToByteArray(bigEndian:true);
-var sourceId=G(100),targetId=G(200); // fixed identities of disposable schemas
+var sourceId=G(100); var targetId=G(200); // fixed identities of disposable schemas
 var tenantA=G(1); var tenantB=G(2);
 int checks=0;
 void Need(bool ok,string label)
