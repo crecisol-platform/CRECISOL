@@ -26,13 +26,13 @@ public enum C07IncidentFacts : long
 public sealed record C07IncidentScope(C07IncidentRealm Realm, Guid? TenantId, Guid? BranchId, Guid IncidentId)
 {
     public override string ToString() => "C07IncidentScope[redacted]";
-    public bool IsValid => IncidentId!=Guid.Empty && Realm switch
+    public bool IsValid => IncidentId!=Guid.Empty && (Realm switch
     {
         C07IncidentRealm.Tenant => TenantId.HasValue && TenantId.Value!=Guid.Empty &&
                                     BranchId.HasValue && BranchId.Value!=Guid.Empty,
         C07IncidentRealm.Platform => TenantId is null && BranchId is null,
         _ => false
-    };
+    });
 }
 public sealed record C07IncidentPrincipal(C07IncidentRealm Realm, Guid? TenantId, Guid? BranchId,
     Guid ActorId, Guid AccountId, Guid MembershipId, Guid SessionId,
