@@ -64,8 +64,9 @@ Need(Parse(Utf8(canonical.PadRight(MaxBodyBytes+1,' '))) is null,"one above maxi
 const string origin="https://tenant.example.test";
 bool Envelope(string? method="POST",string? type="application/json",long? length=500,
     bool query=false,bool transfer=false,bool encoding=false,bool authority=false,
-    string[]? origins=null,string? verified=origin,bool browser=true,bool csrf=true)=>
-    AcceptEnvelope(method,type,length,query,transfer,encoding,authority,origins??[origin],verified,browser,csrf);
+    string[]? origins=null,string? verified=origin,bool browser=true,bool csrf=true,
+    bool? cookie=null,bool authorization=false)=>
+    AcceptEnvelope(method,type,length,query,transfer,encoding,authority,origins??[origin],verified,browser,csrf,cookie??browser,authorization);
 Need(Envelope(),"valid exact browser origin and independently checked CSRF");
 Need(Envelope(type:"Application/JSON"),"content type case allowed");
 Need(Envelope(browser:false,origins:[],csrf:false),"non-browser without ambient credentials contract");
@@ -80,6 +81,10 @@ Need(!Envelope(transfer:true),"transfer encoding forbidden");
 Need(!Envelope(encoding:true),"content encoding forbidden");
 Need(!Envelope(authority:true),"caller authority header forbidden");
 Need(!Envelope(csrf:false),"browser csrf independently required");
+Need(!Envelope(cookie:false),"browser without session cookie denied");
+Need(!Envelope(authorization:true),"browser bearer and cookie combination denied");
+Need(!Envelope(browser:false,origins:[],cookie:true),"non-browser ambient cookie denied");
+Need(!Envelope(origins:["https://tenant.example.test."],verified:"https://tenant.example.test."),"trailing-dot origin denied");
 Need(!Envelope(origins:[]),"browser missing origin");
 Need(!Envelope(origins:[origin,origin]),"duplicate origins");
 Need(!Envelope(origins:[origin+", https://other.example.test"]),"combined origins");
