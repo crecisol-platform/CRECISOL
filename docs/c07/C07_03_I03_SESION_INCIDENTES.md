@@ -19,3 +19,5 @@ Diez casos Playwright sobre servicios Angular reales en el navegador, HTTP simul
 ## Gate y rollback
 
 Calidad mínima 9.5/10 por dimensión, no compensable. Integración condicionada a alcance, compilación, pruebas Playwright, regresiones de los capítulos afectados y ausencia de P0/P1. No se debilitan los auditores históricos: si requieren enrutamiento de sucesor, se debe verificar el cambio exacto y conservar sus pruebas e invariantes. Revertir el PR restaura los métodos anteriores, sin cambio de base de datos. Se mantienen los siete pendientes generales de C06, el Maestro y SOLQARYN intactos. La evaluación de compra integral permanece pendiente.
+
+Se amplía el delta a ocho archivos exactos: se añade únicamente la adaptación acotada del auditor C06-11 y una nota histórica de continuidad; el auditor I03 compara ambas modificaciones contra el árbol I02 aprobado, y los controles funcionales históricos se conservan.
