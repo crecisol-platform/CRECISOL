@@ -141,18 +141,40 @@ def dependencies(args):
     counts=npm["metadata"]["vulnerabilities"]
     need(all(type(counts.get(k)) is int and counts[k]>=0 for k in ("info","low","moderate","high","critical","total")),"npm audit counters")
     need(counts["total"]==sum(counts[k] for k in ("info","low","moderate","high","critical")),"npm audit consistency")
-    def packages(obj):
-        need(isinstance(obj.get("projects"),list) and obj["projects"],"NuGet report absent")
+    def projects(obj):
+        need(obj.get("version")==1 and isinstance(obj.get("projects"),list) and obj["projects"],"NuGet v1 report absent")
+        paths=[p.get("path") for p in obj["projects"]]
+        need(all(isinstance(p,str) and p.endswith("/Crecisol.Api.csproj") for p in paths) and
+             len(paths)==len(set(paths))==1,"unexpected NuGet project set")
+        return set(paths)
+    need(projects(net)==projects(vuln),"NuGet report project mismatch")
+    need(isinstance(vuln.get("sources"),list) and bool(vuln["sources"]),"NuGet vulnerability sources absent")
+    # NuGet v1 omits frameworks (or returns an empty array) for projects
+    # without vulnerable packages. Accept that shape ONLY for the successful
+    # vulnerability command, alongside a populated exact-project inventory
+    # and successful NuGetAudit=all restore in CI. Never accept an absent report.
+    def packages(obj,filtered=False):
         result=[]
         for p in obj["projects"]:
-            need(isinstance(p.get("frameworks"),list) and p["frameworks"],"NuGet frameworks absent")
-            for f in p["frameworks"]:
+            frames=p.get("frameworks",[]) if filtered else p.get("frameworks")
+            need(isinstance(frames,list) and (filtered or bool(frames)),"NuGet frameworks absent")
+            for frame in frames:
+                need(isinstance(frame,dict) and frame.get("framework")=="net10.0","unexpected target framework")
                 for key in ("topLevelPackages","transitivePackages"):
-                    result.extend(f.get(key,[]))
+                    rows=frame.get(key,[])
+                    need(isinstance(rows,list) and all(isinstance(row,dict) and row.get("id") and row.get("resolvedVersion") for row in rows),"malformed NuGet packages")
+                    if filtered:
+                        need(all(isinstance(row.get("vulnerabilities"),list) and row["vulnerabilities"] for row in rows),"filtered vulnerability details absent")
+                    result.extend(rows)
         return result
     all_net=packages(net)
-    need(bool(all_net) and all(p.get("id") and p.get("resolvedVersion") for p in all_net),"NuGet inventory absent")
-    findings=[v for p in packages(vuln) for v in p.get("vulnerabilities",[])]
+    need(bool(all_net),"NuGet inventory absent")
+    flagged=packages(vuln,True)
+    inventory={(p["id"],p["resolvedVersion"]) for p in all_net}
+    need(all((p["id"],p["resolvedVersion"]) in inventory for p in flagged),"NuGet findings not in inventory")
+    findings=[v for p in flagged for v in p["vulnerabilities"]]
+    print("C07 I08 NuGet report shape: version=1, projects="+str(len(vuln["projects"]))+
+          ", source_count="+str(len(vuln["sources"]))+", vulnerable_package_entries="+str(len(flagged)))
     need(all(str(v.get("severity","")).lower() in ("low","moderate","high","critical") for v in findings),"unknown NuGet severity")
     high=sum(str(v["severity"]).lower() in ("high","critical") for v in findings)
     print(f"C07 I08 dependency inventory: {len(sbom['components'])} npm components; {len(all_net)} NuGet package entries. npm audit={counts}; NuGet findings={len(findings)}, high/critical={high}")
