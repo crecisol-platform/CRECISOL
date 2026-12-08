@@ -1,0 +1,1036 @@
+{
+  "schema_version": 1,
+  "chapter": "C07",
+  "microtask": "C07-02",
+  "baseline_dev_sha": "e0cd9a0aa6c18d292e2a0dd2a434e11723b9e49f",
+  "authority": "DOCUMENTACION_NO_AUTORIZACION_RUNTIME",
+  "status": "DESIGNED_NOT_IMPLEMENTED",
+  "actors": [
+    {
+      "id": "ACT-01",
+      "description": "Visitante o solicitante sin sesión; no autoridad privada. Solo ingreso público autorizado o reporte con prueba acotada."
+    },
+    {
+      "id": "ACT-02",
+      "description": "Consumidor, colaborador o propietario de tenant, con sesión y membresía verificadas. Cada acción requiere concesión efectiva y alcance exacto."
+    },
+    {
+      "id": "ACT-03",
+      "description": "Operador de plataforma; metadatos operativos separados; no acceso privado implícito."
+    },
+    {
+      "id": "ACT-04",
+      "description": "Responsable de incidentes propuesto; rol funcional de diseño, sin grant creado."
+    },
+    {
+      "id": "ACT-05",
+      "description": "Revisor independiente propuesto; distinto del autor de acción, MFA reciente y autoridad específica, sin grant creado."
+    },
+    {
+      "id": "ACT-06",
+      "description": "Proceso interno con principal mínimo y contexto resuelto, no privilegios humanos implícitos."
+    },
+    {
+      "id": "ACT-07",
+      "description": "Atacante externo o actor autenticado malicioso; sin confianza por host, header, interfaz ni identificador."
+    }
+  ],
+  "assets": [
+    {
+      "id": "AS-01",
+      "name": "Sesiones, factores y proofs",
+      "classification": "RESTRINGIDO",
+      "boundary": [
+        "TB-01",
+        "TB-02",
+        "TB-04",
+        "TB-10"
+      ]
+    },
+    {
+      "id": "AS-02",
+      "name": "Catálogo de tenant, membresía, grants y placement",
+      "classification": "RESTRINGIDO",
+      "boundary": [
+        "TB-02",
+        "TB-03",
+        "TB-04"
+      ]
+    },
+    {
+      "id": "AS-03",
+      "name": "Datos de perfil y solicitudes de privacidad",
+      "classification": "PERSONAL",
+      "boundary": [
+        "TB-03",
+        "TB-04",
+        "TB-05"
+      ]
+    },
+    {
+      "id": "AS-04",
+      "name": "Eventos de seguridad, incidentes y cadena de custodia",
+      "classification": "RESTRINGIDO",
+      "boundary": [
+        "TB-04",
+        "TB-05",
+        "TB-10"
+      ]
+    },
+    {
+      "id": "AS-05",
+      "name": "Disponibilidad, cuotas y almacenamiento",
+      "classification": "INTERNO",
+      "boundary": [
+        "TB-01",
+        "TB-03",
+        "TB-09"
+      ]
+    },
+    {
+      "id": "AS-06",
+      "name": "Medios privados, anexos, comentarios y CMS futuros",
+      "classification": "PERSONAL",
+      "boundary": [
+        "TB-04",
+        "TB-06"
+      ]
+    },
+    {
+      "id": "AS-07",
+      "name": "Intenciones comerciales, tokens QR y recibos futuros",
+      "classification": "RESTRINGIDO",
+      "boundary": [
+        "TB-04",
+        "TB-07"
+      ]
+    },
+    {
+      "id": "AS-08",
+      "name": "Código, dependencias, CI y configuración",
+      "classification": "INTERNO",
+      "boundary": [
+        "TB-08"
+      ]
+    },
+    {
+      "id": "AS-09",
+      "name": "Backups, claves y restauración",
+      "classification": "RESTRINGIDO",
+      "boundary": [
+        "TB-03",
+        "TB-09"
+      ]
+    },
+    {
+      "id": "AS-10",
+      "name": "Interfaz, errores, estado local y caché",
+      "classification": "INTERNO",
+      "boundary": [
+        "TB-01",
+        "TB-04"
+      ]
+    },
+    {
+      "id": "AS-11",
+      "name": "Aprobaciones, versiones y timeline de expedientes futuros",
+      "classification": "RESTRINGIDO",
+      "boundary": [
+        "TB-04",
+        "TB-05",
+        "TB-07"
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "id": "TB-01",
+      "from": "Navegador/cliente no confiable",
+      "to": "Ingress y API",
+      "rule": "Host y origen exactos, método y esquema cerrados, límites de bytes, cookies/CSRF según transporte. Sin egress ni forwarded headers no verificados.",
+      "controls": [
+        "SEC-03",
+        "SEC-04",
+        "SEC-05"
+      ]
+    },
+    {
+      "id": "TB-02",
+      "from": "API",
+      "to": "Application/Domain",
+      "rule": "Contexto inmutable resuelto por servidor; autorización por operación, objeto y alcance, sin IDs del cliente como autoridad.",
+      "controls": [
+        "SEC-03",
+        "SEC-04"
+      ]
+    },
+    {
+      "id": "TB-03",
+      "from": "Aplicación",
+      "to": "MySQL SHARED/DEDICATED",
+      "rule": "Placement desde catálogo protegido; principal mínimo y claves compuestas; falla DEDICATED no recurre a SHARED.",
+      "controls": [
+        "SEC-03",
+        "SEC-06",
+        "SEC-09"
+      ]
+    },
+    {
+      "id": "TB-04",
+      "from": "Tenant A",
+      "to": "Tenant B / plataforma",
+      "rule": "Aislamiento de recursos, sesiones, consultas, caché, logs, backups y evidencias. No enumeración. Ámbitos de plataforma separados.",
+      "controls": [
+        "SEC-03",
+        "SEC-06",
+        "SEC-08"
+      ]
+    },
+    {
+      "id": "TB-05",
+      "from": "Procesos de aplicación",
+      "to": "Auditoría/evidencia",
+      "rule": "Transición y evento atómicos; manifiesto y hash, solo proyecciones autorizadas, nunca payload o secreto en log.",
+      "controls": [
+        "SEC-06",
+        "SEC-07",
+        "SEC-08"
+      ]
+    },
+    {
+      "id": "TB-06",
+      "from": "Archivos/contenido externo",
+      "to": "Cuarentena/servicio de archivos",
+      "rule": "No se confía en MIME, URL ni HTML; clasificación y validación estrictas; acceso solo con ACL actual. Simulador local sin archivos reales hostiles.",
+      "controls": [
+        "SEC-04",
+        "SEC-11"
+      ]
+    },
+    {
+      "id": "TB-07",
+      "from": "Cliente/webhook/QR",
+      "to": "Servicio transaccional futuro",
+      "rule": "Idempotencia, firma y replay, importe canónico server-side; fixture sin dinero ni proveedores.",
+      "controls": [
+        "SEC-10",
+        "SEC-12"
+      ]
+    },
+    {
+      "id": "TB-08",
+      "from": "Repositorio/CI",
+      "to": "Artefactos/entorno local",
+      "rule": "Código y herramientas fijadas, mínimo permiso, sin secretos, sin despliegue; hash y evidencias trazables.",
+      "controls": [
+        "SEC-02",
+        "SEC-13"
+      ]
+    },
+    {
+      "id": "TB-09",
+      "from": "DB/backup",
+      "to": "Restauración desechable",
+      "rule": "Cifrado, integridad y destino aislado verificado; no restaurar sobre tenant ni producción.",
+      "controls": [
+        "SEC-09"
+      ]
+    },
+    {
+      "id": "TB-10",
+      "from": "Solicitud de soporte",
+      "to": "Operación privilegiada",
+      "rule": "Motivo, MFA, alcance y aprobación independiente cuando corresponda; no delegar autoridad desde el ticket.",
+      "controls": [
+        "SEC-03",
+        "SEC-06",
+        "SEC-07"
+      ]
+    }
+  ],
+  "risks": [
+    {
+      "id": "R-P0-01",
+      "source": "C07-P0-001",
+      "severity": "P0",
+      "threat": "BOLA/IDOR horizontal y vertical",
+      "stride": [
+        "Information disclosure",
+        "Elevation of privilege"
+      ],
+      "assets": [
+        "AS-02",
+        "AS-03"
+      ],
+      "boundaries": [
+        "TB-02",
+        "TB-04"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-03",
+        "SEC-06"
+      ],
+      "owner": "Autorización",
+      "negative": "Recursos A/B con mismo ID lógico; token A no lee ni muta B, incluso cambio de host/sucursal y cursor.",
+      "scope": "C07_LOCAL",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-P0-02",
+      "source": "C07-P0-002",
+      "severity": "P0",
+      "threat": "Toma de SuperAdmin",
+      "stride": [
+        "Spoofing",
+        "Elevation of privilege"
+      ],
+      "assets": [
+        "AS-01",
+        "AS-02"
+      ],
+      "boundaries": [
+        "TB-01",
+        "TB-10"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-03",
+        "SEC-07"
+      ],
+      "owner": "Identidad",
+      "negative": "Sesión robada/revocada o factor vencido no permite operación privilegiada; sin acceso privado implícito.",
+      "scope": "C07_LOCAL",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-P0-03",
+      "source": "C07-P0-003",
+      "severity": "P0",
+      "threat": "Reutilización o trasplante de QR",
+      "stride": [
+        "Spoofing",
+        "Tampering"
+      ],
+      "assets": [
+        "AS-07"
+      ],
+      "boundaries": [
+        "TB-07"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-10"
+      ],
+      "owner": "Antifraude",
+      "negative": "Segundo consumo, token expirado o cambio de tenant no produce efecto.",
+      "scope": "LOCAL_FIXTURE_THEN_DEPENDENT",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-P0-04",
+      "source": "C07-P0-004",
+      "severity": "P0",
+      "threat": "Manipulación de pagos",
+      "stride": [
+        "Tampering",
+        "Repudiation"
+      ],
+      "assets": [
+        "AS-07"
+      ],
+      "boundaries": [
+        "TB-07"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-10"
+      ],
+      "owner": "Integridad comercial",
+      "negative": "Alterar importe, moneda, webhook o concurrencia no altera recibo ni crea segundo efecto.",
+      "scope": "LOCAL_FIXTURE_THEN_DEPENDENT",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-P0-05",
+      "source": "C07-P0-005",
+      "severity": "P0",
+      "threat": "Escape de CMS",
+      "stride": [
+        "Tampering",
+        "Elevation of privilege"
+      ],
+      "assets": [
+        "AS-06",
+        "AS-10"
+      ],
+      "boundaries": [
+        "TB-01",
+        "TB-06"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-04",
+        "SEC-11"
+      ],
+      "owner": "Contenido",
+      "negative": "Texto/atributo hostil en fixture no se ejecuta ni inicia solicitudes privadas.",
+      "scope": "LOCAL_FIXTURE_THEN_DEPENDENT",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-P0-06",
+      "source": "C07-P0-006",
+      "severity": "P0",
+      "threat": "Exposición de base de datos",
+      "stride": [
+        "Information disclosure",
+        "Elevation of privilege"
+      ],
+      "assets": [
+        "AS-02",
+        "AS-09"
+      ],
+      "boundaries": [
+        "TB-03",
+        "TB-09"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-09",
+        "SEC-03"
+      ],
+      "owner": "Infraestructura",
+      "negative": "Principal sin permiso y configuración sintética con puerto publicado fallan; no se escanea VPS real.",
+      "scope": "LOCAL_FIXTURE_THEN_DEPENDENT",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-P0-07",
+      "source": "C07-P0-007",
+      "severity": "P0",
+      "threat": "Acceso indebido a medios",
+      "stride": [
+        "Information disclosure"
+      ],
+      "assets": [
+        "AS-06"
+      ],
+      "boundaries": [
+        "TB-04",
+        "TB-06"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-11",
+        "SEC-03"
+      ],
+      "owner": "Archivos",
+      "negative": "Copiar URL a otra cuenta, expirar o revocar ACL impide entrega; scanner caído no libera contenido.",
+      "scope": "LOCAL_FIXTURE_THEN_DEPENDENT",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-P0-08",
+      "source": "C07-P0-008",
+      "severity": "P0",
+      "threat": "Pérdida de disponibilidad/backup",
+      "stride": [
+        "Denial of service",
+        "Tampering"
+      ],
+      "assets": [
+        "AS-09",
+        "AS-05"
+      ],
+      "boundaries": [
+        "TB-09"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-09",
+        "SEC-05"
+      ],
+      "owner": "Continuidad",
+      "negative": "Checksum alterado, destino no aislado o clave inválida impide restauración; pérdida y tiempo se miden.",
+      "scope": "LOCAL_FIXTURE_THEN_DEPENDENT",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-09",
+      "source": "C07-REQ-004",
+      "severity": "P1_CANDIDATE",
+      "threat": "Inyección y entrada ambigua/excesiva",
+      "stride": [
+        "Tampering",
+        "Denial of service"
+      ],
+      "assets": [
+        "AS-02",
+        "AS-03"
+      ],
+      "boundaries": [
+        "TB-01",
+        "TB-03"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-04",
+        "SEC-05"
+      ],
+      "owner": "Backend",
+      "negative": "Claves duplicadas, tipo/rango incorrecto y cargas sintéticas inválidas no mutan datos ni filtran error.",
+      "scope": "C07_LOCAL",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-10",
+      "source": "C07-X-006",
+      "severity": "P1_CANDIDATE",
+      "threat": "CSRF, CORS, SSRF y host falsificado",
+      "stride": [
+        "Spoofing",
+        "Information disclosure"
+      ],
+      "assets": [
+        "AS-01",
+        "AS-03"
+      ],
+      "boundaries": [
+        "TB-01",
+        "TB-02"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-03",
+        "SEC-04"
+      ],
+      "owner": "Transporte",
+      "negative": "Origen no exacto, token CSRF inválido y URL fixture fuera de allowlist deniegan sin red externa.",
+      "scope": "C07_LOCAL",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-11",
+      "source": "C07-X-004",
+      "severity": "P1_CANDIDATE",
+      "threat": "Alteración, pérdida o repudio de evidencia",
+      "stride": [
+        "Repudiation",
+        "Tampering"
+      ],
+      "assets": [
+        "AS-04"
+      ],
+      "boundaries": [
+        "TB-05",
+        "TB-04"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-06",
+        "SEC-07"
+      ],
+      "owner": "Auditoría",
+      "negative": "Editar/borrar evento, duplicar transición, mezclar tenant y romper hash provoca rechazo y rollback.",
+      "scope": "C07_LOCAL",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-12",
+      "source": "C07-REQ-006",
+      "severity": "P1_CANDIDATE",
+      "threat": "Abuso de cuota y agotamiento cruzado",
+      "stride": [
+        "Denial of service"
+      ],
+      "assets": [
+        "AS-05"
+      ],
+      "boundaries": [
+        "TB-01",
+        "TB-03"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-05"
+      ],
+      "owner": "Resiliencia",
+      "negative": "Dos tenants, concurrencia y storage de cuota caído; no bypass ni bloqueo cruzado.",
+      "scope": "C07_LOCAL",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-13",
+      "source": "C07-X-002",
+      "severity": "P1_CANDIDATE",
+      "threat": "Estado de sesión obsoleto y fuga por interfaz",
+      "stride": [
+        "Information disclosure",
+        "Tampering"
+      ],
+      "assets": [
+        "AS-10",
+        "AS-01"
+      ],
+      "boundaries": [
+        "TB-01",
+        "TB-04"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-08"
+      ],
+      "owner": "Frontend",
+      "negative": "Respuesta atrasada tras rotación, reporte o cierre no limpia ni repuebla sesión nueva; sin PII en DOM/caché.",
+      "scope": "C07_LOCAL",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-14",
+      "source": "C07-REQ-002",
+      "severity": "P1_CANDIDATE",
+      "threat": "Manipulación de cadena de entrega",
+      "stride": [
+        "Tampering",
+        "Elevation of privilege"
+      ],
+      "assets": [
+        "AS-08"
+      ],
+      "boundaries": [
+        "TB-08"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-02",
+        "SEC-13"
+      ],
+      "owner": "SDLC",
+      "negative": "Cambio no aprobado en auditor/pin, secretos o evidencia ausente bloquean cierre.",
+      "scope": "C07_LOCAL",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-15",
+      "source": "C07-X-007",
+      "severity": "P1_CANDIDATE",
+      "threat": "Aprobación, timeline y carrera de cierre",
+      "stride": [
+        "Tampering",
+        "Repudiation",
+        "Information disclosure"
+      ],
+      "assets": [
+        "AS-11",
+        "AS-06"
+      ],
+      "boundaries": [
+        "TB-04",
+        "TB-07",
+        "TB-05"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-12",
+        "SEC-11",
+        "SEC-06"
+      ],
+      "owner": "Expedientes",
+      "negative": "Aprobación de versión vieja, IDOR de timeline y concurrencia no alteran caso; contrato de UC exacto pendiente de activación.",
+      "scope": "LOCAL_FIXTURE_THEN_DEPENDENT",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-16",
+      "source": "C07-REQ-010",
+      "severity": "P1_CANDIDATE",
+      "threat": "Tratamiento excesivo y borrado indebido",
+      "stride": [
+        "Information disclosure",
+        "Tampering"
+      ],
+      "assets": [
+        "AS-03",
+        "AS-04"
+      ],
+      "boundaries": [
+        "TB-04",
+        "TB-05"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-08",
+        "SEC-06"
+      ],
+      "owner": "Privacidad",
+      "negative": "Dato no mínimo, derecho no autorizado o retención vigente deniega; jamás presume cobertura general C06.",
+      "scope": "C07_LOCAL",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-17",
+      "source": "C07-REQ-009",
+      "severity": "P1_CANDIDATE",
+      "threat": "Cierre o contención sin autorización",
+      "stride": [
+        "Elevation of privilege",
+        "Repudiation"
+      ],
+      "assets": [
+        "AS-04",
+        "AS-01"
+      ],
+      "boundaries": [
+        "TB-05",
+        "TB-10"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-07",
+        "SEC-06",
+        "SEC-03"
+      ],
+      "owner": "Incidentes",
+      "negative": "Actor/revisor igual, aprobación vencida, transición inválida o evidencia ausente no producen cambio.",
+      "scope": "C07_LOCAL",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    },
+    {
+      "id": "R-18",
+      "source": "C07-X-006",
+      "severity": "P1_CANDIDATE",
+      "threat": "Fuga por placement, caché o logs",
+      "stride": [
+        "Information disclosure",
+        "Elevation of privilege"
+      ],
+      "assets": [
+        "AS-02",
+        "AS-04",
+        "AS-10"
+      ],
+      "boundaries": [
+        "TB-03",
+        "TB-04"
+      ],
+      "actor": "ACT-07",
+      "controls": [
+        "SEC-03",
+        "SEC-04",
+        "SEC-06",
+        "SEC-09"
+      ],
+      "owner": "Tenancy",
+      "negative": "DSN DEDICATED no disponible no usa otro DB; respuestas privadas no se reutilizan ni muestran existencia lateral.",
+      "scope": "C07_LOCAL",
+      "status": "DESIGN_RISK_NOT_RUNTIME_FINDING",
+      "residual": "UNASSESSED_UNTIL_TEST",
+      "gate": "BLOCK_IF_APPLICABLE_UNMITIGATED"
+    }
+  ],
+  "state_machine": {
+    "states": [
+      "RECEIVED",
+      "TRIAGED",
+      "CONTAINED",
+      "INVESTIGATED",
+      "RECOVERED",
+      "REVIEWED",
+      "CLOSED"
+    ],
+    "initial": "RECEIVED",
+    "terminal": "CLOSED",
+    "scope": "LOCAL_SYNTHETIC_MODEL_ONLY",
+    "required_context": [
+      "realm",
+      "verified_tenant_if_tenant_realm",
+      "actor_id",
+      "session_revision",
+      "action",
+      "resource_scope",
+      "policy_revision",
+      "database_utc",
+      "expected_version",
+      "idempotency_key"
+    ],
+    "independent_approval": [
+      "CONTAINED",
+      "RECOVERED",
+      "CLOSED"
+    ],
+    "rules": {
+      "server_context_only": true,
+      "default_deny": true,
+      "cas": true,
+      "atomic_event": true,
+      "immutable_evidence": true,
+      "distinct_approver": true,
+      "approval_bound_to_scope_and_version": true,
+      "authorization_rechecked_at_commit": true,
+      "no_terminal_reopen": true,
+      "no_grant_from_report": true,
+      "no_runtime_activation": true
+    },
+    "transitions": [
+      {
+        "from": "RECEIVED",
+        "to": "TRIAGED",
+        "actor": "ACT-04",
+        "approver": null,
+        "requires": [
+          "classification",
+          "impact_scope",
+          "owner",
+          "evidence_manifest"
+        ],
+        "effect": "Clasificar sin confirmar datos privados al reportante."
+      },
+      {
+        "from": "TRIAGED",
+        "to": "CONTAINED",
+        "actor": "ACT-04",
+        "approver": "ACT-05",
+        "requires": [
+          "mitigation_plan",
+          "reason",
+          "fresh_mfa",
+          "independent_approval",
+          "evidence_manifest"
+        ],
+        "effect": "En fixture simular aislamiento o revocación solo del ámbito afectado."
+      },
+      {
+        "from": "CONTAINED",
+        "to": "INVESTIGATED",
+        "actor": "ACT-04",
+        "approver": null,
+        "requires": [
+          "evidence_manifest",
+          "root_cause_or_known_unknown",
+          "impact_scope",
+          "communication_record"
+        ],
+        "effect": "Registrar hipótesis, evidencia y brechas; sin PII libre."
+      },
+      {
+        "from": "INVESTIGATED",
+        "to": "RECOVERED",
+        "actor": "ACT-04",
+        "approver": "ACT-05",
+        "requires": [
+          "recovery_test",
+          "integrity_check",
+          "fresh_mfa",
+          "independent_approval",
+          "evidence_manifest"
+        ],
+        "effect": "Restauración y validación de fixture, no producción."
+      },
+      {
+        "from": "RECOVERED",
+        "to": "REVIEWED",
+        "actor": "ACT-04",
+        "approver": null,
+        "requires": [
+          "postmortem",
+          "remediation_owner",
+          "followup_deadline",
+          "communication_record",
+          "residual_risk"
+        ],
+        "effect": "Lecciones, acciones, riesgo residual y dueño verificables."
+      },
+      {
+        "from": "REVIEWED",
+        "to": "CLOSED",
+        "actor": "ACT-04",
+        "approver": "ACT-05",
+        "requires": [
+          "recovery_test",
+          "integrity_check",
+          "postmortem",
+          "no_open_p0_p1",
+          "fresh_mfa",
+          "independent_approval",
+          "evidence_manifest",
+          "communication_record"
+        ],
+        "effect": "Cierre terminal, recibo auditable; si reaparece, nuevo caso vinculado."
+      }
+    ],
+    "note": "Estado lógico propuesto para pruebas sintéticas; la existencia de los roles ACT-04/05 no concede permisos. Una autoridad de C06 no disponible mantiene la operación denegada."
+  },
+  "runbooks": [
+    {
+      "id": "RB-01",
+      "name": "Credenciales comprometidas",
+      "trigger": "Señal validada de sesión/factor anómalo o reporte con prueba.",
+      "scope": "LOCAL_SYNTHETIC_SIMULATION",
+      "triage": "Clasificar severidad y realm/tenant; no atribuir causa sin evidencia.",
+      "containment": "Simular revocación exacta y bloqueo de factor/sesión afectada; nunca conceder acceso desde reporte.",
+      "preservation": "Preservar hora UTC, hash, procedencia, actor y versión; nunca copiar secretos/PII a logs.",
+      "investigation": "Correlacionar eventos minimizados, alcance, tiempos y pruebas de sesión.",
+      "communication": "Comunicar al responsable autorizado y privacidad cuando proceda; aviso externo y plazos legales solo tras validación C23.",
+      "recovery": "Reenrolamiento y acceso de prueba con factor vigente; descartar sesiones antiguas.",
+      "closure": "Recuperación aislada, comprobar integridad y ausencia de P0/P1; aprobación independiente, postmortem y seguimiento.",
+      "negative_test": "Una señal de tenant A no revoca sesiones B; MFA/actor no autorizado no contiene ni cierra.",
+      "controls": [
+        "SEC-03",
+        "SEC-05",
+        "SEC-06",
+        "SEC-07",
+        "SEC-08"
+      ],
+      "status": "DESIGNED_NOT_DRILLED"
+    },
+    {
+      "id": "RB-02",
+      "name": "Fuga entre tenants",
+      "trigger": "Respuesta, caché, export o auditoría sintética revela dato ajeno.",
+      "scope": "LOCAL_SYNTHETIC_SIMULATION",
+      "triage": "Clasificar severidad y realm/tenant; no atribuir causa sin evidencia.",
+      "containment": "Simular suspensión del componente/consulta afectada; preservar evidencia sin ampliar permisos.",
+      "preservation": "Preservar hora UTC, hash, procedencia, actor y versión; nunca copiar secretos/PII a logs.",
+      "investigation": "Determinar recursos, tenants y ventana con datos ficticios; reproducir BOLA y placement.",
+      "communication": "Comunicar al responsable autorizado y privacidad cuando proceda; aviso externo y plazos legales solo tras validación C23.",
+      "recovery": "Corregir scope y regresiones A/B; verificar no-cache y ausencia de enumeración.",
+      "closure": "Recuperación aislada, comprobar integridad y ausencia de P0/P1; aprobación independiente, postmortem y seguimiento.",
+      "negative_test": "Actor A no accede evidencia B; sin revalidación cruzada no se declara recuperación.",
+      "controls": [
+        "SEC-03",
+        "SEC-04",
+        "SEC-06",
+        "SEC-07",
+        "SEC-08"
+      ],
+      "status": "DESIGNED_NOT_DRILLED"
+    },
+    {
+      "id": "RB-03",
+      "name": "Ransomware",
+      "trigger": "Alerta sintética de alteración masiva o archivos inaccesibles.",
+      "scope": "LOCAL_SYNTHETIC_SIMULATION",
+      "triage": "Clasificar severidad y realm/tenant; no atribuir causa sin evidencia.",
+      "containment": "Simular aislamiento del entorno desechable; no ejecutar malware, no tocar red real.",
+      "preservation": "Preservar hora UTC, hash, procedencia, actor y versión; nunca copiar secretos/PII a logs.",
+      "investigation": "Comprobar manifiesto y último punto íntegro, impacto y credenciales afectadas.",
+      "communication": "Comunicar al responsable autorizado y privacidad cuando proceda; aviso externo y plazos legales solo tras validación C23.",
+      "recovery": "Restaurar backup sintético verificado en destino nuevo y medir RPO/RTO.",
+      "closure": "Recuperación aislada, comprobar integridad y ausencia de P0/P1; aprobación independiente, postmortem y seguimiento.",
+      "negative_test": "Checksum inválido, destino productivo/no aislado o falta de aprobación bloquean restauración.",
+      "controls": [
+        "SEC-06",
+        "SEC-07",
+        "SEC-09",
+        "SEC-11"
+      ],
+      "status": "DESIGNED_NOT_DRILLED"
+    },
+    {
+      "id": "RB-04",
+      "name": "Corrupción de base de datos",
+      "trigger": "Fallos reproducibles de checksum, FK o consistencia transaccional.",
+      "scope": "LOCAL_SYNTHETIC_SIMULATION",
+      "triage": "Clasificar severidad y realm/tenant; no atribuir causa sin evidencia.",
+      "containment": "Simular parada de escrituras del ámbito afectado; no ejecutar DROP ni reparación sobre datos reales.",
+      "preservation": "Preservar hora UTC, hash, procedencia, actor y versión; nunca copiar secretos/PII a logs.",
+      "investigation": "Revisar checksums, transacciones, registros y última copia válida.",
+      "communication": "Comunicar al responsable autorizado y privacidad cuando proceda; aviso externo y plazos legales solo tras validación C23.",
+      "recovery": "Restaurar en DB aislada, contrastar FK/conteos/huellas y rollback de fixture.",
+      "closure": "Recuperación aislada, comprobar integridad y ausencia de P0/P1; aprobación independiente, postmortem y seguimiento.",
+      "negative_test": "Restauración a otro tenant, copia corrupta o FK inválida no habilitan recuperación.",
+      "controls": [
+        "SEC-03",
+        "SEC-06",
+        "SEC-07",
+        "SEC-09"
+      ],
+      "status": "DESIGNED_NOT_DRILLED"
+    },
+    {
+      "id": "RB-05",
+      "name": "Caída de VPS o servicio",
+      "trigger": "Indisponibilidad simulada, fallo de conexión o recursos agotados.",
+      "scope": "LOCAL_SYNTHETIC_SIMULATION",
+      "triage": "Clasificar severidad y realm/tenant; no atribuir causa sin evidencia.",
+      "containment": "Simular circuito cerrado/degradación segura; nunca publicar MySQL ni fallback a otro tenant.",
+      "preservation": "Preservar hora UTC, hash, procedencia, actor y versión; nunca copiar secretos/PII a logs.",
+      "investigation": "Medir alcance y dependencias con pruebas locales; conservar trazas neutrales.",
+      "communication": "Comunicar al responsable autorizado y privacidad cuando proceda; aviso externo y plazos legales solo tras validación C23.",
+      "recovery": "Restaurar fixture de servicio/DB en entorno aislado; verificar salud, cuota y RTO.",
+      "closure": "Recuperación aislada, comprobar integridad y ausencia de P0/P1; aprobación independiente, postmortem y seguimiento.",
+      "negative_test": "Fallo DEDICATED no deriva a SHARED; sin integridad y aprobación no se declara servicio recuperado.",
+      "controls": [
+        "SEC-03",
+        "SEC-05",
+        "SEC-07",
+        "SEC-09"
+      ],
+      "status": "DESIGNED_NOT_DRILLED"
+    }
+  ],
+  "uc_scope": {
+    "ids": [
+      "UC-019",
+      "UC-020",
+      "UC-021",
+      "UC-022",
+      "UC-023",
+      "UC-024",
+      "UC-025",
+      "UC-026",
+      "UC-027",
+      "UC-028",
+      "UC-029",
+      "UC-030",
+      "UC-031",
+      "UC-032",
+      "UC-033",
+      "UC-034",
+      "UC-035"
+    ],
+    "controls": [
+      "SEC-12",
+      "SEC-11",
+      "SEC-06"
+    ],
+    "status": "FIXTURE_CONTRACT_ONLY",
+    "rule": "Vincular cada UC a contrato canónico concreto antes de activar su módulo. El diseño transversal no implementa ni declara aprobados los 17 casos."
+  },
+  "evidence": "Ningún riesgo se presenta como vulnerabilidad confirmada ni mitigación probada; riesgos residuales sin evaluar hasta prueba real. No se ejecuta ofensiva contra sistemas externos."
+}
