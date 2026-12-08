@@ -293,7 +293,14 @@ export class PlatformIdentityApiService {
     if (revision !== this.recoveryQrRevision || token !== this.recoveryChallenge) return;
     this.clear(); this.showBackups(result.recoveryCodes);
   }
-  async reportIncident(token: string): Promise<void> { await this.post('incidents/report', { token }); this.clear(); }
+  async reportIncident(token: string): Promise<void> {
+    const revision = this.sessionRevision, csrf = this.csrf;
+    const state = this.state(), challenge = this.challenge;
+    await this.post('incidents/report', { token });
+    // A neutral report receipt is not authority over a later operator session.
+    if (revision === this.sessionRevision && csrf === this.csrf &&
+        state === this.state() && challenge === this.challenge) this.clear();
+  }
   private async post<T = unknown>(route: string, body: object): Promise<T> {
     const requestRevision = this.sessionRevision;
     try {
@@ -302,7 +309,7 @@ export class PlatformIdentityApiService {
         keepalive: route === 'logout',
         observe: 'response'
       }).pipe(timeout({ first: 12_000 })));
-      if (requestRevision === this.sessionRevision && this.state() === 'authenticated') {
+      if (route !== 'incidents/report' && requestRevision === this.sessionRevision && this.state() === 'authenticated') {
         const expiry = response.headers.get('X-Crecisol-Session-Expires-At');
         const minutes = Number(response.headers.get('X-Crecisol-Idle-Minutes'));
         if (expiry) {
