@@ -1,0 +1,1065 @@
+{
+  "schema_version": 1,
+  "chapter": "C07",
+  "microtask": "C07-01",
+  "authority": "DOCUMENTACION_NO_AUTORIZACION_RUNTIME",
+  "baseline_dev_sha": "bbad092532015415e0c1c89191fc48a93646aa51",
+  "source_path": "docs/c07/C07_01_FUENTE_CANONICA.json",
+  "status": "REQUIREMENTS_EXTRACTED_NOT_IMPLEMENTED",
+  "quality_minimum_per_dimension": 9.5,
+  "phase_boundaries": [
+    "C07-01 extracción",
+    "C07-02 diseño",
+    "C07-03 codificación",
+    "C07-04 pruebas",
+    "C07-05 auditoría A",
+    "C07-06 auditoría B",
+    "C07-07 auditoría C",
+    "C07-08 acta"
+  ],
+  "reference_paths": {
+    "api": "backend/src/Crecisol.Api/Program.cs",
+    "identity": "backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs",
+    "ui": "frontend/src/app/identity/identity-api.service.ts",
+    "ledger": "database/migrations/024_c06_delegated_role_ledger.sql",
+    "inventory": "docs/c06/C06_01_CATALOGO_ACCIONES.json",
+    "debt": "docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json",
+    "ci": ".github/workflows/foundation-check.yml",
+    "master": "qa/master_source_guard.py"
+  },
+  "requirements": [
+    {
+      "id": "C07-REQ-001",
+      "source_indices": [
+        1979,
+        1980,
+        1981
+      ],
+      "title": "Inventario y amenazas",
+      "layers": [
+        "frontend",
+        "backend",
+        "database",
+        "qa"
+      ],
+      "accountable_role": "Arquitectura y seguridad",
+      "scope": "Inventario de activos, actores, flujos, límites de confianza, PII, STRIDE y abuso por módulo.",
+      "acceptance_positive": "Cada amenaza tiene activo, propietario, mitigación y ensayo verificable.",
+      "acceptance_negative": "Inventario incompleto o amenaza sin prueba no permite cierre.",
+      "existing_reference_paths": [
+        "docs/c06/C06_01_CATALOGO_ACCIONES.json"
+      ],
+      "dependencies": [
+        "C04",
+        "C05",
+        "C06"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-REQ-002",
+      "source_indices": [
+        1982,
+        1983,
+        1984
+      ],
+      "title": "Secure SDLC",
+      "layers": [
+        "qa",
+        "governance"
+      ],
+      "accountable_role": "Seguridad de desarrollo",
+      "scope": "Dependencias, secretos, contenedores, SAST, contratos, E2E y revisión; P0/P1 bloqueantes.",
+      "acceptance_positive": "Evidencia reproducible por SHA de controles aplicables.",
+      "acceptance_negative": "Vulnerabilidad P0/P1, secreto o check omitido bloquea; no excepción de seguridad.",
+      "existing_reference_paths": [
+        ".github/workflows/foundation-check.yml",
+        "qa/master_source_guard.py"
+      ],
+      "dependencies": [
+        "C25",
+        "C27"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-REQ-003",
+      "source_indices": [
+        1985,
+        1986,
+        1987
+      ],
+      "title": "Autenticación y autorización",
+      "layers": [
+        "frontend",
+        "backend",
+        "database",
+        "qa"
+      ],
+      "accountable_role": "Identidad y autorización",
+      "scope": "ASVS citado por el Maestro, sesión, objeto, operación, tenant, MFA; verificar BOLA/IDOR, SSRF, inyección, XSS y CSRF.",
+      "acceptance_positive": "Actor autorizado accede solo al recurso, tenant y operación permitidos.",
+      "acceptance_negative": "Cambio de host/ID, sesión inválida, acceso horizontal, MFA ausente o input hostil se deniega.",
+      "existing_reference_paths": [
+        "backend/src/Crecisol.Api/Program.cs",
+        "backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs",
+        "frontend/src/app/identity/identity-api.service.ts",
+        "docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json"
+      ],
+      "dependencies": [
+        "C04",
+        "C05",
+        "C06"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-REQ-004",
+      "source_indices": [
+        1988,
+        1989,
+        1990
+      ],
+      "title": "Entrada de datos",
+      "layers": [
+        "frontend",
+        "backend",
+        "database",
+        "qa"
+      ],
+      "accountable_role": "Backend",
+      "scope": "Validación server-side de tipo, rango y tamaño, SQL parametrizado y encoding contextual.",
+      "acceptance_positive": "Entrada válida y límite permitido producen resultado previsto.",
+      "acceptance_negative": "Fuzz acotado, tipos incorrectos, excesos e inyecciones se rechazan sin fuga ni mutación.",
+      "existing_reference_paths": [
+        "backend/src/Crecisol.Api/Program.cs",
+        "backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"
+      ],
+      "dependencies": [],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-REQ-005",
+      "source_indices": [
+        1991,
+        1992,
+        1993
+      ],
+      "title": "Infraestructura",
+      "layers": [
+        "infrastructure_future",
+        "qa"
+      ],
+      "accountable_role": "Infraestructura",
+      "scope": "Puertos mínimos, SSH con llave, MFA panel, Docker no privilegiado, actualizaciones, MySQL privado y secretos fuera de imágenes.",
+      "acceptance_positive": "Política y pruebas locales de configuración verificables; despliegue real diferido.",
+      "acceptance_negative": "Configuración con exposición MySQL, privilegios o secretos incorporados no se aprueba.",
+      "existing_reference_paths": [],
+      "dependencies": [
+        "C24",
+        "C35"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-REQ-006",
+      "source_indices": [
+        1994,
+        1995,
+        1996
+      ],
+      "title": "Resiliencia",
+      "layers": [
+        "backend",
+        "database",
+        "infrastructure_future",
+        "qa"
+      ],
+      "accountable_role": "Continuidad",
+      "scope": "Backups externos cifrados, restauración, monitorización, rate limit, protección origen y RPO/RTO.",
+      "acceptance_positive": "Restauración sintética y tiempos medidos, límites de solicitudes comprobados.",
+      "acceptance_negative": "Restauración corrupta o no autorizada y exceso de solicitudes no pasan.",
+      "existing_reference_paths": [
+        "backend/src/Crecisol.Api/Program.cs"
+      ],
+      "dependencies": [
+        "C24",
+        "C27",
+        "C35"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-REQ-007",
+      "source_indices": [
+        1997,
+        1998,
+        1999
+      ],
+      "title": "Fraude comercial",
+      "layers": [
+        "backend",
+        "database",
+        "qa"
+      ],
+      "accountable_role": "Integridad comercial",
+      "scope": "Idempotencia pago/QR, límites de reembolso, recibos, doble aprobación cuando proceda.",
+      "acceptance_positive": "En fixture autorizado una intención produce un efecto; importe calculado server-side.",
+      "acceptance_negative": "Replay, importe alterado y concurrencia no crean duplicados ni reembolsos indebidos.",
+      "existing_reference_paths": [],
+      "dependencies": [
+        "C08",
+        "C12",
+        "C14",
+        "C31"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-REQ-008",
+      "source_indices": [
+        2000,
+        2001,
+        2002
+      ],
+      "title": "Fuga multimedia",
+      "layers": [
+        "frontend",
+        "backend",
+        "database",
+        "qa"
+      ],
+      "accountable_role": "Protección de archivos",
+      "scope": "Visibilidad y ACL, firma/expiración, validación y antivirus; CDN no es autorización.",
+      "acceptance_positive": "Dueño autorizado recibe solo archivo permitido y válido.",
+      "acceptance_negative": "ID ajeno, URL caducada/no autorizada, carga maliciosa o caché cruzada no entrega contenido.",
+      "existing_reference_paths": [
+        "docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json"
+      ],
+      "dependencies": [
+        "C06",
+        "C21",
+        "C32"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-REQ-009",
+      "source_indices": [
+        2003,
+        2004,
+        2005
+      ],
+      "title": "Gestión de incidentes",
+      "layers": [
+        "backend",
+        "database",
+        "qa",
+        "governance"
+      ],
+      "accountable_role": "Respuesta a incidentes",
+      "scope": "Clasificación, contención, preservación, comunicación, recuperación y lecciones; cinco runbooks obligatorios.",
+      "acceptance_positive": "Simulación aislada con tiempos, responsables y evidencia íntegra desde detección hasta revisión.",
+      "acceptance_negative": "Acceso indebido a evidencia, alteración, pérdida o cierre sin recuperación verificada bloquea.",
+      "existing_reference_paths": [
+        "backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs",
+        "database/migrations/024_c06_delegated_role_ledger.sql"
+      ],
+      "dependencies": [],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-REQ-010",
+      "source_indices": [
+        2006,
+        2007,
+        2008
+      ],
+      "title": "Privacidad desde diseño",
+      "layers": [
+        "frontend",
+        "backend",
+        "database",
+        "governance",
+        "qa"
+      ],
+      "accountable_role": "Privacidad",
+      "scope": "Minimización, consentimiento, cifrado, borrado verificable y evaluación de impacto para datos sensibles/menores.",
+      "acceptance_positive": "Datos sintéticos mínimos; política y disposición comprobables conforme alcance.",
+      "acceptance_negative": "Datos excesivos, tratamiento sin base y borrado indebido no se autorizan.",
+      "existing_reference_paths": [
+        "docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json"
+      ],
+      "dependencies": [
+        "C06",
+        "C23"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-P0-001",
+      "source_indices": [
+        2013,
+        2014,
+        2015
+      ],
+      "title": "BOLA / IDOR cross-tenant",
+      "layers": [
+        "backend",
+        "database",
+        "qa"
+      ],
+      "accountable_role": "Autorización",
+      "scope": "Scope tenant/recurso/sucursal obligatorio.",
+      "acceptance_positive": "Recurso propio y alcance vigente permitidos.",
+      "acceptance_negative": "Cambiar host, tenant o recurso nunca expone otro tenant.",
+      "existing_reference_paths": [
+        "backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs",
+        "database/migrations/024_c06_delegated_role_ledger.sql"
+      ],
+      "dependencies": [
+        "C04",
+        "C06"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-P0-002",
+      "source_indices": [
+        2016,
+        2017,
+        2018
+      ],
+      "title": "Toma de SuperAdmin",
+      "layers": [
+        "frontend",
+        "backend",
+        "database",
+        "qa"
+      ],
+      "accountable_role": "Identidad de plataforma",
+      "scope": "Passkey/MFA, sesión breve, step-up, alerta anómala.",
+      "acceptance_positive": "Operación global con factores y contexto válidos.",
+      "acceptance_negative": "Sin factor, contexto o vigencia, no opera; alertas sin PII.",
+      "existing_reference_paths": [
+        "backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs",
+        "frontend/src/app/identity/identity-api.service.ts"
+      ],
+      "dependencies": [
+        "C05",
+        "C06"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-P0-003",
+      "source_indices": [
+        2019,
+        2020,
+        2021
+      ],
+      "title": "QR reproducido",
+      "layers": [
+        "backend",
+        "database",
+        "qa"
+      ],
+      "accountable_role": "Antifraude",
+      "scope": "QR firmado/aleatorio, uso único, expiración, revocación.",
+      "acceptance_positive": "Canje válido una vez.",
+      "acceptance_negative": "Repetición o cambio de empresa se rechaza.",
+      "existing_reference_paths": [],
+      "dependencies": [
+        "C14",
+        "C15"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-P0-004",
+      "source_indices": [
+        2022,
+        2023,
+        2024
+      ],
+      "title": "Manipulación de pagos",
+      "layers": [
+        "backend",
+        "database",
+        "qa"
+      ],
+      "accountable_role": "Integridad financiera",
+      "scope": "Precio/impuesto servidor, webhook autenticado, idempotencia.",
+      "acceptance_positive": "Importe y liquidación válidos determinados por servidor.",
+      "acceptance_negative": "Importe cliente alterado o webhook inválido no cambia monto.",
+      "existing_reference_paths": [],
+      "dependencies": [
+        "C08",
+        "C12",
+        "C31"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-P0-005",
+      "source_indices": [
+        2025,
+        2026,
+        2027
+      ],
+      "title": "Escape desde CMS",
+      "layers": [
+        "frontend",
+        "backend",
+        "qa"
+      ],
+      "accountable_role": "Contenido seguro",
+      "scope": "Sin HTML/script libre, sanitización, CSP, allowlist.",
+      "acceptance_positive": "Componente permitido funciona sin acceso privado.",
+      "acceptance_negative": "Bloque no permitido no ejecuta código ni consulta datos privados.",
+      "existing_reference_paths": [
+        "backend/src/Crecisol.Api/Program.cs"
+      ],
+      "dependencies": [
+        "C09",
+        "C20"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-P0-006",
+      "source_indices": [
+        2028,
+        2029,
+        2030
+      ],
+      "title": "Exposición de DB",
+      "layers": [
+        "database",
+        "infrastructure_future",
+        "qa"
+      ],
+      "accountable_role": "Infraestructura",
+      "scope": "Red privada, credenciales dedicadas y backup cifrado.",
+      "acceptance_positive": "Entorno aislado usa red y principal mínimos.",
+      "acceptance_negative": "Escaneo de entorno desechable no descubre MySQL expuesto; producción N/E.",
+      "existing_reference_paths": [],
+      "dependencies": [
+        "C24",
+        "C35"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-P0-007",
+      "source_indices": [
+        2031,
+        2032,
+        2033
+      ],
+      "title": "Acceso indebido a medios",
+      "layers": [
+        "backend",
+        "database",
+        "qa"
+      ],
+      "accountable_role": "Archivos",
+      "scope": "ACL del servicio, almacenamiento privado, firma temporal.",
+      "acceptance_positive": "Cuenta autorizada y enlace vigente entrega archivo.",
+      "acceptance_negative": "Copiar URL a otra cuenta o usar enlace vencido no entrega archivo.",
+      "existing_reference_paths": [
+        "docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json"
+      ],
+      "dependencies": [
+        "C06",
+        "C21",
+        "C32"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-P0-008",
+      "source_indices": [
+        2034,
+        2035,
+        2036
+      ],
+      "title": "Resiliencia VPS",
+      "layers": [
+        "database",
+        "infrastructure_future",
+        "qa"
+      ],
+      "accountable_role": "Continuidad",
+      "scope": "Backups fuera del host, DR y restauración aislada.",
+      "acceptance_positive": "Restauración aislada documentada y aprobada.",
+      "acceptance_negative": "Backup corrupto, acceso ajeno o restauración sin prueba no aprueban.",
+      "existing_reference_paths": [],
+      "dependencies": [
+        "C24",
+        "C35"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-X-001",
+      "source_indices": [
+        1972,
+        1973,
+        1974,
+        1975,
+        1976,
+        1977,
+        1978,
+        2009,
+        2010,
+        2011,
+        2012,
+        2037,
+        2038,
+        2039,
+        2040,
+        2050,
+        2051,
+        2052,
+        2053,
+        2054,
+        2055,
+        2056,
+        2057,
+        2058,
+        2059,
+        2060,
+        2067,
+        2070
+      ],
+      "title": "CAPÍTULO 07 DE 37 | FUENTE + IMPLEMENTACIÓN + AUDITORÍA",
+      "layers": [
+        "governance",
+        "qa"
+      ],
+      "accountable_role": "Gobernanza",
+      "scope": "Fuente, encabezados, duplicados, 8 microfases, evidencia y límites de certificación.",
+      "acceptance_positive": "Fuente exacta y acta verificable; riesgo residual conocido.",
+      "acceptance_negative": "No prometer cero vulnerabilidades ni declarar resultados inexistentes.",
+      "existing_reference_paths": [
+        "qa/master_source_guard.py"
+      ],
+      "dependencies": [],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-X-002",
+      "source_indices": [
+        2041,
+        2042
+      ],
+      "title": "FRONTEND",
+      "layers": [
+        "frontend",
+        "qa"
+      ],
+      "accountable_role": "Experiencia y accesibilidad",
+      "scope": "Sesión, errores neutrales, confirmaciones críticas, acceso seguro a archivos.",
+      "acceptance_positive": "Flujos claros, accesibles, teclado, móvil y escritorio.",
+      "acceptance_negative": "Sin fuga de errores, estado obsoleto o acción crítica accidental.",
+      "existing_reference_paths": [
+        "frontend/src/app/identity/identity-api.service.ts"
+      ],
+      "dependencies": [],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-X-003",
+      "source_indices": [
+        2043,
+        2044
+      ],
+      "title": "BACKEND",
+      "layers": [
+        "backend",
+        "qa"
+      ],
+      "accountable_role": "Backend",
+      "scope": "Threat model, validación, rate limit, CSP, antifraude, scanner, alertas y errores uniformes.",
+      "acceptance_positive": "Controles verificables y respuesta predecible.",
+      "acceptance_negative": "Entrada hostil o exceso de tráfico no evita controles.",
+      "existing_reference_paths": [
+        "backend/src/Crecisol.Api/Program.cs",
+        "backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs"
+      ],
+      "dependencies": [],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-X-004",
+      "source_indices": [
+        2045,
+        2046
+      ],
+      "title": "BASE DE DATOS",
+      "layers": [
+        "database",
+        "qa"
+      ],
+      "accountable_role": "Datos y auditoría",
+      "scope": "Eventos, bitácora lógica inmutable, retención y restauración sintética.",
+      "acceptance_positive": "Evento atribuible preservado; restauración controlada.",
+      "acceptance_negative": "Alteración, acceso cruzado, exceso de privilegio y borrado sin política denegados.",
+      "existing_reference_paths": [
+        "database/migrations/024_c06_delegated_role_ledger.sql"
+      ],
+      "dependencies": [
+        "C06"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-X-005",
+      "source_indices": [
+        2047,
+        2048,
+        2049
+      ],
+      "title": "Prueba de aceptación y riesgo",
+      "layers": [
+        "frontend",
+        "backend",
+        "database",
+        "qa"
+      ],
+      "accountable_role": "QA de seguridad",
+      "scope": "Positivas/negativas; XSS, CSRF, BOLA, SSRF, inyección, replay, importe, archivos.",
+      "acceptance_positive": "Controles probados con resultados reproducibles.",
+      "acceptance_negative": "Fallo o checklist sin ejecución no permite cierre.",
+      "existing_reference_paths": [
+        ".github/workflows/foundation-check.yml"
+      ],
+      "dependencies": [],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-X-006",
+      "source_indices": [
+        2061,
+        2062,
+        2063,
+        2064,
+        2065,
+        2066
+      ],
+      "title": "Control de aislamiento adicional obligatorio",
+      "layers": [
+        "frontend",
+        "backend",
+        "database",
+        "qa"
+      ],
+      "accountable_role": "QA multitenant",
+      "scope": "Fuzz de BOLA/IDOR/SSRF/XSS, tampering de audit, CORS, caché, BYODB; TEN y auditorías A/B/C.",
+      "acceptance_positive": "Matrices por rol y placement, prueba y rollback según impacto.",
+      "acceptance_negative": "P0/P1, fallback indebido, filtración de caché o auditoría, N/A sin justificación bloquean.",
+      "existing_reference_paths": [
+        "docs/c06/C06_01_CATALOGO_ACCIONES.json",
+        "docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json"
+      ],
+      "dependencies": [
+        "C04",
+        "C06"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    },
+    {
+      "id": "C07-X-007",
+      "source_indices": [
+        2068,
+        2069
+      ],
+      "title": "Integración transversal · G.7 Seguimiento universal",
+      "layers": [
+        "frontend",
+        "backend",
+        "database",
+        "qa"
+      ],
+      "accountable_role": "Seguimiento universal",
+      "scope": "UC-019..035: aprobación manipulada, replay, timeline IDOR, XSS comentarios, malware anexos, CSRF, SSRF y carrera de cierre.",
+      "acceptance_positive": "Contrato y fixtures aislados de transición válida y evidencia de seguridad.",
+      "acceptance_negative": "Mutación/replay, acceso cruzado o carrera inválida no altera expediente.",
+      "existing_reference_paths": [
+        "docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json"
+      ],
+      "dependencies": [
+        "C26",
+        "C27",
+        "C30"
+      ],
+      "status": "SPECIFIED_NOT_C07_RUNTIME_VERIFIED"
+    }
+  ],
+  "transversal_acceptance": [
+    {
+      "id": "TEN-001",
+      "source_indices": [
+        1074,
+        1075,
+        1076
+      ],
+      "criterion": "No devuelve cuerpo ni existencia privada.",
+      "phase": "C07-04_OR_DEPENDENT_SURFACE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Verificar sobre fixtures aislados; N/A solo con razón verificable."
+    },
+    {
+      "id": "TEN-002",
+      "source_indices": [
+        1077,
+        1078,
+        1079
+      ],
+      "criterion": "Denegado; B sin mutaciones.",
+      "phase": "C07-04_OR_DEPENDENT_SURFACE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Verificar sobre fixtures aislados; N/A solo con razón verificable."
+    },
+    {
+      "id": "TEN-008",
+      "source_indices": [
+        1095,
+        1096,
+        1097
+      ],
+      "criterion": "Denegado, incluso export y filtros.",
+      "phase": "C07-04_OR_DEPENDENT_SURFACE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Verificar sobre fixtures aislados; N/A solo con razón verificable."
+    },
+    {
+      "id": "TEN-009",
+      "source_indices": [
+        1098,
+        1099,
+        1100
+      ],
+      "criterion": "Denegado; bitácora B intacta.",
+      "phase": "C07-04_OR_DEPENDENT_SURFACE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Verificar sobre fixtures aislados; N/A solo con razón verificable."
+    },
+    {
+      "id": "TEN-010",
+      "source_indices": [
+        1101,
+        1102,
+        1103
+      ],
+      "criterion": "Denegado; metadatos no expuestos.",
+      "phase": "C07-04_OR_DEPENDENT_SURFACE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Verificar sobre fixtures aislados; N/A solo con razón verificable."
+    },
+    {
+      "id": "TEN-021",
+      "source_indices": [
+        1134,
+        1135,
+        1136
+      ],
+      "criterion": "Solo datos sintéticos por defecto.",
+      "phase": "C07-04_OR_DEPENDENT_SURFACE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Verificar sobre fixtures aislados; N/A solo con razón verificable."
+    },
+    {
+      "id": "TEN-032",
+      "source_indices": [
+        1167,
+        1168,
+        1169
+      ],
+      "criterion": "Fail-closed sin redirigir silenciosamente a shared u otro DB.",
+      "phase": "C07-04_OR_DEPENDENT_SURFACE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Verificar sobre fixtures aislados; N/A solo con razón verificable."
+    },
+    {
+      "id": "COM-T01",
+      "source_indices": [
+        6840,
+        6841,
+        6842
+      ],
+      "criterion": "Cambiar precio de catálogo no altera contrato aceptado anterior.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T02",
+      "source_indices": [
+        6843,
+        6844,
+        6845
+      ],
+      "criterion": "Oferta oculta no es contratada desde URL pública ni se filtra como visible.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T03",
+      "source_indices": [
+        6846,
+        6847,
+        6848
+      ],
+      "criterion": "Ciclo 3/6/12/24/36 meses calcula vencimiento correcto, incluido fin de mes.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T04",
+      "source_indices": [
+        6849,
+        6850,
+        6851
+      ],
+      "criterion": "Doble clic y webhook repetido generan un único cargo/factura por período.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T05",
+      "source_indices": [
+        6852,
+        6853,
+        6854
+      ],
+      "criterion": "Pago rechazado no aparece conciliado ni activa período de cobertura.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T06",
+      "source_indices": [
+        6855,
+        6856,
+        6857
+      ],
+      "criterion": "Mora permite suspender y reactivar sin borrar datos ni duplicar deuda.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T07",
+      "source_indices": [
+        6858,
+        6859,
+        6860
+      ],
+      "criterion": "Tenant A no lee contrato, facturas ni campañas privadas de B.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T08",
+      "source_indices": [
+        6861,
+        6862,
+        6863
+      ],
+      "criterion": "Propietario no cambia catálogo SaaS global ni condiciones de otro tenant.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T09",
+      "source_indices": [
+        6864,
+        6865,
+        6866
+      ],
+      "criterion": "Host/slug/domain manipulado no concede tenant ni acceso a contrato.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T10",
+      "source_indices": [
+        6867,
+        6868,
+        6869
+      ],
+      "criterion": "SuperAdmin sin motivo/step-up no ingresa a expedientes privados.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T11",
+      "source_indices": [
+        6870,
+        6871,
+        6872
+      ],
+      "criterion": "La solicitud de baja se acepta incluso con saldo pendiente y emite acuse.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T12",
+      "source_indices": [
+        6873,
+        6874,
+        6875
+      ],
+      "criterion": "Desactivar renovación evita nuevo cobro no autorizado.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T13",
+      "source_indices": [
+        6876,
+        6877,
+        6878
+      ],
+      "criterion": "Campaña deshabilitada no aparece en dominios de clientes.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T14",
+      "source_indices": [
+        6879,
+        6880,
+        6881
+      ],
+      "criterion": "Contenido publicitario inseguro se rechaza y no ejecuta HTML/JS.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T15",
+      "source_indices": [
+        6882,
+        6883,
+        6884
+      ],
+      "criterion": "Solqaryn no recibe datos, sesiones ni credenciales de CRECISOL.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T16",
+      "source_indices": [
+        6885,
+        6886,
+        6887
+      ],
+      "criterion": "Cancelación simultánea con renovación conserva estado determinista.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T17",
+      "source_indices": [
+        6888,
+        6889,
+        6890
+      ],
+      "criterion": "Exportación de terminación no contiene datos de otro tenant.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "COM-T18",
+      "source_indices": [
+        6891,
+        6892,
+        6893
+      ],
+      "criterion": "C01/C02/C03 certificados conservan pruebas y evidencia histórica válida.",
+      "phase": "DEPENDENT_MODULE_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Conservar criterio para módulo correspondiente; no activar cobros, catálogo ni publicidad en C07-01."
+    },
+    {
+      "id": "D-00",
+      "source_indices": [
+        1208,
+        1209,
+        1210
+      ],
+      "criterion": "Resolución contextual automática y backend-only; con multiscope ambiguo fail-closed y enlace oficial. SuperAdmin opera desde gestor central.",
+      "phase": "C07_DESIGN_AND_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Precedencia vinculante; no relajar controles existentes."
+    },
+    {
+      "id": "D-01",
+      "source_indices": [
+        1211,
+        1212,
+        1213
+      ],
+      "criterion": "SHARED predeterminada, DEDICATED opcional (managed/customer-hosted condicionado). Un código, placement por backend.",
+      "phase": "C07_DESIGN_AND_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Precedencia vinculante; no relajar controles existentes."
+    },
+    {
+      "id": "D-02",
+      "source_indices": [
+        1214,
+        1215,
+        1216
+      ],
+      "criterion": "SuperAdmin ve todos los módulos/interfaces, estado/operación; datos reales bajo soporte scoped, step-up/break-glass, auditoría.",
+      "phase": "C07_DESIGN_AND_ACCEPTANCE",
+      "status": "NOT_EXECUTED_C07",
+      "rule": "Precedencia vinculante; no relajar controles existentes."
+    }
+  ],
+  "c06_open_obligations": [
+    "authorization.role.assign",
+    "authorization.role.delegate",
+    "authorization.role.revoke",
+    "privacy.subject.access",
+    "privacy.subject.rectify",
+    "privacy.subject.erase",
+    "privacy.subject.object"
+  ],
+  "rules": {
+    "no_runtime_authority": true,
+    "no_new_routes": true,
+    "no_deployment": true,
+    "no_real_pii": true,
+    "deny_by_default": true,
+    "p0_p1_blocking": true,
+    "tenant_isolation": true,
+    "one_active_chapter": true,
+    "unknown_dependency_blocks_affected_task": true
+  },
+  "notes": [
+    "Asignación de responsables por función técnica, no nombramiento de personas.",
+    "Los archivos de referencia existentes son puntos de lectura verificados, no evidencia de cumplimiento C07.",
+    "Infraestructura, medios, CMS y pagos de capítulos posteriores: diseñar criterios transversales/fixtures sin adelantar su implementación.",
+    "Los 18 COM-T son criterios transversales conservados, no certificación ni autorización de ejecución de producto.",
+    "UX/rendimiento y pruebas de runtime de esta microtarea documental: N/A por ausencia de cambios de producto; se exigen cuando se implemente."
+  ]
+}
