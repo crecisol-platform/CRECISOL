@@ -51,7 +51,10 @@ reject "UPDATE c07_quota_scope SET window_revision=window_revision+1,window_star
 reject "UPDATE c07_quota_receipt SET allowed=1" "immutable receipt" 1644
 reject "DELETE FROM c07_quota_receipt" "receipt deletion" 1644
 reject "UPDATE c07_quota_signal SET observed_utc=DATE_ADD(observed_utc,INTERVAL 1 SECOND)" "immutable signal" 1644
+reject "UPDATE c07_quota_counter SET attempts=1 WHERE attempts>2" "counter decrement rejected" 1644
+reject "DELETE FROM c07_quota_counter" "counter deletion rejected" 1644
+reject "DELETE FROM c07_quota_signal" "signal deletion rejected" 1644
 [[ "$(sql "SELECT COUNT(*) FROM c07_quota_receipt")" == 113 ]]
 [[ "$(sql "SELECT SUM(allowed) FROM c07_quota_receipt")" == 29 ]]
 [[ "$(sql "SELECT COUNT(*) FROM c07_quota_signal")" == 18 ]]
-echo "PASS C07 I04 final ledger: 113 receipts, 29 reserved, 18 deduplicated signals, 6 direct SQL denials"
+echo "PASS C07 I04 final ledger: 113 receipts, 29 reserved, 18 deduplicated signals, 9 direct SQL denials"
