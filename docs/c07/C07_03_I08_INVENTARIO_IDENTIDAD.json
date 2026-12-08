@@ -1,0 +1,2136 @@
+{
+  "schema_version": 1,
+  "chapter": "C07",
+  "microtask": "C07-03",
+  "scope": "ACTUAL_IDENTITY_ENDPOINT_REGISTRATION_ONLY_NO_LISTENER",
+  "base": "520a8a2807c849628395596ffdd1a0f064c4a3aa",
+  "source_blobs": {
+    "docs/c06/C06_01_CATALOGO_ACCIONES.json": "5b72dd4a35db1cdd53187a62637a5c3217afda50",
+    "backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs": "de894eb32393eedb03c1fee85cedcce3b9c92c8d",
+    "backend/src/Crecisol.Api/Contracts/C06OwnerAdminHttpContract.cs": "042b1865f76c54930d1b28d1856930fcc4c2826f",
+    "backend/src/Crecisol.Api/Contracts/C06DelegationHttpContract.cs": "a85ef711a3a2885487f86b741163123f552320d7",
+    "backend/src/Crecisol.Api/Contracts/C06PrivacyRequestHttpContract.cs": "7315df0c08bc4e0c0e22615c1c7056190aa843bf",
+    "backend/src/Crecisol.Api/Contracts/C06PrivacyReviewHttpContract.cs": "b5eb2023d3ce57832e4ccb80684c9c3a6440465e",
+    "backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeHttpContract.cs": "76287f52aab5a62a684a5eeaba84eb9c5d8216aa",
+    "backend/src/Crecisol.Api/Contracts/C06PrivacyNoticeWriteHttpContract.cs": "fc2cfc31c6d5de5637c0e1daa5699b70d1540437",
+    "backend/src/Crecisol.Api/Contracts/C06PrivacyProfileAccessHttpContract.cs": "725e519c6b3477d38a507779e57075f04186cac6",
+    "backend/src/Crecisol.Api/Contracts/C06PrivacyProfileResolverHttpContract.cs": "820686bc922e972ac66d5742ff475456fd3c4d74",
+    "backend/src/Crecisol.Api/Contracts/C06PrivacyProfileRectificationHttpContract.cs": "3dae73f912eac97c1669a6c5075b48e3a1e5c280",
+    "backend/src/Crecisol.Api/Contracts/C06PrivacyProfilePhotoMinimizationHttpContract.cs": "e2165eab0973f19bd738045905e5ea9b87b6145e",
+    "backend/src/Crecisol.Api/Contracts/C06PrivacyProfilePhotoRestrictionHttpContract.cs": "81cce9f068d1f7e11e760df4cd978c89bb606523",
+    "backend/src/Crecisol.Api/Contracts/C06PrivacyIdentityMembershipAccessHttpContract.cs": "f9aaa6856b157db985504fcf78dce93875d48e10"
+  },
+  "rows": [
+    {
+      "operation": "assisted/complete",
+      "method": "POST",
+      "path": "/api/v1/identity/assisted/complete",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "assisted/handoff-complete",
+      "method": "POST",
+      "path": "/api/v1/identity/assisted/handoff-complete",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "assisted/request",
+      "method": "POST",
+      "path": "/api/v1/identity/assisted/request",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "browser/restore",
+      "method": "POST",
+      "path": "/api/v1/identity/browser/restore",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "delegation/catalog",
+      "method": "POST",
+      "path": "/api/v1/identity/delegation/catalog",
+      "realm": "tenant",
+      "group": "C06DelegationHttpContract",
+      "flags": [
+        "CRECISOL_C06_DELEGATION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Autorizacion",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "delegation/confirm",
+      "method": "POST",
+      "path": "/api/v1/identity/delegation/confirm",
+      "realm": "tenant",
+      "group": "C06DelegationHttpContract",
+      "flags": [
+        "CRECISOL_C06_DELEGATION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Autorizacion",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "delegation/inspect",
+      "method": "POST",
+      "path": "/api/v1/identity/delegation/inspect",
+      "realm": "tenant",
+      "group": "C06DelegationHttpContract",
+      "flags": [
+        "CRECISOL_C06_DELEGATION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Autorizacion",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "delegation/prepare",
+      "method": "POST",
+      "path": "/api/v1/identity/delegation/prepare",
+      "realm": "tenant",
+      "group": "C06DelegationHttpContract",
+      "flags": [
+        "CRECISOL_C06_DELEGATION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Autorizacion",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "delegation/read",
+      "method": "POST",
+      "path": "/api/v1/identity/delegation/read",
+      "realm": "tenant",
+      "group": "C06DelegationHttpContract",
+      "flags": [
+        "CRECISOL_C06_DELEGATION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Autorizacion",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "factor/recover-passkey",
+      "method": "POST",
+      "path": "/api/v1/identity/factor/recover-passkey",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "factor/replace",
+      "method": "POST",
+      "path": "/api/v1/identity/factor/replace",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "incidents/report",
+      "method": "POST",
+      "path": "/api/v1/identity/incidents/report",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "invitations/accept",
+      "method": "POST",
+      "path": "/api/v1/identity/invitations/accept",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "invitations/issue",
+      "method": "POST",
+      "path": "/api/v1/identity/invitations/issue",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_approver_grant",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "login",
+      "method": "POST",
+      "path": "/api/v1/identity/login",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "logout",
+      "method": "POST",
+      "path": "/api/v1/identity/logout",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "mailbox/complete",
+      "method": "POST",
+      "path": "/api/v1/identity/mailbox/complete",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "mailbox/request",
+      "method": "POST",
+      "path": "/api/v1/identity/mailbox/request",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "memberships/decide",
+      "method": "POST",
+      "path": "/api/v1/identity/memberships/decide",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_approver_grant",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "memberships/pending",
+      "method": "POST",
+      "path": "/api/v1/identity/memberships/pending",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_approver_grant",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "memberships/request",
+      "method": "POST",
+      "path": "/api/v1/identity/memberships/request",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "mfa/enroll",
+      "method": "POST",
+      "path": "/api/v1/identity/mfa/enroll",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "mfa/verify",
+      "method": "POST",
+      "path": "/api/v1/identity/mfa/verify",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "owner/ceilings/catalog",
+      "method": "POST",
+      "path": "/api/v1/identity/owner/ceilings/catalog",
+      "realm": "tenant",
+      "group": "C06OwnerAdminHttpContract",
+      "flags": [
+        "CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_OWNER_CEILING_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Autorizacion",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "owner/ceilings/confirm",
+      "method": "POST",
+      "path": "/api/v1/identity/owner/ceilings/confirm",
+      "realm": "tenant",
+      "group": "C06OwnerAdminHttpContract",
+      "flags": [
+        "CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_OWNER_CEILING_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Autorizacion",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "owner/ceilings/prepare",
+      "method": "POST",
+      "path": "/api/v1/identity/owner/ceilings/prepare",
+      "realm": "tenant",
+      "group": "C06OwnerAdminHttpContract",
+      "flags": [
+        "CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_OWNER_CEILING_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Autorizacion",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "owner/roles/catalog",
+      "method": "POST",
+      "path": "/api/v1/identity/owner/roles/catalog",
+      "realm": "tenant",
+      "group": "C06OwnerAdminHttpContract",
+      "flags": [
+        "CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_OWNER_ROLE_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Autorizacion",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "owner/roles/confirm",
+      "method": "POST",
+      "path": "/api/v1/identity/owner/roles/confirm",
+      "realm": "tenant",
+      "group": "C06OwnerAdminHttpContract",
+      "flags": [
+        "CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_OWNER_ROLE_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Autorizacion",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "owner/roles/prepare",
+      "method": "POST",
+      "path": "/api/v1/identity/owner/roles/prepare",
+      "realm": "tenant",
+      "group": "C06OwnerAdminHttpContract",
+      "flags": [
+        "CRECISOL_C06_OWNER_ADMIN_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_OWNER_ROLE_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Autorizacion",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "pairings/approve",
+      "method": "POST",
+      "path": "/api/v1/identity/pairings/approve",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "pairings/complete",
+      "method": "POST",
+      "path": "/api/v1/identity/pairings/complete",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "pairings/start",
+      "method": "POST",
+      "path": "/api/v1/identity/pairings/start",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "passkeys",
+      "method": "POST",
+      "path": "/api/v1/identity/passkeys",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "passkeys/login",
+      "method": "POST",
+      "path": "/api/v1/identity/passkeys/login",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "passkeys/options",
+      "method": "POST",
+      "path": "/api/v1/identity/passkeys/options",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "passkeys/register",
+      "method": "POST",
+      "path": "/api/v1/identity/passkeys/register",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "passkeys/register-options",
+      "method": "POST",
+      "path": "/api/v1/identity/passkeys/register-options",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "passkeys/revoke",
+      "method": "POST",
+      "path": "/api/v1/identity/passkeys/revoke",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "password/change",
+      "method": "POST",
+      "path": "/api/v1/identity/password/change",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/identity-membership-access/catalog",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/identity-membership-access/catalog",
+      "realm": "tenant",
+      "group": "C06PrivacyIdentityMembershipAccessHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_ACCESS_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_RESOLVER_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/identity-membership-access/confirm",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/identity-membership-access/confirm",
+      "realm": "tenant",
+      "group": "C06PrivacyIdentityMembershipAccessHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_ACCESS_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_RESOLVER_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/identity-membership-access/inspect",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/identity-membership-access/inspect",
+      "realm": "tenant",
+      "group": "C06PrivacyIdentityMembershipAccessHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_ACCESS_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_RESOLVER_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/identity-membership-access/prepare",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/identity-membership-access/prepare",
+      "realm": "tenant",
+      "group": "C06PrivacyIdentityMembershipAccessHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_ACCESS_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_RESOLVER_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/identity-membership-access/read",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/identity-membership-access/read",
+      "realm": "tenant",
+      "group": "C06PrivacyIdentityMembershipAccessHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_ACCESS_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_IDENTITY_MEMBERSHIP_READ_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/notice/catalog",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/notice/catalog",
+      "realm": "tenant",
+      "group": "C06PrivacyNoticeWriteHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/notice/confirm",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/notice/confirm",
+      "realm": "tenant",
+      "group": "C06PrivacyNoticeWriteHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/notice/inspect",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/notice/inspect",
+      "realm": "tenant",
+      "group": "C06PrivacyNoticeWriteHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/notice/prepare",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/notice/prepare",
+      "realm": "tenant",
+      "group": "C06PrivacyNoticeWriteHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_NOTICE_WRITE_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/notice/read",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/notice/read",
+      "realm": "tenant",
+      "group": "C06PrivacyNoticeHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-access/catalog",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-access/catalog",
+      "realm": "tenant",
+      "group": "C06PrivacyProfileResolverHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_RESOLVER_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-access/confirm",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-access/confirm",
+      "realm": "tenant",
+      "group": "C06PrivacyProfileResolverHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_RESOLVER_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-access/inspect",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-access/inspect",
+      "realm": "tenant",
+      "group": "C06PrivacyProfileResolverHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_RESOLVER_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-access/prepare",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-access/prepare",
+      "realm": "tenant",
+      "group": "C06PrivacyProfileResolverHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_RESOLVER_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-access/read",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-access/read",
+      "realm": "tenant",
+      "group": "C06PrivacyProfileAccessHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_ACCESS_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_ACCESS_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-photo-minimization/catalog",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-photo-minimization/catalog",
+      "realm": "tenant",
+      "group": "C06PrivacyProfilePhotoMinimizationHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-photo-minimization/confirm",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-photo-minimization/confirm",
+      "realm": "tenant",
+      "group": "C06PrivacyProfilePhotoMinimizationHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-photo-minimization/inspect",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-photo-minimization/inspect",
+      "realm": "tenant",
+      "group": "C06PrivacyProfilePhotoMinimizationHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-photo-minimization/prepare",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-photo-minimization/prepare",
+      "realm": "tenant",
+      "group": "C06PrivacyProfilePhotoMinimizationHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RESOLVER_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-photo-minimization/read",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-photo-minimization/read",
+      "realm": "tenant",
+      "group": "C06PrivacyProfilePhotoMinimizationHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PHOTO_MINIMIZATION_RECEIPT_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_PHOTO_MINIMIZATION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-photo-restriction/catalog",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-photo-restriction/catalog",
+      "realm": "tenant",
+      "group": "C06PrivacyProfilePhotoRestrictionHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-photo-restriction/confirm",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-photo-restriction/confirm",
+      "realm": "tenant",
+      "group": "C06PrivacyProfilePhotoRestrictionHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-photo-restriction/inspect",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-photo-restriction/inspect",
+      "realm": "tenant",
+      "group": "C06PrivacyProfilePhotoRestrictionHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-photo-restriction/prepare",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-photo-restriction/prepare",
+      "realm": "tenant",
+      "group": "C06PrivacyProfilePhotoRestrictionHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RESOLVER_HTTP_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_PHOTO_RESTRICTION_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-photo-restriction/read",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-photo-restriction/read",
+      "realm": "tenant",
+      "group": "C06PrivacyProfilePhotoRestrictionHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PHOTO_RESTRICTION_RECEIPT_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-rectification/catalog",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-rectification/catalog",
+      "realm": "tenant",
+      "group": "C06PrivacyProfileRectificationHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-rectification/confirm",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-rectification/confirm",
+      "realm": "tenant",
+      "group": "C06PrivacyProfileRectificationHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-rectification/inspect",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-rectification/inspect",
+      "realm": "tenant",
+      "group": "C06PrivacyProfileRectificationHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-rectification/prepare",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-rectification/prepare",
+      "realm": "tenant",
+      "group": "C06PrivacyProfileRectificationHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_RECTIFICATION_RESOLVER_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/profile-rectification/read",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/profile-rectification/read",
+      "realm": "tenant",
+      "group": "C06PrivacyProfileRectificationHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_NOTICE_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_PROFILE_RECTIFICATION_LAB_ENABLED",
+        "CRECISOL_C06_PRIVACY_RECTIFICATION_RECEIPT_HTTP_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/requests/confirm",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/requests/confirm",
+      "realm": "tenant",
+      "group": "C06PrivacyRequestHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/requests/list",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/requests/list",
+      "realm": "tenant",
+      "group": "C06PrivacyRequestHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/requests/prepare",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/requests/prepare",
+      "realm": "tenant",
+      "group": "C06PrivacyRequestHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_REQUESTS_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/review/catalog",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/review/catalog",
+      "realm": "tenant",
+      "group": "C06PrivacyReviewHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/review/confirm",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/review/confirm",
+      "realm": "tenant",
+      "group": "C06PrivacyReviewHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/review/inspect",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/review/inspect",
+      "realm": "tenant",
+      "group": "C06PrivacyReviewHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "privacy/review/prepare",
+      "method": "POST",
+      "path": "/api/v1/identity/privacy/review/prepare",
+      "realm": "tenant",
+      "group": "C06PrivacyReviewHttpContract",
+      "flags": [
+        "CRECISOL_C06_PRIVACY_REVIEW_LAB_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Privacidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "private/read",
+      "method": "POST",
+      "path": "/api/v1/identity/private/read",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_branch_resource_grant",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "profile/photo",
+      "method": "POST",
+      "path": "/api/v1/identity/profile/photo",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "profile/photo-remove",
+      "method": "POST",
+      "path": "/api/v1/identity/profile/photo-remove",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "profile/photo-upload",
+      "method": "POST",
+      "path": "/api/v1/identity/profile/photo-upload",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "profile/read",
+      "method": "POST",
+      "path": "/api/v1/identity/profile/read",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "profile/save",
+      "method": "POST",
+      "path": "/api/v1/identity/profile/save",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "recovery/complete",
+      "method": "POST",
+      "path": "/api/v1/identity/recovery/complete",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "recovery/request",
+      "method": "POST",
+      "path": "/api/v1/identity/recovery/request",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "security/events",
+      "method": "POST",
+      "path": "/api/v1/identity/security/events",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "sessions",
+      "method": "POST",
+      "path": "/api/v1/identity/sessions",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "sessions/keepalive",
+      "method": "POST",
+      "path": "/api/v1/identity/sessions/keepalive",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "sessions/revoke",
+      "method": "POST",
+      "path": "/api/v1/identity/sessions/revoke",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "sessions/revoke-all",
+      "method": "POST",
+      "path": "/api/v1/identity/sessions/revoke-all",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "sessions/rotate",
+      "method": "POST",
+      "path": "/api/v1/identity/sessions/rotate",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "terms",
+      "method": "POST",
+      "path": "/api/v1/identity/terms",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_preauth_or_proof",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "terms/accept",
+      "method": "POST",
+      "path": "/api/v1/identity/terms/accept",
+      "realm": "tenant",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "tenant_own_account",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/abuse-summary",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/abuse-summary",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_privileged",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/breakglass/approve",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/breakglass/approve",
+      "realm": "platform",
+      "group": "C06BreakglassOperations",
+      "flags": [
+        "CRECISOL_C06_BREAKGLASS_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Acceso excepcional",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/breakglass/close",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/breakglass/close",
+      "realm": "platform",
+      "group": "C06BreakglassOperations",
+      "flags": [
+        "CRECISOL_C06_BREAKGLASS_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Acceso excepcional",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/breakglass/open",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/breakglass/open",
+      "realm": "platform",
+      "group": "C06BreakglassOperations",
+      "flags": [
+        "CRECISOL_C06_BREAKGLASS_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Acceso excepcional",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/breakglass/read",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/breakglass/read",
+      "realm": "platform",
+      "group": "C06BreakglassOperations",
+      "flags": [
+        "CRECISOL_C06_BREAKGLASS_ENABLED"
+      ],
+      "authority": "backend_only",
+      "owner": "Acceso excepcional",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/case",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/case",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_privileged",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/cases/find",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/cases/find",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_privileged",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/factor/confirm",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/factor/confirm",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_operator",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/factor/replace",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/factor/replace",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_operator",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/incidents/report",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/incidents/report",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_recovery_or_challenge",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/login",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/login",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_recovery_or_challenge",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/logout",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/logout",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/mailbox/complete",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/mailbox/complete",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_operator",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/mailbox/request",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/mailbox/request",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_operator",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/mfa",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/mfa",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_recovery_or_challenge",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/operator-recovery/complete",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/operator-recovery/complete",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_recovery_or_challenge",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/operator-recovery/enroll",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/operator-recovery/enroll",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_recovery_or_challenge",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/operator-recovery/request",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/operator-recovery/request",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_recovery_or_challenge",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/password/change",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/password/change",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_operator",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/profile/photo",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/profile/photo",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_operator",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/profile/photo-remove",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/profile/photo-remove",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_operator",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/profile/photo-upload",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/profile/photo-upload",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_operator",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/profile/read",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/profile/read",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_operator",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/profile/save",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/profile/save",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_operator",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/release-share",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/release-share",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_privileged",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/restore",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/restore",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/review",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/review",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_privileged",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/session",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/session",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/session-policy",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/session-policy",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/session-policy/update",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/session-policy/update",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_privileged",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/sessions",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/sessions",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/sessions/keepalive",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/sessions/keepalive",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/sessions/revoke",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/sessions/revoke",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/sessions/revoke-all",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/sessions/revoke-all",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    },
+    {
+      "operation": "platform/sessions/rotate",
+      "method": "POST",
+      "path": "/api/v1/platform-identity/sessions/rotate",
+      "realm": "platform",
+      "group": "C05_CORE",
+      "flags": [],
+      "authority": "platform_session",
+      "owner": "Identidad",
+      "risk_ids": [
+        "R-P0-01",
+        "R-P0-02"
+      ],
+      "status": "REGISTERED_ROUTE_NOT_AUTHORITY"
+    }
+  ],
+  "other_program_routes": [
+    {
+      "path": "/api/v1/identity/registration-completions",
+      "method": "POST",
+      "source": "backend/src/Crecisol.Api/Modules/Identity/OperationalRegistrationCompletionModule.cs",
+      "gate": "C05_LOCAL_ACCOUNT_COMPLETION_ENABLED=true",
+      "status": "SOURCE_ONLY_NOT_REGISTERED_IN_THIS_TEST"
+    },
+    {
+      "path": "/api/v1/identity/registration-intents",
+      "method": "POST",
+      "source": "backend/src/Crecisol.Api/Modules/Identity/NeutralRegistrationModule.cs",
+      "gate": "C05_REGISTRATION_ENABLED=true",
+      "status": "SOURCE_ONLY_NOT_REGISTERED_IN_THIS_TEST"
+    },
+    {
+      "path": "/api/v1/identity/registration-proofs/confirm",
+      "method": "POST",
+      "source": "backend/src/Crecisol.Api/Modules/Identity/OperationalRegistrationProofModule.cs",
+      "gate": "C05_REGISTRATION_ENABLED=true_and_completion_disabled",
+      "status": "SOURCE_ONLY_NOT_REGISTERED_IN_THIS_TEST"
+    },
+    {
+      "path": "/api/v1/private/cases/{resourceId}",
+      "method": "GET",
+      "source": "backend/src/Crecisol.Api/Modules/Identity/PrivateResourceReadModule.cs",
+      "gate": "disposable_harness_only_not_in_Program_cs",
+      "status": "SOURCE_ONLY_NOT_REGISTERED_IN_THIS_TEST"
+    },
+    {
+      "path": "/api/v1/public/branding/platform",
+      "method": "GET",
+      "source": "backend/src/Crecisol.Api/Program.cs",
+      "gate": "always_with_verified_host_and_readonly_DSN",
+      "status": "SOURCE_ONLY_NOT_REGISTERED_IN_THIS_TEST"
+    }
+  ],
+  "notes": [
+    "All flags apply only inside the already locally enabled C05 operational module.",
+    "No registered route authorizes an operation or demonstrates C06 normative activation.",
+    "The complete composition root and all HTTP requests are not exercised by this inventory."
+  ]
+}
