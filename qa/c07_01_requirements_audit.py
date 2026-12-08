@@ -148,7 +148,9 @@ def validate_matrix(matrix, source):
         need("qa" in row["layers"] and set(row["layers"]) <=
              {"frontend","backend","database","qa","governance","infrastructure_future"},
              "layer separation " + row["id"])
-        for k in ("accountable_role", "scope", "acceptance_positive", "acceptance_negative"):
+        need(isinstance(row["accountable_role"], str) and len(row["accountable_role"].strip()) >= 3,
+             "missing accountable role " + row["id"])
+        for k in ("scope", "acceptance_positive", "acceptance_negative"):
             need(isinstance(row[k],str) and len(row[k].strip()) >= 12, "missing " + k + " " + row["id"])
         need(set(row["existing_reference_paths"]) <= references, "unregistered path")
         need(all(re.fullmatch(r"C(?:0[1-9]|[12][0-9]|3[0-7])", dep) for dep in row["dependencies"]),
@@ -236,6 +238,7 @@ def negative_tests(source, matrix, paragraphs):
     matrix_attack("omit P0", lambda m: m["requirements"].pop(10))
     matrix_attack("duplicate group", lambda m: m["requirements"].append(m["requirements"][0]))
     matrix_attack("wrong source index", lambda m: m["requirements"][0]["source_indices"].__setitem__(0,1978))
+    matrix_attack("empty accountable role", lambda m: m["requirements"][0].update(accountable_role=""))
     matrix_attack("empty negative", lambda m: m["requirements"][0].update(acceptance_negative=""))
     matrix_attack("fake runtime pass", lambda m: m["requirements"][0].update(status="PASS"))
     matrix_attack("fake certification", lambda m: m.update(status="CERTIFIED"))
