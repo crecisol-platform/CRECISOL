@@ -24,12 +24,24 @@ docker run --rm -d --network none --name "$CONTAINER" \
   -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE="$DB" \
   mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902 >/dev/null
 
+# A successful SQL probe during the temporary initialization server is
+# not final readiness. Use the pinned image's initialization marker and
+# two successful probes after shutdown of the temporary server.
 ready=0
+init_done=0
 for i in $(seq 1 90); do
-  if sql 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+  if [ "$init_done" -eq 0 ] &&
+     docker logs "$CONTAINER" 2>&1 |
+       grep -F 'MySQL init process done. Ready for start up.' >/dev/null; then
+    init_done=1
+  fi
+  if [ "$init_done" -eq 1 ] && sql 'SELECT 1' >/dev/null 2>&1; then
+    sleep 1
+    if sql 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+  fi
   sleep 1
 done
-[ "$ready" -eq 1 ] || { echo "FAIL C03-07: MySQL startup" >&2; exit 1; }
+[ "$ready" -eq 1 ] || { echo "FAIL C03-07: MySQL final server initialization/socket readiness" >&2; exit 1; }
 case "$(sql 'SELECT VERSION()')" in 8.4.*) : ;; *)
   echo "FAIL C03-07: MySQL 8.4 expected" >&2; exit 1 ;;
 esac
