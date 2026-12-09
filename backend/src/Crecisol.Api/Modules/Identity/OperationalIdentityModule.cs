@@ -10,6 +10,7 @@ namespace Crecisol.Api.Modules.Identity;
 
 public static class OperationalIdentityModule
 {
+    private static readonly System.Text.UTF8Encoding StrictRequestUtf8 = new(false, true);
     private static readonly IReadOnlyDictionary<string, string[]> Operations = new Dictionary<string, string[]>
     {
         ["login"] = ["mailbox", "password"],
@@ -380,6 +381,7 @@ public static class OperationalIdentityModule
                     h.StartsWith("X-Actor", StringComparison.OrdinalIgnoreCase) || h.Equals("X-Role", StringComparison.OrdinalIgnoreCase) ||
                     h.Contains("Method", StringComparison.OrdinalIgnoreCase)) ||
                 (!browser && request.Headers.ContainsKey("Cookie")) || request.Headers.ContainsKey("Transfer-Encoding") ||
+                request.Headers.ContainsKey("Content-Encoding") ||
                 (request.Headers.TryGetValue("Sec-Fetch-Site", out var site) && site == "cross-site"))
                 return Results.BadRequest();
             // No CORS and no ambient credentials. Origin is checked separately
@@ -411,15 +413,29 @@ public static class OperationalIdentityModule
             try
             {
                 await request.Body.ReadExactlyAsync(bytes, ct);
+                // Validate the bounded wire bytes before materializing JSON strings.
+                // Invalid Unicode is a syntactic denial, not a neutral report
+                // receipt or an application failure. Do not widen historical limits.
+                try { _ = StrictRequestUtf8.GetCharCount(bytes); }
+                catch (System.Text.DecoderFallbackException) { return Results.BadRequest(); }
                 using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 2 });
                 if (json.RootElement.ValueKind != JsonValueKind.Object) return Results.BadRequest();
                 fields = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var property in json.RootElement.EnumerateObject())
-                    if (property.Value.ValueKind != JsonValueKind.String ||
-                        !expectedFields.Contains(property.Name) ||
-                        !fields.TryAdd(property.Name, property.Value.GetString()!) ||
-                        fields[property.Name].Length < 1 ||
-                        fields[property.Name].Length > (property.Name is "response" or "pixels" ? 24000 : 512)) return Results.BadRequest();
+                {
+                    if (property.Value.ValueKind != JsonValueKind.String) return Results.BadRequest();
+                    string name;
+                    string? value;
+                    try
+                    {
+                        name = property.Name;
+                        value = property.Value.GetString();
+                    }
+                    catch (InvalidOperationException) { return Results.BadRequest(); }
+                    if (value is null || !expectedFields.Contains(name) || !fields.TryAdd(name, value) ||
+                        value.Length < 1 || value.Length > (name is "response" or "pixels" ? 24000 : 512))
+                        return Results.BadRequest();
+                }
                 if (fields.Count != expectedFields.Length &&
                     !(ownerAdmin && operation == "owner/roles/catalog" && fields.Count == 0)) return Results.BadRequest();
                 if (ownerAdmin && operation == "owner/roles/catalog" &&
