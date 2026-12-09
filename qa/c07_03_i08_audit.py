@@ -17,6 +17,9 @@ DOC="docs/c07/C07_03_I08_INVENTARIO_ENTREGA.md"
 AUDIT="qa/c07_03_i08_audit.py"
 FLOW=".github/workflows/c07-03-i08-inventory.yml"
 PATHS={DIR+"Crecisol.C07Inventory.ContractsTests.csproj",DIR+"Program.cs",MANIFEST,DOC,AUDIT,FLOW}
+READINESS="database/tests/c03_07_outbox_mysql_smoke.sh"
+READINESS_BEFORE="ready=0\nfor i in $(seq 1 90); do\n  if sql 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi\n  sleep 1\ndone\n[ \"$ready\" -eq 1 ] || { echo \"FAIL C03-07: MySQL startup\" >&2; exit 1; }"
+READINESS_AFTER="# A successful SQL probe during the temporary initialization server is\n# not final readiness. Use the pinned image's initialization marker and\n# two successful probes after shutdown of the temporary server.\nready=0\ninit_done=0\nfor i in $(seq 1 90); do\n  if [ \"$init_done\" -eq 0 ] &&\n     docker logs \"$CONTAINER\" 2>&1 |\n       grep -F 'MySQL init process done. Ready for start up.' >/dev/null; then\n    init_done=1\n  fi\n  if [ \"$init_done\" -eq 1 ] && sql 'SELECT 1' >/dev/null 2>&1; then\n    sleep 1\n    if sql 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi\n  fi\n  sleep 1\ndone\n[ \"$ready\" -eq 1 ] || { echo \"FAIL C03-07: MySQL final server initialization/socket readiness\" >&2; exit 1; }"
 
 def need(ok,reason):
     if not ok: raise AssertionError("C07 I08 NO-GO: "+reason)
@@ -24,7 +27,14 @@ def git(*args): return subprocess.check_output(["git",*args],cwd=ROOT,text=True)
 def read(path): return (ROOT/path).read_text(encoding="utf-8")
 def load(path): return json.loads(read(path))
 def scope(lines):
-    need(len(lines)==len(PATHS) and set(lines)=={"A\t"+p for p in PATHS},"exact six new I08 files")
+    expected={"A\t"+p for p in PATHS}|{"M\t"+READINESS}
+    need(len(lines)==len(expected) and set(lines)==expected,"six new I08 files and exact C03 readiness corrective")
+def expected_readiness():
+    historical=subprocess.check_output(["git","show",BASE+":"+READINESS],cwd=ROOT,text=True)
+    need(historical.count(READINESS_BEFORE)==1,"historical startup marker drift")
+    return historical.replace(READINESS_BEFORE,READINESS_AFTER)
+def verify_readiness(content):
+    need(content==expected_readiness(),"C03 readiness change beyond exact approved block")
 def manifest(m):
     rows=m["rows"]
     need(m["base"]==BASE and len(rows)==127 and sum(not r["flags"] for r in rows)==75,"reviewed route inventory")
@@ -67,6 +77,8 @@ def verify_boundary():
         need(git("rev-parse","HEAD^{tree}")==git("rev-parse","HEAD^2^{tree}"),"candidate tree")
     else: need(event is None,"unexpected event")
     scope(git("diff","--name-status","--no-renames",BASE,"HEAD").splitlines())
+    verify_readiness(read(READINESS))
+    subprocess.run(["bash","-n",READINESS],cwd=ROOT,check=True)
     m=load(MANIFEST)
     rows=manifest(m)
     for path,blob in m["source_blobs"].items():
@@ -125,6 +137,15 @@ def mutation_tests(m):
     need(not ci_safe(y.replace("persist-credentials: false","persist-credentials: true")),"credential persistence mutation")
     need(not ci_safe(y.replace("contents: read","contents: write")),"write permission mutation")
     need(not ci_safe(re.sub(r"actions/checkout@[0-9a-f]{40}","actions/checkout@main",y,count=1)),"floating action mutation")
+    for unsafe in (
+        expected_readiness().replace(READINESS_AFTER,READINESS_BEFORE),
+        expected_readiness().replace("--network none","--network host",1),
+        expected_readiness().replace("DROP TABLE c03_07_inbox_receipts","SELECT 1",1),
+        expected_readiness().replace("if [ \"$init_done\" -eq 1 ] && sql","if sql",1),
+    ):
+        try: verify_readiness(unsafe)
+        except AssertionError: tests+=1
+        else: raise AssertionError("unsafe readiness mutation accepted")
     print(f"PASS C07 I08 B: {tests+5} hostile inventory/source-policy mutations rejected.")
 
 def report(path):
