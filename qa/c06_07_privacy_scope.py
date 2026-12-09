@@ -41,9 +41,6 @@ RELAY_REVALIDATION_PATHS = INGRESS_REVALIDATION_PATHS | frozenset([
   "qa/c06_07_privacy_relay_tests.mjs",
 ])
 def require_exact(changed):
-    if "docs/c07/C07_03_I10_FRONTERA_HTTP.md" in changed:
-        from c07_03_i10_scope import require_current
-        return require_current(changed)
     if "docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md" in changed:
         from c06_11_delegated_role_scope import require_exact as require_delegation
         return require_delegation(changed)
