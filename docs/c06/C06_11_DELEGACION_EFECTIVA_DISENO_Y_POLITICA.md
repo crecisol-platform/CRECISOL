@@ -1147,3 +1147,8 @@ El PR #223 se integró en dev mediante `0c67260b7350d87945169b6d717c77cd2c33d5e6
 ## Continuidad C07-03 I03 (08-12-2026)
 
 Se conserva la verificación exacta histórica de C06-11 sobre el candidato aprobado `e54ef0d837958555445198f1e802382ddbc73652`. El sucesor I03 solo admite el delta explícito de su auditor `qa/c07_03_i03_scope.py`, sobre el árbol I02 ya integrado, sin modificación de autoridades C06. Los restantes controles C06-11 se ejecutan sobre las fuentes actuales y las pruebas operativas continúan aplicando. El registro no concede permisos ni cierra las siete obligaciones pendientes.
+
+
+## Continuidad C07-03 I10 (08-12-2026)
+
+El sucesor I10 endurece solo la sintaxis de la frontera HTTP real, sin rutas ni grants nuevos. Los gates C06-06 a C06-11 conservan sus comprobaciones históricas y operativas: se utiliza el enrutador C06-11 existente, con verificación del delta exacto y del árbol I03 integrado en `qa/c07_03_i10_scope.py`. No se modifica ninguna condición funcional, de privacidad, autorización o persistencia. Las siete obligaciones normativas continúan sin activación. Este registro no certifica C07-03.
