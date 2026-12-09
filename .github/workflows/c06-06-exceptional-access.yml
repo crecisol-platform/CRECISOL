@@ -3,6 +3,7 @@ on:
   pull_request:
     branches: [dev]
     paths:
+      - 'qa/c07_03_i10_scope.py'
       - 'backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Platform.cs'
       - 'backend/src/Crecisol.Domain/Authorization/C06ExceptionalAccessPolicy.cs'
@@ -23,6 +24,7 @@ on:
   push:
     branches: [dev]
     paths:
+      - 'qa/c07_03_i10_scope.py'
       - 'backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Platform.cs'
       - 'backend/src/Crecisol.Domain/Authorization/C06ExceptionalAccessPolicy.cs'
