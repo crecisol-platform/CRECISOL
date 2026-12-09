@@ -27,7 +27,6 @@ byte[] Utf8(string s)=>Encoding.UTF8.GetBytes(s);
 string report=JsonSerializer.Serialize(new {token});
 string Csrf(string cookie)=>Convert.ToHexString(HMACSHA256.HashData(key,Encoding.ASCII.GetBytes("C05/browser/csrf:"+cookie+":"+session)));
 int checks=0;
-int observations=0;
 void Need(bool ok,string label)
 {
     if(!ok) throw new InvalidOperationException("C07 I10 HTTP boundary failed: "+label);
@@ -129,24 +128,17 @@ try
             ("bad token length","{\"token\":\"a\"}"),("nonhex token","{\"token\":\""+new string('g',64)+"\"}"),
             ("trailing JSON",report+"{}"),("trailing comma",report[..^1]+",}"),("malformed JSON","{\"token\":")})
             await Send(label,tenantReport,Utf8(body));
-        // Legacy behavior under review: malformed Unicode cannot reach the
-        // use case. Its exact neutral rejection status is separately reported.
+        // The actual operational parser must deny malformed Unicode and
+        // unsupported encodings before it delegates to the backend.
         var badUtf=Utf8("{\"token\":\"").Concat(new byte[]{0xff}).Concat(Utf8("\"}")).ToArray();
-        var invalid=await Send("invalid UTF8 no backend call",tenantReport,badUtf,expected:null);
-        Need(invalid.Status is 400 or 202,"legacy malformed UTF8 has only bad request/neutral response");
-        var surrogate=await Send("invalid surrogate no backend call",tenantReport,Utf8("{\"token\":\"\\uD800\"}"),expected:null);
-        Need(surrogate.Status is 400 or 202,"legacy malformed surrogate has only bad request/neutral response");
-        Console.WriteLine($"C07 I10 observation: malformed UTF8 status={invalid.Status}; lone surrogate status={surrogate.Status}; zero use-case calls.");
-        observations+=2;
-
-        // The current parser accepts raw JSON carrying a Content-Encoding
-        // label, rather than decoding it. Record actual behavior, not a
-        // claim that unsupported encodings are rejected. No external fetch.
-        var encoded=await Send("legacy content-encoding label",tenantReport,Utf8(report),
-            headers:[("Content-Encoding","gzip")],expected:202,calls:1);
-        Console.WriteLine($"C07 I10 OPEN SEC-04: content-encoding gzip label with raw JSON status={encoded.Status}; one denied sentinel call; strict encoding gate not implemented.");
-        observations++;
+        await Send("invalid UTF8 no backend call",tenantReport,badUtf);
+        await Send("invalid surrogate no backend call",tenantReport,Utf8("{\"token\":\"\\uD800\"}"));
+        await Send("invalid property surrogate",tenantReport,Utf8("{\"\\uD800\":\""+token+"\"}"));
+        await Send("unsupported gzip encoding label",tenantReport,Utf8(report),headers:[("Content-Encoding","gzip")]);
+        await Send("unsupported identity encoding label",tenantReport,Utf8(report),headers:[("Content-Encoding","identity")]);
         await Send("actual binary non-JSON body",tenantReport,[0x1f,0x8b,0x08,0x00],headers:[("Content-Encoding","gzip")]);
+        await Send("platform malformed Unicode",platformReport,badUtf,host:platform);
+        await Send("platform unsupported encoding",platformReport,Utf8(report),host:platform,headers:[("Content-Encoding","gzip")]);
 
         (string,string)[] Browser(string cookie,string? csrf,string? origin=localOrigin)
         {
@@ -172,7 +164,7 @@ try
         await Send("no C07 incident command","/api/v1/identity/incidents/transition",Utf8("{}"),expected:404,privateResponse:false);
         await Send("no GET operation",tenantReport,Utf8(report),expected:405,method:"GET",privateResponse:false);
         await Send("no CORS preflight",tenantReport,Utf8("{}"),expected:405,method:"OPTIONS",privateResponse:false);
-        Console.WriteLine($"PASS C07-03 I10: {checks} actual loopback HTTP assertions, {observations} recorded legacy behavior observations; no real authority or complete SEC-04 certification.");
+        Console.WriteLine($"PASS C07-03 I10: {checks} actual loopback HTTP assertions; no real authority or complete SEC-04 certification.");
     }
     finally{await app.StopAsync();}
 }
