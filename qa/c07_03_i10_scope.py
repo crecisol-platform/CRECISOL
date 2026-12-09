@@ -20,24 +20,6 @@ FLOW=".github/workflows/c07-03-i10-http.yml"
 ADDED={PROJECT,TEST,DOC,AUDIT,FLOW}
 # The only permitted legacy changes are these exact dispatch insertions.
 ROUTER_EDITS={
-  "qa/c06_06_exceptional_scope.py": [
-    [
-      "\ndef require_exact(changed):\n",
-      "\ndef require_exact(changed):\n    if \"docs/c07/C07_03_I10_FRONTERA_HTTP.md\" in changed:\n        from c07_03_i10_scope import require_current\n        return require_current(changed)\n"
-    ]
-  ],
-  "qa/c06_07_privacy_scope.py": [
-    [
-      "\ndef require_exact(changed):\n",
-      "\ndef require_exact(changed):\n    if \"docs/c07/C07_03_I10_FRONTERA_HTTP.md\" in changed:\n        from c07_03_i10_scope import require_current\n        return require_current(changed)\n"
-    ]
-  ],
-  "qa/c06_08_query_scope.py": [
-    [
-      "\ndef require_exact(changed):\n",
-      "\ndef require_exact(changed):\n    if \"docs/c07/C07_03_I10_FRONTERA_HTTP.md\" in changed:\n        from c07_03_i10_scope import require_current\n        return require_current(changed)\n"
-    ]
-  ],
   "qa/c06_11_delegated_role_scope.py": [
     [
       "\ndef require_exact(paths):\n",
@@ -49,7 +31,9 @@ ROUTER_EDITS={
     ]
   ]
 }
-MODIFIED={API}|set(ROUTER_EDITS)
+LEGACY_DOC="docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md"
+LEGACY_NOTE="\n\n## Continuidad C07-03 I10 (08-12-2026)\n\nEl sucesor I10 endurece solo la sintaxis de la frontera HTTP real, sin rutas ni grants nuevos. Los gates C06-06 a C06-11 conservan sus comprobaciones históricas y operativas: se utiliza el enrutador C06-11 existente, con verificación del delta exacto y del árbol I03 integrado en `qa/c07_03_i10_scope.py`. No se modifica ninguna condición funcional, de privacidad, autorización o persistencia. Las siete obligaciones normativas continúan sin activación. Este registro no certifica C07-03.\n"
+MODIFIED={API,LEGACY_DOC}|set(ROUTER_EDITS)
 I03_BASE="52de06f0a74c5f8b42b7b02ee99adbd2dd7b9ff4"
 I03_CANDIDATE="a36169ef06cbd4dec927fe9597d1f55569a63524"
 I03_INTEGRATED="51bcdc6119e37b78f80ad60ea73a031e8e8924de"
@@ -74,7 +58,7 @@ def read(path):
     return (ROOT/path).read_text(encoding="utf-8")
 def scope(lines):
     expected={"A\t"+p for p in ADDED}|{"M\t"+p for p in MODIFIED}
-    need(len(lines)==len(expected) and set(lines)==expected,"exact ten I10 paths")
+    need(len(lines)==len(expected) and set(lines)==expected,"exact eight I10 paths")
 def expected_router(path):
     old=subprocess.check_output(["git","show",BASE+":"+path],cwd=ROOT,text=True)
     for before,after in ROUTER_EDITS[path]:
@@ -97,6 +81,8 @@ def verify_boundary():
     scope(git("diff","--name-status","--no-renames",BASE,"HEAD").splitlines())
     need(git("rev-parse",BASE+":"+API)==OLD and git("rev-parse","HEAD:"+API)==NEW,"exact reviewed operational parser blobs")
     for path in ROUTER_EDITS: verify_router(path,read(path))
+    historical_note=subprocess.check_output(["git","show",BASE+":"+LEGACY_DOC],cwd=ROOT,text=True)
+    need(read(LEGACY_DOC)==historical_note+LEGACY_NOTE,"legacy continuity note changed beyond exact append")
     for p in ("docs/CRECISOL_DOCUMENTO_MAESTRO_UNICO.docx","docs/CRECISOL_DOCUMENTO_MAESTRO_UNICO.pdf",
               "docs/ESTADO_VIGENTE_CAPITULOS.md","docs/MASTER_REFERENCE.md",
               "docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json","docs/c06/C06_01_CATALOGO_ACCIONES.json",
