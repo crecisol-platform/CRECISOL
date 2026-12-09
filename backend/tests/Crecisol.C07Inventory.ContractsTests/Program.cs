@@ -8,8 +8,20 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-if(args.Length!=1) throw new ArgumentException("Expected reviewed identity inventory path.");
-using var json=JsonDocument.Parse(File.ReadAllBytes(args[0]));
+// Historical contract runners call every ContractsTests project without
+// arguments. Resolve the same reviewed manifest from the executable's
+// repository tree, independently of the current working directory.
+if(args.Length>1) throw new ArgumentException("At most one reviewed inventory path is allowed.");
+const string manifestRelative="docs/c07/C07_03_I08_INVENTARIO_IDENTIDAD.json";
+DirectoryInfo? root=new(AppContext.BaseDirectory);
+while(root is not null&&(!File.Exists(Path.Combine(root.FullName,"AGENTS.md"))||
+      !File.Exists(Path.Combine(root.FullName,manifestRelative))))
+    root=root.Parent;
+if(root is null) throw new InvalidOperationException("Reviewed CRECISOL inventory not found.");
+string manifestPath=Path.GetFullPath(Path.Combine(root.FullName,manifestRelative));
+if(args.Length==1&&!string.Equals(Path.GetFullPath(args[0]),manifestPath,StringComparison.Ordinal))
+    throw new ArgumentException("Only the reviewed repository inventory is allowed.");
+using var json=JsonDocument.Parse(File.ReadAllBytes(manifestPath));
 var rows=json.RootElement.GetProperty("rows").EnumerateArray().Select(r=>new Row(
     r.GetProperty("method").GetString()!,r.GetProperty("path").GetString()!,
     r.GetProperty("flags").EnumerateArray().Select(x=>x.GetString()!).ToArray())).ToArray();
