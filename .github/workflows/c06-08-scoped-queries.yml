@@ -3,6 +3,7 @@ on:
   pull_request:
     branches: [dev]
     paths:
+      - 'qa/c07_03_i10_scope.py'
       - '.github/workflows/c06-08-scoped-queries.yml'
       - 'backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs'
       - 'backend/src/Crecisol.Infrastructure/Identity/C06PendingCursor.cs'
@@ -33,6 +34,7 @@ on:
   push:
     branches: [dev]
     paths:
+      - 'qa/c07_03_i10_scope.py'
       - '.github/workflows/c06-08-scoped-queries.yml'
       - 'backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs'
       - 'backend/src/Crecisol.Infrastructure/Identity/C06PendingCursor.cs'

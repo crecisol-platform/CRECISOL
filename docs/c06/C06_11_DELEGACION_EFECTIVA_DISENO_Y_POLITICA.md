@@ -1152,3 +1152,8 @@ Se conserva la verificación exacta histórica de C06-11 sobre el candidato apro
 ## Continuidad C07-03 I10 (08-12-2026)
 
 El sucesor I10 endurece solo la sintaxis de la frontera HTTP real, sin rutas ni grants nuevos. Los gates C06-06 a C06-11 conservan sus comprobaciones históricas y operativas: se utiliza el enrutador C06-11 existente, con verificación del delta exacto y del árbol I03 integrado en `qa/c07_03_i10_scope.py`. No se modifica ninguna condición funcional, de privacidad, autorización o persistencia. Las siete obligaciones normativas continúan sin activación. Este registro no certifica C07-03.
+
+
+## Correctivo de integración I10 (08-12-2026)
+
+El squash #239 preservó el árbol aprobado pero no el segundo padre requerido por los auditores. La corrección se limita al verificador central, las dos notas y los disparadores de las cuatro regresiones afectadas. Se conserva el historial, el código de producto y los controles anteriores; no constituye certificación ni activa obligaciones normativas.

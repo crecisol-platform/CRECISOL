@@ -3,6 +3,7 @@ on:
   pull_request:
     branches: [dev]
     paths:
+      - 'qa/c07_03_i10_scope.py'
       - 'backend/**'
       - 'database/**'
       - 'frontend/src/app/identity/**'
@@ -13,6 +14,7 @@ on:
   push:
     branches: [dev]
     paths:
+      - 'qa/c07_03_i10_scope.py'
       - 'backend/**'
       - 'database/**'
       - 'frontend/src/app/identity/**'
