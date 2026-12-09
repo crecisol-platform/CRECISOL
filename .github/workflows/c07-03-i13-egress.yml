@@ -1,0 +1,78 @@
+name: CRECISOL C07-03 I13 egress transport and SSRF boundaries
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'backend/src/**'
+      - 'qa/c07_03_i13_egress/**'
+      - 'qa/c07_03_i13_live_egress.py'
+      - 'qa/c07_03_i13_scope.py'
+      - 'docs/c07/C07_03_I13_EGRESS.md'
+      - '.github/workflows/c07-03-i13-egress.yml'
+      - 'qa/c07_03_i11_live_composition.py'
+      - 'database/tests/c05_02_independent_receiver_mysql_smoke.sh'
+      - 'backend/tests/Crecisol.LoopbackSmtpReceiver/**'
+      - 'backend/tests/Crecisol.IndependentMailbox.MySqlTests/**'
+  push:
+    branches: [dev]
+    paths:
+      - 'backend/src/**'
+      - 'qa/c07_03_i13_egress/**'
+      - 'qa/c07_03_i13_live_egress.py'
+      - 'qa/c07_03_i13_scope.py'
+      - 'docs/c07/C07_03_I13_EGRESS.md'
+      - '.github/workflows/c07-03-i13-egress.yml'
+      - 'qa/c07_03_i11_live_composition.py'
+      - 'database/tests/c05_02_independent_receiver_mysql_smoke.sh'
+      - 'backend/tests/Crecisol.LoopbackSmtpReceiver/**'
+      - 'backend/tests/Crecisol.IndependentMailbox.MySqlTests/**'
+permissions:
+  contents: read
+jobs:
+  a-scope:
+    name: A | Canonical master, exact scope and reviewed transport inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 qa/master_source_guard.py --self-test
+      - run: python3 qa/c07_03_i13_scope.py A
+  b-egress:
+    name: B | Compiled egress detector and real two-destination TCP oracle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: python3 qa/c07_03_i13_scope.py B
+      - run: dotnet build backend/src/Crecisol.Api/Crecisol.Api.csproj -c Release --nologo -warnaserror
+      - run: dotnet run -c Release --project qa/c07_03_i13_egress/Crecisol.EgressAudit.csproj -- backend/src/Crecisol.Api/bin/Release/net10.0
+      - run: python3 qa/c07_03_i13_live_egress.py
+  c-regression:
+    name: C | Real SMTP and MySQL regression plus actual API composition
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: python3 qa/c07_03_i13_scope.py C
+      - run: |
+          python3 -m py_compile qa/c07_03_i13_scope.py qa/c07_03_i13_live_egress.py
+          dotnet build backend/src/Crecisol.Api/Crecisol.Api.csproj -c Release --nologo -warnaserror
+          dotnet build backend/tests/Crecisol.LoopbackSmtpReceiver/Crecisol.LoopbackSmtpReceiver.csproj -c Release --nologo -warnaserror
+          dotnet build backend/tests/Crecisol.IndependentMailbox.MySqlTests/Crecisol.IndependentMailbox.MySqlTests.csproj -c Release --nologo -warnaserror
+      - run: python3 qa/c07_03_i11_live_composition.py
+      - run: bash database/tests/c05_02_independent_receiver_mysql_smoke.sh
