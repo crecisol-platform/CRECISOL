@@ -99,8 +99,13 @@ internal sealed class LockedFixtureAuthority(string dsn)
         if (!await r.ReadAsync(ct)) return null;
         var principal = new C07IncidentPrincipal(scope.Realm,scope.TenantId,scope.BranchId,
             Id(r,8),Id(r,9),Id(r,10),Id(r,11),r.GetInt64(12),r.GetInt64(13),r.GetInt64(14));
+        // The I02 writer refreshes the database clock before deciding; its
+        // authority window must also expire with the persisted session.
+        var sessionUntil=Utc(r,15);
+        var authorityUntil=Utc(r,5);
+        var until=sessionUntil<authorityUntil?sessionUntil:authorityUntil;
         return new(new(scope,principal,(C07IncidentDuty)r.GetInt32(0),(C07IncidentState)r.GetInt32(1),
-            id,r.GetInt64(2),r.GetInt64(3),Utc(r,4),Utc(r,5),r.GetBoolean(6),OptionalTime(r,7)),Utc(r,15));
+            id,r.GetInt64(2),r.GetInt64(3),Utc(r,4),until,r.GetBoolean(6),OptionalTime(r,7)),sessionUntil);
     }
 
     private static async Task<C07IncidentPolicyRevision?> ReadPolicy(MySqlConnection db,MySqlTransaction tx,
