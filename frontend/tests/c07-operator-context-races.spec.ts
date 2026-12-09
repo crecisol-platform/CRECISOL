@@ -18,7 +18,7 @@ const realm='/api/v1/platform-identity/';
 const actions:Record<Action,string>={upload:'profile/photo-upload',profile:'profile/save',
   'revoke-one':'sessions/revoke','revoke-all':'sessions/revoke-all',password:'password/change',
   mailbox:'mailbox/complete',sessions:'sessions'};
-const expiry=()=>new Date(Date.now()+1_800_000).toISOString();
+const expiry=(minutes=30)=>new Date(Date.now()+minutes*60_000).toISOString();
 async function snapshot(page:Page) {
   return page.evaluate(()=>{
     const identity=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-platform-identity-panel')!).platform;
@@ -38,7 +38,7 @@ async function setup(page:Page,action:Action,mode:Mode,holdDecode=false) {
   const events:{op:string;csrf:string;pixels?:number}[]=[];
   let release!:()=>void,mark!:()=>void;
   const held=new Promise<void>(resolve=>release=resolve),seen=new Promise<void>(resolve=>mark=resolve);
-  let captured=false;
+  let captured=false,armed=false;
   await page.route('**/api/v1/**',r=>r.fulfill({status:404,body:''}));
   await page.route('**'+realm+'**',async r=>{
     const op=new URL(r.request().url()).pathname.slice(realm.length);
@@ -53,11 +53,11 @@ async function setup(page:Page,action:Action,mode:Mode,holdDecode=false) {
     if(op==='login')return r.fulfill({json:{challenge:'d'.repeat(64)}});
     if(op==='mfa')return r.fulfill({json:{csrfToken:logged,expiresAtUtc:expiry(),idleMinutes:30}});
     if(op==='sessions/rotate')return r.fulfill({json:{csrfToken:rotated,expiresAtUtc:expiry(),idleMinutes:30}});
-    if(op===actions[action]&&!captured&&!holdDecode&&
+    if(armed&&op===actions[action]&&!captured&&!holdDecode&&
        !(action==='sessions'&&header!==csrf)){
       captured=true;mark();await held;
       if(mode==='failure'||action==='sessions')return r.fulfill({status:action==='sessions'?401:503,body:''});
-      return r.fulfill({json:{accepted:true},headers:{'X-Crecisol-Session-Expires-At':expiry(),'X-Crecisol-Idle-Minutes':'5'}});
+      return r.fulfill({json:{accepted:true},headers:{'X-Crecisol-Session-Expires-At':expiry(5),'X-Crecisol-Idle-Minutes':'5'}});
     }
     if(op==='sessions')return r.fulfill({json:{sessions:[]}});
     if(op==='profile/read')return r.fulfill({json:{displayName:'Synthetic',language:'es',timeZone:'UTC',hasPhoto:false}});
@@ -66,6 +66,7 @@ async function setup(page:Page,action:Action,mode:Mode,holdDecode=false) {
   await page.goto('/cuenta?vista=operadores');
   await expect.poll(async()=>{try{return await snapshot(page)}catch{return null}})
     .toEqual({state:'authenticated',idle:30,restoring:false});
+  armed=true;
   return {events,seen,release,captured:()=>captured};
 }
 async function invoke(page:Page,action:Action,holdDecode=false) {
@@ -133,4 +134,20 @@ for(const action of ['upload','profile','revoke-one','revoke-all','password','ma
       expect(f.events.filter(e=>e.op===actions[action]).length).toBe(1);
     });
   }
+}
+
+for(const mode of ['same','rotation','new-login'] as const){
+  test('I16 operator delayed session 401 '+mode,async({page})=>{
+    const f=await setup(page,'sessions',mode);
+    const start=invoke(page,'sessions');
+    try{
+      await Promise.race([f.seen,start.then(()=>{if(!f.captured())throw new Error('Expected session validation not sent');})]);
+      await replaceContext(page,mode);
+    }finally{f.release();}
+    expect(await start).toBe(false);
+    await expect.poll(()=>snapshot(page)).toEqual({
+      state:mode==='same'?'anonymous':'authenticated',idle:30,restoring:false
+    });
+    expect(f.events.filter(e=>e.op==='sessions'&&e.csrf==='a'.repeat(64)).length).toBeGreaterThanOrEqual(1);
+  });
 }
