@@ -45,3 +45,23 @@ unset C07_I15_WRITER C07_I15_READER C07_I15_POLICY C07_I15_DISPOSER C07_I15_MUTA
 [[ "$(sql 'SELECT COUNT(*) FROM i15_payload')" == 7 ]]
 [[ "$(sql 'SELECT COUNT(*) FROM i15_disposition')" == 2 ]]
 echo 'PASS I15 independent counts: 9 immutable entries, 9 anchored, 7 encrypted payloads, 2 disposition receipts'
+reject() {
+  local error
+  if error="$(sql "$1" 2>&1)"; then
+    echo "FAIL I15 unexpected SQL acceptance: $2" >&2; exit 1
+  fi
+  [[ "$error" == *"ERROR $3 "* ]] || { echo "FAIL I15 wrong SQL rejection: $2" >&2; exit 1; }
+  echo "PASS I15 SQL $2 (MySQL $3)"
+}
+reject "UPDATE i15_entry SET actor_id=UNHEX(REPEAT('11',16))" "immutable chain metadata even fixture administrator" 1644
+reject "DELETE FROM i15_entry" "immutable chain deletion" 1644
+reject "UPDATE i15_disposition SET reason_code=1" "immutable disposition update" 1644
+reject "DELETE FROM i15_disposition" "immutable disposition deletion" 1644
+reject "UPDATE i15_anchor SET entries=entries+2,tail=UNHEX(REPEAT('12',32)) WHERE realm=2" "anchor cannot skip ordinal" 1644
+reject "UPDATE i15_policy SET retain_until=UTC_TIMESTAMP(6)" "retention deadline immutable" 1644
+[[ "$(sql 'SELECT COUNT(*) FROM i15_entry')" == 9 ]]
+[[ "$(sql 'SELECT SUM(entries) FROM i15_anchor')" == 9 ]]
+[[ "$(sql 'SELECT COUNT(*) FROM i15_payload')" == 7 ]]
+[[ "$(sql 'SELECT COUNT(*) FROM i15_disposition')" == 2 ]]
+echo 'PASS I15 six structural denials and unchanged final counts'
+

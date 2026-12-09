@@ -129,6 +129,46 @@ try
     await Deny(disposer,"SELECT * FROM i15_payload"+Where,a,"disposer cannot read ciphertext",1142,1143);
     await Deny(mutator,"UPDATE i15_anchor SET entries=0"+Where,a,"fault principal cannot change anchor",1142,1143);
     await Deny(policy,"UPDATE i15_policy SET sealed=0"+Where,b,"sealed policy cannot reopen",1644);
+
+    // An actual cross-scope transplant in the database, not only an in-memory
+    // oracle. The test-only mutator is allowed to copy encrypted fields.
+    await using(var db=new MySqlConnection(mutator))
+    {
+        await db.OpenAsync();
+        await using var q=DurableCustody.Scoped(db,null,
+            "SELECT nonce,tag,ciphertext FROM i15_payload"+Where+" AND ordinal=@n",a);
+        q.Parameters.AddWithValue("@n",1);
+        Envelope borrowed;
+        await using(var r=await q.ExecuteReaderAsync())
+        {
+            if(!await r.ReadAsync())throw new InvalidOperationException("Source payload missing");
+            borrowed=new((byte[])r.GetValue(0),(byte[])r.GetValue(1),(byte[])r.GetValue(2));
+        }
+        await using var original=DurableCustody.Scoped(db,null,
+            "SELECT nonce,tag,ciphertext FROM i15_payload"+Where+" AND ordinal=@n",platform);
+        original.Parameters.AddWithValue("@n",1);
+        Envelope saved;
+        await using(var r=await original.ExecuteReaderAsync())
+        {
+            if(!await r.ReadAsync())throw new InvalidOperationException("Target payload missing");
+            saved=new((byte[])r.GetValue(0),(byte[])r.GetValue(1),(byte[])r.GetValue(2));
+        }
+        async Task Replace(Envelope e)
+        {
+            await using var replace=DurableCustody.Scoped(db,null,
+                "UPDATE i15_payload SET nonce=@nonce,tag=@tag,ciphertext=@cipher"+Where+" AND ordinal=@n",platform);
+            replace.Parameters.AddWithValue("@n",1);
+            replace.Parameters.AddWithValue("@nonce",e.Nonce);replace.Parameters.AddWithValue("@tag",e.Tag);
+            replace.Parameters.AddWithValue("@cipher",e.Ciphertext);
+            Need(await replace.ExecuteNonQueryAsync()==1,"controlled cross-scope envelope replacement");
+        }
+        await Replace(borrowed);
+        await Expect(platform,Verification.Invalid,0,0,"persisted tenant envelope transplanted to platform denied");
+        await Replace(saved);
+        await Expect(platform,Verification.Complete,1,0,"platform restored after mutation");
+        await Expect(a,Verification.Complete,6,0,"source tenant unaffected");
+    }
+
     Console.WriteLine($"PASS C07 I15: {checks} real MySQL and cryptographic assertions; synthetic custody and retention only.");
 }
 finally{CryptographicOperations.ZeroMemory(key);CryptographicOperations.ZeroMemory(wrongKey);CryptographicOperations.ZeroMemory(payload);}
