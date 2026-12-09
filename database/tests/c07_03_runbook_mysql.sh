@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-NAME="crecisol-c07-drill-$"
+NAME="crecisol-c07-drill-$$"
 PASSWORD="$(openssl rand -hex 24)"
 WRITER="$(openssl rand -hex 24)"
 IMAGE='mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902'
