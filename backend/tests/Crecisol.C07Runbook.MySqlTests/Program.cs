@@ -227,14 +227,14 @@ C07IncidentLockedSnapshot Snapshot(C07IncidentScope scope,C07IncidentReason reas
         new(scope,p,duty,to,G(seed+n),1,1,now.AddMinutes(-5),now.AddMinutes(5),true,null);
     var policy=new C07IncidentPolicyRevision(1,TimeSpan.FromMinutes(5),TimeSpan.FromMinutes(3),
         now.AddMinutes(-5),now.AddMinutes(5),true);
-    var evidence=new C07IncidentEvidence(intent,entry.EvidenceId,RequiredFacts(to),now.AddSeconds(-3),true);
+    var evidence=new C07IncidentEvidence(intent,entry.EvidenceId,RequiredFacts(to),now,true);
     var authority=Auth(author,C07IncidentDuty.Author,9);
     if(!RequiresIndependentApproval(to))
         return new(new(scope,from,(int)from),intent,policy,authority,evidence,now,null,null);
-    var proof=new C07IncidentMfa(intent,author,G(seed+12),now.AddSeconds(-2));
-    var reviewProof=new C07IncidentMfa(intent,reviewer,G(seed+13),now.AddSeconds(-2));
+    var proof=new C07IncidentMfa(intent,author,G(seed+12),now);
+    var reviewProof=new C07IncidentMfa(intent,reviewer,G(seed+13),now);
     var approval=new C07IncidentApproval(intent,G(seed+14),Auth(reviewer,C07IncidentDuty.IndependentReviewer,15),
-        reviewProof,now.AddSeconds(-1),now.AddMinutes(2));
+        reviewProof,now,now.AddMinutes(2));
     return new(new(scope,from,(int)from),intent,policy,authority,evidence,now,proof,approval);
 }
 async Task<C07CustodyEntry> Advance(C07IncidentScope scope,C07IncidentReason reason,int step,string previous,bool commit)
@@ -344,6 +344,19 @@ try
     Need(await Count(db,null,"SELECT COUNT(*) FROM c07_fixture_incident_head WHERE realm=1 AND tenant_id=@t AND branch_id=@b AND incident_id=@i AND state=1 AND revision=1",
         ("@t",B(tenantB)),("@b",B(branch)),("@i",B(G(101))))==1,"B untouched incident");
     Need(await Session(db,null,tenantB,1)&&await Placement(db,null,tenantB)==1,"B session and placement unchanged");
+    Need(Hex((await Resource(db,null,tenantB,tenantB,G(200)))!)==H("B resource"),"B sentinel digest unchanged");
+    foreach(var denied in new[]{"UPDATE c07_drill_resource SET digest=UNHEX(REPEAT('aa',32))",
+        "UPDATE c07_drill_service SET placement=1","DELETE FROM c07_drill_restore",
+        "UPDATE c07_fixture_incident_event SET reason_code=1"})
+    {
+        await using var command=Cmd(db,null,denied);
+        try
+        {
+            await command.ExecuteNonQueryAsync();
+            throw new InvalidOperationException("Restricted fixture principal unexpectedly allowed mutation.");
+        }
+        catch(MySqlException ex) when(ex.Number is 1142 or 1143){Need(true,"actual SQL privilege denial");}
+    }
     Console.WriteLine($"PASS C07-03 I09: {checks} .NET/MySQL assertions, five synthetic runbooks, 30 committed events, 30 proofs, 2000 restored rows. No runtime authorization or production recovery claim.");
 }
 finally{CryptographicOperations.ZeroMemory(key);}
