@@ -67,7 +67,7 @@ def main():
         "c07_03_incident_ledger_fixture.sql","c07_03_runbook_fixture.sql","UPDATE(active,revision)","trap cleanup EXIT"):
         need(token in read(SH),"fixture boundary "+token)
     need("MySqlC07IncidentFixtureLedger.cs" in read(PROJECT) and "RecoveryCodec.cs" in read(PROJECT),"reuse actual reviewed sources")
-    need("9.5/10" in read(DOC) and "no permite declarar C07-03 completa" in read(DOC),"quality and residual scope")
+    need("9.5/10" in read(DOC) and "ni permite declarar C07-03 completa" in read(DOC),"quality and residual scope")
     if sys.argv[1]=="B":
         good=sorted("A\t"+p for p in PATHS);n=0
         for bad in (good[:-1],good+[good[0]],good+["M\tbackend/src/Crecisol.Api/Program.cs"],
