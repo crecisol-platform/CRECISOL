@@ -1,0 +1,136 @@
+/** Real Angular service and Chromium image decoder; synthetic HTTP only. */
+import { test, expect, type Page } from '@playwright/test';
+
+type Identity = {
+  state(): string; restoring(): boolean; idleMinutes(): number;
+  clear(): void; login(mailbox: string,password:string): Promise<void>; mfa(code:string): Promise<void>;
+  rotateSession(): Promise<void>; uploadPhoto(file:File):Promise<void>;
+  saveProfile(name:string,language:string,zone:string):Promise<void>;
+  revokeSession(id:string):Promise<void>; revokeAll(code:string):Promise<void>;
+  changePassword(old:string,next:string,code:string):Promise<void>;
+  completeMailbox(token:string,code:string):Promise<void>; loadSessions():Promise<void>;
+};
+type Mode='same'|'rotation'|'new-login'|'failure';
+type Action='upload'|'profile'|'revoke-one'|'revoke-all'|'password'|'mailbox'|'sessions';
+type DebugWindow=Window & {ng:{getComponent(el:Element):{platform:Identity}},
+  i16Release?:()=>void; i16DecodeSeen?:boolean};
+const realm='/api/v1/platform-identity/';
+const actions:Record<Action,string>={upload:'profile/photo-upload',profile:'profile/save',
+  'revoke-one':'sessions/revoke','revoke-all':'sessions/revoke-all',password:'password/change',
+  mailbox:'mailbox/complete',sessions:'sessions'};
+const expiry=()=>new Date(Date.now()+1_800_000).toISOString();
+async function snapshot(page:Page) {
+  return page.evaluate(()=>{
+    const identity=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-platform-identity-panel')!).platform;
+    return {state:identity.state(),idle:identity.idleMinutes(),restoring:identity.restoring()};
+  });
+}
+async function replaceContext(page:Page,mode:Mode) {
+  await page.evaluate(async mode=>{
+    const i=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-platform-identity-panel')!).platform;
+    if(mode==='rotation')await i.rotateSession();
+    if(mode==='new-login'){i.clear();await i.login('synthetic-next@example.test','test-only');await i.mfa('123456');}
+  },mode);
+  await expect.poll(()=>snapshot(page)).toEqual({state:'authenticated',idle:30,restoring:false});
+}
+async function setup(page:Page,action:Action,mode:Mode,holdDecode=false) {
+  const csrf='a'.repeat(64),rotated='b'.repeat(64),logged='c'.repeat(64);
+  const events:{op:string;csrf:string;pixels?:number}[]=[];
+  let release!:()=>void,mark!:()=>void;
+  const held=new Promise<void>(resolve=>release=resolve),seen=new Promise<void>(resolve=>mark=resolve);
+  let captured=false;
+  await page.route('**/api/v1/**',r=>r.fulfill({status:404,body:''}));
+  await page.route('**'+realm+'**',async r=>{
+    const op=new URL(r.request().url()).pathname.slice(realm.length);
+    const header=r.request().headers()['x-crecisol-csrf']??'';
+    let pixels:number|undefined;
+    if(op==='profile/photo-upload'){
+      const body=r.request().postDataJSON(); expect(Object.keys(body)).toEqual(['pixels']);
+      pixels=Buffer.from(body.pixels,'base64').length;
+    }
+    events.push({op,csrf:header,pixels});
+    if(op==='restore')return r.fulfill({json:{csrfToken:csrf,expiresAtUtc:expiry(),idleMinutes:30}});
+    if(op==='login')return r.fulfill({json:{challenge:'d'.repeat(64)}});
+    if(op==='mfa')return r.fulfill({json:{csrfToken:logged,expiresAtUtc:expiry(),idleMinutes:30}});
+    if(op==='sessions/rotate')return r.fulfill({json:{csrfToken:rotated,expiresAtUtc:expiry(),idleMinutes:30}});
+    if(op===actions[action]&&!captured&&!holdDecode&&
+       !(action==='sessions'&&header!==csrf)){
+      captured=true;mark();await held;
+      if(mode==='failure'||action==='sessions')return r.fulfill({status:action==='sessions'?401:503,body:''});
+      return r.fulfill({json:{accepted:true},headers:{'X-Crecisol-Session-Expires-At':expiry(),'X-Crecisol-Idle-Minutes':'5'}});
+    }
+    if(op==='sessions')return r.fulfill({json:{sessions:[]}});
+    if(op==='profile/read')return r.fulfill({json:{displayName:'Synthetic',language:'es',timeZone:'UTC',hasPhoto:false}});
+    return r.fulfill({json:{accepted:true}});
+  });
+  await page.goto('/cuenta?vista=operadores');
+  await expect.poll(async()=>{try{return await snapshot(page)}catch{return null}})
+    .toEqual({state:'authenticated',idle:30,restoring:false});
+  return {events,seen,release,captured:()=>captured};
+}
+async function invoke(page:Page,action:Action,holdDecode=false) {
+  return page.evaluate(async({action,holdDecode})=>{
+    const win=window as unknown as DebugWindow;
+    const i=win.ng.getComponent(document.querySelector('cs-platform-identity-panel')!).platform;
+    try {
+      if(action==='upload'){
+        const canvas=document.createElement('canvas');canvas.width=16;canvas.height=16;
+        const ctx=canvas.getContext('2d')!;ctx.fillStyle='#336699';ctx.fillRect(0,0,16,16);
+        const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('PNG')),'image/png'));
+        const file=new File([blob],'synthetic.png',{type:'image/png'});
+        if(holdDecode){
+          const real=file.arrayBuffer.bind(file);
+          file.arrayBuffer=async()=>{win.i16DecodeSeen=true;await new Promise<void>(resolve=>win.i16Release=resolve);return real();};
+        }
+        await i.uploadPhoto(file);
+      }
+      if(action==='profile')await i.saveProfile('Synthetic','es','UTC');
+      if(action==='revoke-one')await i.revokeSession('00000000-0000-0000-0000-000000000001');
+      if(action==='revoke-all')await i.revokeAll('123456');
+      if(action==='password')await i.changePassword('test-only','next-test-only','123456');
+      if(action==='mailbox')await i.completeMailbox('e'.repeat(64),'123456');
+      if(action==='sessions')await i.loadSessions();
+      return true;
+    }catch{return false;}
+  },{action,holdDecode});
+}
+for(const mode of ['same','rotation','new-login'] as const) {
+  test('I16 operator PNG decode '+mode,async({page})=>{
+    await page.setViewportSize(mode==='rotation'?{width:390,height:844}:{width:1280,height:900});
+    const f=await setup(page,'upload',mode,true);
+    const start=invoke(page,'upload',true);
+    try{
+      await expect.poll(()=>page.evaluate(()=>(window as unknown as DebugWindow).i16DecodeSeen===true)).toBe(true);
+      await replaceContext(page,mode);
+    }finally{await page.evaluate(()=>(window as unknown as DebugWindow).i16Release?.());}
+    expect(await start).toBe(mode==='same');
+    const uploads=f.events.filter(e=>e.op==='profile/photo-upload');
+    expect(uploads.length).toBe(mode==='same'?1:0);
+    if(mode==='same')expect(uploads[0]).toMatchObject({csrf:'a'.repeat(64),pixels:16384});
+    await expect.poll(()=>snapshot(page)).toEqual({state:'authenticated',idle:30,restoring:false});
+  });
+}
+for(const action of ['upload','profile','revoke-one','revoke-all','password','mailbox'] as const){
+  for(const mode of ['same','rotation','new-login','failure'] as const){
+    test('I16 operator delayed receipt '+action+' '+mode,async({page})=>{
+      const f=await setup(page,action,mode);
+      const start=invoke(page,action);
+      let before=0;
+      try{
+        await Promise.race([f.seen,start.then(()=>{if(!f.captured())throw new Error('Expected request not sent');})]);
+        await replaceContext(page,mode);
+        const follow=action==='revoke-one'?'sessions':'profile/read';
+        before=f.events.filter(e=>e.op===follow).length;
+      }finally{f.release();}
+      expect(await start).toBe(mode!=='failure');
+      const clears=['revoke-all','password','mailbox'].includes(action);
+      const expectedState=mode==='same'&&clears?'anonymous':'authenticated';
+      await expect.poll(()=>snapshot(page)).toEqual({state:expectedState,idle:mode==='same'&&!clears?5:30,restoring:false});
+      if(!clears){
+        const follow=action==='revoke-one'?'sessions':'profile/read';
+        expect(f.events.filter(e=>e.op===follow).length).toBe(before+(mode==='same'?1:0));
+      }
+      expect(f.events.filter(e=>e.op===actions[action]).length).toBe(1);
+    });
+  }
+}

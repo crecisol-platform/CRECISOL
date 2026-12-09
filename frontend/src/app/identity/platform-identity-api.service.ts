@@ -172,11 +172,25 @@ export class PlatformIdentityApiService {
       throw error;
     }
   }
+  // Bind a multi-step action to the context that started it, not to whatever
+  // credentials happen to be current when a local decode or HTTP receipt ends.
+  private captureContext(): () => boolean {
+    const revision = this.sessionRevision, csrf = this.csrf, state = this.state(), challenge = this.challenge;
+    return () => revision === this.sessionRevision && csrf === this.csrf &&
+      state === this.state() && challenge === this.challenge;
+  }
   async saveProfile(displayName: string, language: string, timeZone: string): Promise<void> {
-    await this.post('profile/save', { displayName, language, timeZone }); await this.loadProfile();
+    const current = this.captureContext();
+    await this.post('profile/save', { displayName, language, timeZone });
+    if (current()) await this.loadProfile();
   }
   async uploadPhoto(file: File): Promise<void> {
-    await this.post('profile/photo-upload', { pixels: await canonicalPhotoPixels(file) }); await this.loadProfile();
+    const current = this.captureContext();
+    if (this.state() !== 'authenticated' || !this.csrf) throw new Error('identity_unavailable');
+    const pixels = await canonicalPhotoPixels(file);
+    if (!current()) throw new Error('identity_unavailable');
+    await this.post('profile/photo-upload', { pixels });
+    if (current()) await this.loadProfile();
   }
   async loadAbuse(): Promise<void> {
     const revision = this.sessionRevision, request = ++this.abuseRequestRevision;
@@ -241,18 +255,32 @@ export class PlatformIdentityApiService {
     }
   }
   async rotateSession(): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext();
     const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('sessions/rotate', {});
-    if (revision !== this.sessionRevision || this.state() !== 'authenticated') return;
+    if (!current() || this.state() !== 'authenticated') return;
     this.csrf = result.csrfToken; this.sessionWindow.establish(result.expiresAtUtc, result.idleMinutes); this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); await this.loadSessions();
   }
-  async revokeSession(sessionId: string): Promise<void> { await this.post('sessions/revoke', { sessionId }); await this.loadSessions(); }
-  async revokeAll(code: string): Promise<void> { await this.post('sessions/revoke-all', { code }); this.clear(); }
+  async revokeSession(sessionId: string): Promise<void> {
+    const current = this.captureContext();
+    await this.post('sessions/revoke', { sessionId });
+    if (current()) await this.loadSessions();
+  }
+  async revokeAll(code: string): Promise<void> {
+    const current = this.captureContext();
+    await this.post('sessions/revoke-all', { code });
+    if (current()) this.clear();
+  }
   async changePassword(currentPassword: string, newPassword: string, code: string): Promise<void> {
-    await this.post('password/change', { currentPassword, newPassword, code }); this.clear();
+    const current = this.captureContext();
+    await this.post('password/change', { currentPassword, newPassword, code });
+    if (current()) this.clear();
   }
   async requestMailbox(mailbox: string, code: string): Promise<void> { await this.post('mailbox/request', { mailbox, code }); }
-  async completeMailbox(token: string, code: string): Promise<void> { await this.post('mailbox/complete', { token, code }); this.clear(); }
+  async completeMailbox(token: string, code: string): Promise<void> {
+    const current = this.captureContext();
+    await this.post('mailbox/complete', { token, code });
+    if (current()) this.clear();
+  }
   async replaceFactor(currentPassword: string, code: string): Promise<void> {
     const revision = ++this.factorQrRevision;
     const result = await this.post<{ challenge: string; secret: string; uri: string }>('factor/replace', { currentPassword, code });
@@ -302,14 +330,14 @@ export class PlatformIdentityApiService {
         state === this.state() && challenge === this.challenge) this.clear();
   }
   private async post<T = unknown>(route: string, body: object): Promise<T> {
-    const requestRevision = this.sessionRevision;
+    const current = this.captureContext();
     try {
       const response = await firstValueFrom(this.http.post<T>(`/api/v1/platform-identity/${route}`, body, {
         headers: this.csrf ? { 'X-Crecisol-Browser': '1', 'X-Crecisol-CSRF': this.csrf } : { 'X-Crecisol-Browser': '1' },
         keepalive: route === 'logout',
         observe: 'response'
       }).pipe(timeout({ first: 12_000 })));
-      if (route !== 'incidents/report' && requestRevision === this.sessionRevision && this.state() === 'authenticated') {
+      if (route !== 'incidents/report' && current() && this.state() === 'authenticated') {
         const expiry = response.headers.get('X-Crecisol-Session-Expires-At');
         const minutes = Number(response.headers.get('X-Crecisol-Idle-Minutes'));
         if (expiry) {
@@ -320,7 +348,7 @@ export class PlatformIdentityApiService {
       }
       return response.body as T;
     } catch (error) {
-      if (requestRevision === this.sessionRevision && error instanceof HttpErrorResponse &&
+      if (current() && error instanceof HttpErrorResponse &&
           error.status === 401 && ['session', 'sessions', 'sessions/keepalive'].includes(route)) {
         this.clear(); this.sessionEndedNotice.set(true);
       }
