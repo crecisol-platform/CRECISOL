@@ -1,0 +1,100 @@
+-- I15 disposable synthetic evidence only; no product migration.
+CREATE TABLE i15_anchor (
+ realm TINYINT UNSIGNED NOT NULL, tenant_id BINARY(16) NOT NULL, branch_id BINARY(16) NOT NULL, incident_id BINARY(16) NOT NULL,
+ reason_code TINYINT UNSIGNED NOT NULL, entries INT NOT NULL DEFAULT 0, tail BINARY(32) NOT NULL,
+ PRIMARY KEY(realm,tenant_id,branch_id,incident_id),
+ CHECK((realm=1 AND tenant_id<>0x00000000000000000000000000000000 AND branch_id<>0x00000000000000000000000000000000)
+ OR (realm=2 AND tenant_id=0x00000000000000000000000000000000 AND branch_id=0x00000000000000000000000000000000)),
+ CHECK(incident_id<>0x00000000000000000000000000000000 AND reason_code BETWEEN 1 AND 5 AND entries BETWEEN 0 AND 6),
+ CHECK((entries=0 AND tail=UNHEX(REPEAT('00',32))) OR (entries>0 AND tail<>UNHEX(REPEAT('00',32))))
+) ENGINE=InnoDB;
+CREATE TABLE i15_policy (
+ realm TINYINT UNSIGNED NOT NULL, tenant_id BINARY(16) NOT NULL, branch_id BINARY(16) NOT NULL, incident_id BINARY(16) NOT NULL,
+ retain_until DATETIME(6) NOT NULL, held BOOLEAN NOT NULL, sealed BOOLEAN NOT NULL DEFAULT FALSE,
+ PRIMARY KEY(realm,tenant_id,branch_id,incident_id),
+ FOREIGN KEY(realm,tenant_id,branch_id,incident_id) REFERENCES i15_anchor(realm,tenant_id,branch_id,incident_id),
+ CHECK(held IN(0,1) AND sealed IN(0,1))
+) ENGINE=InnoDB;
+CREATE TABLE i15_entry (
+ realm TINYINT UNSIGNED NOT NULL, tenant_id BINARY(16) NOT NULL, branch_id BINARY(16) NOT NULL, incident_id BINARY(16) NOT NULL,
+ ordinal INT NOT NULL, evidence_id BINARY(16) NOT NULL, actor_id BINARY(16) NOT NULL, recorded_at DATETIME(6) NOT NULL,
+ artifact_hash BINARY(32) NOT NULL, previous_hash BINARY(32) NOT NULL, entry_hash BINARY(32) NOT NULL,
+ PRIMARY KEY(realm,tenant_id,branch_id,incident_id,ordinal),
+ UNIQUE KEY uq_i15_evidence(realm,tenant_id,branch_id,incident_id,evidence_id),
+ FOREIGN KEY(realm,tenant_id,branch_id,incident_id) REFERENCES i15_anchor(realm,tenant_id,branch_id,incident_id),
+ CHECK(ordinal BETWEEN 1 AND 6 AND evidence_id<>0x00000000000000000000000000000000 AND actor_id<>0x00000000000000000000000000000000)
+) ENGINE=InnoDB;
+CREATE TABLE i15_payload (
+ realm TINYINT UNSIGNED NOT NULL, tenant_id BINARY(16) NOT NULL, branch_id BINARY(16) NOT NULL, incident_id BINARY(16) NOT NULL,
+ ordinal INT NOT NULL, nonce BINARY(12) NOT NULL, tag BINARY(16) NOT NULL, ciphertext VARBINARY(4096) NOT NULL,
+ PRIMARY KEY(realm,tenant_id,branch_id,incident_id,ordinal),
+ UNIQUE KEY uq_i15_nonce(realm,tenant_id,branch_id,incident_id,nonce),
+ FOREIGN KEY(realm,tenant_id,branch_id,incident_id,ordinal) REFERENCES i15_entry(realm,tenant_id,branch_id,incident_id,ordinal),
+ CHECK(OCTET_LENGTH(ciphertext) BETWEEN 1 AND 4096)
+) ENGINE=InnoDB;
+CREATE TABLE i15_disposition (
+ realm TINYINT UNSIGNED NOT NULL, tenant_id BINARY(16) NOT NULL, branch_id BINARY(16) NOT NULL, incident_id BINARY(16) NOT NULL,
+ ordinal INT NOT NULL, disposed_at DATETIME(6) NOT NULL, policy_until DATETIME(6) NOT NULL, reason_code TINYINT UNSIGNED NOT NULL,
+ PRIMARY KEY(realm,tenant_id,branch_id,incident_id,ordinal),
+ FOREIGN KEY(realm,tenant_id,branch_id,incident_id,ordinal) REFERENCES i15_entry(realm,tenant_id,branch_id,incident_id,ordinal),
+ CHECK(disposed_at>=policy_until AND reason_code=1)
+) ENGINE=InnoDB;
+DELIMITER $$
+CREATE TRIGGER i15_anchor_monotonic BEFORE UPDATE ON i15_anchor FOR EACH ROW BEGIN
+ IF NEW.realm<>OLD.realm OR NEW.tenant_id<>OLD.tenant_id OR NEW.branch_id<>OLD.branch_id
+ OR NEW.incident_id<>OLD.incident_id OR NEW.reason_code<>OLD.reason_code
+ OR NEW.entries<>OLD.entries+1 OR NEW.tail=OLD.tail THEN
+ SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='I15_ANCHOR_STEP'; END IF;
+END$$
+CREATE TRIGGER i15_entry_no_update BEFORE UPDATE ON i15_entry FOR EACH ROW BEGIN
+ SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='I15_IMMUTABLE_ENTRY'; END$$
+CREATE TRIGGER i15_entry_no_delete BEFORE DELETE ON i15_entry FOR EACH ROW BEGIN
+ SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='I15_IMMUTABLE_ENTRY'; END$$
+CREATE TRIGGER i15_disposition_no_update BEFORE UPDATE ON i15_disposition FOR EACH ROW BEGIN
+ SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='I15_IMMUTABLE_DISPOSITION'; END$$
+CREATE TRIGGER i15_disposition_no_delete BEFORE DELETE ON i15_disposition FOR EACH ROW BEGIN
+ SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='I15_IMMUTABLE_DISPOSITION'; END$$
+CREATE TRIGGER i15_policy_guard BEFORE UPDATE ON i15_policy FOR EACH ROW BEGIN
+ IF NEW.realm<>OLD.realm OR NEW.tenant_id<>OLD.tenant_id OR NEW.branch_id<>OLD.branch_id
+ OR NEW.incident_id<>OLD.incident_id OR NEW.retain_until<>OLD.retain_until OR NEW.sealed<OLD.sealed THEN
+ SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='I15_POLICY_MONOTONIC'; END IF;
+END$$
+-- Dedicated fixture principal has EXECUTE only, not table DELETE.
+-- Same anchor->policy lock ordering as append. No external inputs for time/hold.
+CREATE PROCEDURE i15_dispose(IN p_realm TINYINT UNSIGNED, IN p_tenant BINARY(16),
+ IN p_branch BINARY(16), IN p_incident BINARY(16), IN p_ordinal INT)
+SQL SECURITY DEFINER
+BEGIN
+ DECLARE n INT DEFAULT NULL;
+ DECLARE until_utc DATETIME(6) DEFAULT NULL;
+ DECLARE h BOOLEAN DEFAULT TRUE;
+ DECLARE s BOOLEAN DEFAULT FALSE;
+ DECLARE now_utc DATETIME(6);
+ DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
+ START TRANSACTION;
+ SELECT entries INTO n FROM i15_anchor WHERE realm=p_realm AND tenant_id=p_tenant
+  AND branch_id=p_branch AND incident_id=p_incident FOR UPDATE;
+ SELECT retain_until,held,sealed INTO until_utc,h,s FROM i15_policy WHERE realm=p_realm
+  AND tenant_id=p_tenant AND branch_id=p_branch AND incident_id=p_incident FOR SHARE;
+ SET now_utc=UTC_TIMESTAMP(6);
+ IF n IS NULL OR p_ordinal IS NULL OR p_ordinal<1 OR p_ordinal>n OR until_utc IS NULL
+  OR h<>FALSE OR s<>TRUE OR now_utc<until_utc THEN
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='I15_DISPOSITION_DENIED';
+ END IF;
+ DELETE FROM i15_payload WHERE realm=p_realm AND tenant_id=p_tenant AND branch_id=p_branch
+  AND incident_id=p_incident AND ordinal=p_ordinal;
+ IF ROW_COUNT()<>1 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='I15_DISPOSITION_DENIED'; END IF;
+ INSERT INTO i15_disposition VALUES(p_realm,p_tenant,p_branch,p_incident,p_ordinal,now_utc,until_utc,1);
+ COMMIT;
+END$$
+DELIMITER ;
+SET @future=UTC_TIMESTAMP(6)+INTERVAL 1 DAY;
+SET @past=UTC_TIMESTAMP(6)-INTERVAL 1 DAY;
+INSERT INTO i15_anchor VALUES(1,0x00000001000000000000000000000000,0x00000002000000000000000000000000,0x00000003000000000000000000000000,1,0,UNHEX(REPEAT('00',32)));
+INSERT INTO i15_policy VALUES(1,0x00000001000000000000000000000000,0x00000002000000000000000000000000,0x00000003000000000000000000000000,@future,0,0);
+INSERT INTO i15_anchor VALUES(1,0x00000004000000000000000000000000,0x00000002000000000000000000000000,0x00000003000000000000000000000000,1,0,UNHEX(REPEAT('00',32)));
+INSERT INTO i15_policy VALUES(1,0x00000004000000000000000000000000,0x00000002000000000000000000000000,0x00000003000000000000000000000000,@past,0,0);
+INSERT INTO i15_anchor VALUES(1,0x00000001000000000000000000000000,0x00000005000000000000000000000000,0x00000003000000000000000000000000,1,0,UNHEX(REPEAT('00',32)));
+INSERT INTO i15_policy VALUES(1,0x00000001000000000000000000000000,0x00000005000000000000000000000000,0x00000003000000000000000000000000,@past,1,0);
+INSERT INTO i15_anchor VALUES(2,0x00000000000000000000000000000000,0x00000000000000000000000000000000,0x00000003000000000000000000000000,1,0,UNHEX(REPEAT('00',32)));
+INSERT INTO i15_policy VALUES(2,0x00000000000000000000000000000000,0x00000000000000000000000000000000,0x00000003000000000000000000000000,@past,0,0);
