@@ -20,6 +20,7 @@ on:
       - 'frontend/src/app/identity/platform-identity-api.service.ts'
       - 'frontend/tests/c07-session-receipts.spec.ts'
       - 'frontend/tests/c07-authentication-attempts.spec.ts'
+      - 'frontend/tests/c07-operator-case-context.spec.ts'
       - 'qa/c07_03_i03_scope.py'
   push:
     branches: [dev]
@@ -41,6 +42,7 @@ on:
       - 'frontend/src/app/identity/platform-identity-api.service.ts'
       - 'frontend/tests/c07-session-receipts.spec.ts'
       - 'frontend/tests/c07-authentication-attempts.spec.ts'
+      - 'frontend/tests/c07-operator-case-context.spec.ts'
       - 'qa/c07_03_i03_scope.py'
 permissions:
   contents: read
@@ -97,7 +99,7 @@ jobs:
           npm run check:types
           npm run build
           npx playwright install chromium
-          npx playwright test tests/c07-incident-session-isolation.spec.ts tests/c07-operator-context-races.spec.ts tests/c07-tenant-context-races.spec.ts tests/c07-browser-session-window.spec.ts tests/c07-session-receipts.spec.ts tests/c07-authentication-attempts.spec.ts --workers=1 --reporter=line
+          npx playwright test tests/c07-incident-session-isolation.spec.ts tests/c07-operator-context-races.spec.ts tests/c07-tenant-context-races.spec.ts tests/c07-browser-session-window.spec.ts tests/c07-session-receipts.spec.ts tests/c07-authentication-attempts.spec.ts tests/c07-operator-case-context.spec.ts --workers=1 --reporter=line
         working-directory: frontend
       - name: Confirm complete I13 ancestry and run original audit
         run: |

@@ -382,6 +382,7 @@ test('B | a late operator case read cannot reveal case metadata after local logo
   await page.evaluate(() => {
     const panel = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-platform-identity-panel')!);
     panel.platform.state.set('authenticated');
+    panel.platform.csrf = 'a'.repeat(64); // synthetic authenticated fixture; no real credential
     (window as unknown as { c05Task?: Promise<void> }).c05Task = panel.platform.lookup('synthetic-case');
   });
   await seen;

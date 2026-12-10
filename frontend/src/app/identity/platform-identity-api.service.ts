@@ -118,40 +118,42 @@ export class PlatformIdentityApiService {
     this.challengeTimer = undefined;
     this.challenge = ''; this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); this.state.set('authenticated');
   }
-  async lookup(caseId: string): Promise<void> {
-    const revision = this.sessionRevision, request = ++this.caseRequestRevision;
+  private clearCaseResults(): void {
+    ++this.caseRequestRevision;
+    if (this.shareTimeout !== undefined) clearTimeout(this.shareTimeout);
+    this.shareTimeout = undefined;
     this.case.set(null); this.caseLoaded.set(false);
-    try {
-      const result = await this.post<{ caseId: string; readyAtUtc: string | null; blocked: boolean; consumed: boolean }>('case', { caseId });
-      if (revision === this.sessionRevision && request === this.caseRequestRevision &&
-          this.state() === 'authenticated') {
-        this.case.set(result); this.caseLoaded.set(true);
-      }
-    } catch (error) {
-      if (revision === this.sessionRevision && request === this.caseRequestRevision) {
-        this.case.set(null); this.caseLoaded.set(false);
-      }
-      throw error;
-    }
+    this.locatedCase.set(''); this.handoffShare.set('');
+  }
+  private beginCaseRequest(): () => boolean {
+    if (this.state() !== 'authenticated' || !this.csrf) throw new Error('identity_unavailable');
+    this.clearCaseResults();
+    const current = this.captureContext(), request = this.caseRequestRevision;
+    return () => current() && request === this.caseRequestRevision;
+  }
+  async lookup(caseId: string): Promise<void> {
+    const current = this.beginCaseRequest();
+    const result = await this.post<{ caseId: string; readyAtUtc: string | null; blocked: boolean; consumed: boolean }>('case', { caseId });
+    if (current()) { this.case.set(result); this.caseLoaded.set(true); }
   }
   async findCase(mailbox: string, realm: string, reason: string, code: string): Promise<void> {
-    const revision = this.sessionRevision;
-    this.locatedCase.set('');
+    const current = this.beginCaseRequest();
     const result = await this.post<{ caseId: string }>('cases/find', { mailbox, realm, reason, code });
-    if (revision === this.sessionRevision) this.locatedCase.set(result.caseId);
+    if (current()) this.locatedCase.set(result.caseId);
   }
   async review(caseId: string, decision: string, evidenceHash: string, reason: string, code: string): Promise<void> {
+    const current = this.beginCaseRequest();
     await this.post('review', { caseId, decision, identityVerified: 'true', evidenceHash, reason, code });
-    await this.lookup(caseId);
+    if (current()) await this.lookup(caseId);
   }
   async releaseShare(caseId: string, code: string): Promise<void> {
-    const revision = this.sessionRevision;
-    this.handoffShare.set('');
+    const current = this.beginCaseRequest();
     const result = await this.post<{ share: string }>('release-share', { caseId, code });
-    if (revision !== this.sessionRevision || this.state() !== 'authenticated') return;
+    if (!current()) return;
     this.handoffShare.set(result.share);
-    if (this.shareTimeout) clearTimeout(this.shareTimeout);
-    this.shareTimeout = setTimeout(() => this.handoffShare.set(''), 30 * 60_000);
+    this.shareTimeout = setTimeout(() => {
+      if (current()) { this.shareTimeout = undefined; this.handoffShare.set(''); }
+    }, 30 * 60_000);
   }
   async logout(): Promise<void> {
     // Tear down private state before waiting on an untrusted network response.
@@ -276,6 +278,7 @@ export class PlatformIdentityApiService {
     if (!current() || this.state() !== 'authenticated') return;
     try { this.sessionWindow.establishReceipt(result); }
     catch (error) { this.clear(); throw error; }
+    this.clearCaseResults();
     this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); await this.loadSessions();
   }
   async revokeSession(sessionId: string): Promise<void> {
@@ -390,7 +393,7 @@ export class PlatformIdentityApiService {
     this.challengeTimer = undefined;
     this.sessionEndedNotice.set(false);
     ++this.sessionRevision;
-    ++this.caseRequestRevision;
+    this.clearCaseResults();
     ++this.sessionsRequestRevision;
     ++this.abuseRequestRevision;
     ++this.profileRequestRevision;
@@ -399,12 +402,12 @@ export class PlatformIdentityApiService {
     this.abuseLoaded.set(false); this.profileLoaded.set(false);
     ++this.factorQrRevision;
     ++this.recoveryQrRevision;
-    for (const timer of [this.backupTimeout, this.factorTimeout, this.recoveryTimeout, this.shareTimeout]) if (timer) clearTimeout(timer);
-    this.backupTimeout = undefined; this.factorTimeout = undefined; this.recoveryTimeout = undefined; this.shareTimeout = undefined;
-    this.csrf = ''; this.challenge = ''; this.state.set('anonymous'); this.case.set(null); this.handoffShare.set(''); this.profile.set(null); this.photo.set(''); this.abuse.set([]);
+    for (const timer of [this.backupTimeout, this.factorTimeout, this.recoveryTimeout]) if (timer) clearTimeout(timer);
+    this.backupTimeout = undefined; this.factorTimeout = undefined; this.recoveryTimeout = undefined;
+    this.csrf = ''; this.challenge = ''; this.state.set('anonymous'); this.profile.set(null); this.photo.set(''); this.abuse.set([]);
     this.recoveryCase = ''; this.recoveryChallenge = ''; this.factorChallenge = ''; this.factorSecret.set(''); this.factorQr.set(''); this.operatorRecoverySeed.set(''); this.operatorRecoveryQr.set(''); this.recoveryCodes.set([]);
     // A recovery case reference is never kept after logout/session teardown.
-    this.recoveryReference.set(''); this.locatedCase.set('');
+    this.recoveryReference.set('');
     this.sessions.set([]);
     this.sessionPolicy.set(null);
     this.idleMinutes.set(30);
