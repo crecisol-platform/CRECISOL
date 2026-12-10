@@ -445,7 +445,14 @@ export class IdentityApiService {
     if (!current() || this.state() !== 'authenticated') return;
     try { this.sessionWindow.establishReceipt(result); }
     catch (error) { this.clear(); throw error; }
+    const restricted = this.photoRestrictionKnown();
     this.csrfValue = result.csrfToken;
+    ++this.pendingRequestRevision;
+    this.pendingMemberships.set([]); this.pendingNextCursor.set(null);
+    this.pendingLoaded.set(false); this.pendingDenied.set(false);
+    this.delegationContextValue.update(v => v + 1);
+    // A rotation retains the verified restriction for this same principal.
+    this.photoRestrictionContext.set(restricted ? this.delegationContext() : null);
     this.idleMinutes.set(result.idleMinutes);
     this.activityLastSent = Date.now();
     await this.refreshSessions();
@@ -496,7 +503,7 @@ export class IdentityApiService {
   }
 
   async loadPendingMemberships(next = false): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext();
     const cursor = next ? this.pendingNextCursor() : 'start';
     if (!cursor) return;
     const loadRevision = ++this.pendingRequestRevision;
@@ -505,7 +512,7 @@ export class IdentityApiService {
       result = await this.post<{ requests: PendingMembershipView[]; nextCursor: string | null }>(
         'memberships/pending', { cursor });
     } catch (error) {
-      if (revision === this.sessionRevision && loadRevision === this.pendingRequestRevision) {
+      if (current() && loadRevision === this.pendingRequestRevision) {
         // Never retain applicant identifiers or masked PII after a failed
         // authorization revalidation, session invalidation or network error.
         this.pendingMemberships.set([]);
@@ -516,7 +523,7 @@ export class IdentityApiService {
       }
       throw error;
     }
-    if (revision !== this.sessionRevision || loadRevision !== this.pendingRequestRevision ||
+    if (!current() || loadRevision !== this.pendingRequestRevision ||
         this.state() !== 'authenticated') return;
     const incoming = Array.isArray(result.requests) ? result.requests : [];
     if (next) {
@@ -533,9 +540,9 @@ export class IdentityApiService {
   }
 
   async decideMembership(membershipId: string, decision: string, reason: string, code: string): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext();
     await this.post('memberships/decide', { membershipId, decision, reason, code });
-    if (revision !== this.sessionRevision || this.state() !== 'authenticated') return;
+    if (!current() || this.state() !== 'authenticated') return;
     ++this.pendingRequestRevision;
     // Never leave a stale, potentially already decided item actionable.
     this.pendingMemberships.set([]);
@@ -547,10 +554,10 @@ export class IdentityApiService {
   // Only the four closed operations are callable by this editor. Check
   // both C05 session revision and context epoch before accepting a response.
   private async delegationPost(operation: 'catalog'|'inspect'|'prepare'|'confirm', body: object): Promise<unknown> {
-    const revision=this.sessionRevision, context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated') throw new Error('identity_unavailable');
     const response=await this.post<unknown>('delegation/'+operation,body);
-    if(revision!==this.sessionRevision || context!==this.delegationContext() ||
+    if(!current() ||
         this.state()!=='authenticated') throw new Error('identity_unavailable');
     return response;
   }
@@ -568,10 +575,10 @@ export class IdentityApiService {
   }
 
   private async ownerRolePost(operation:'catalog'|'prepare'|'confirm',body:object):Promise<unknown>{
-    const revision=this.sessionRevision,context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('owner/roles/'+operation,body);
-    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+    if(!current()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return response;
   }
@@ -586,10 +593,10 @@ export class IdentityApiService {
   }
 
   private async ownerCeilingPost(operation:'catalog'|'prepare'|'confirm',body:object):Promise<unknown>{
-    const revision=this.sessionRevision,context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('owner/ceilings/'+operation,body);
-    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+    if(!current()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return response;
   }
@@ -604,10 +611,10 @@ export class IdentityApiService {
   }
 
   private async privacyPost(operation:'list'|'prepare'|'confirm',body:object):Promise<unknown>{
-    const revision=this.sessionRevision,context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('privacy/requests/'+operation,body);
-    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+    if(!current()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return response;
   }
@@ -622,19 +629,19 @@ export class IdentityApiService {
   }
 
   async privacyNotice(requestId:string):Promise<PrivacyNoticeReceipt>{
-    const revision=this.sessionRevision,context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('privacy/notice/read',{requestId});
-    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+    if(!current()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return decodePrivacyNotice(response,requestId);
   }
 
   async privacyProfileAccess(requestId:string):Promise<PrivacyProfileAccess>{
-    const revision=this.sessionRevision,context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('privacy/profile-access/read',{requestId});
-    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+    if(!current()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return decodePrivacyProfileAccess(response,requestId);
   }
@@ -642,10 +649,10 @@ export class IdentityApiService {
   // The review and notice resolver share transport/session lifecycle only.
   // Their API contracts and independent backend authority remain separate.
   private async privacyDecisionPost(scope:'review'|'notice'|'profile-access'|'profile-rectification'|'profile-photo-minimization'|'profile-photo-restriction'|'identity-membership-access',operation:'catalog'|'inspect'|'prepare'|'confirm'|'read',body:object):Promise<unknown>{
-    const revision=this.sessionRevision,context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('privacy/'+scope+'/'+operation,body);
-    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+    if(!current()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return response;
   }
@@ -728,7 +735,9 @@ export class IdentityApiService {
     return decodePhotoRestrictionReceipt(await this.privacyDecisionPost('profile-photo-restriction','confirm',{...intent,challenge,code}),intent.requestId,intent.expectedRevision);
   }
   async privacyPhotoRestrictionReceipt(requestId:string):Promise<PhotoRestrictionReceipt>{
+    const current=this.captureContext();
     const receipt=decodePhotoRestrictionReceipt(await this.privacyDecisionPost('profile-photo-restriction','read',{requestId}),requestId);
+    if(!current()||this.state()!=='authenticated')throw new Error('identity_unavailable');
     // A verified own receipt invalidates the ordinary photo already held in this session.
     ++this.profilePhotoEpoch;this.photo.set('');
     return receipt;

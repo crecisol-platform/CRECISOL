@@ -277,6 +277,7 @@ test('B | late operator recovery share is never restored after logout', async ({
   await page.evaluate(() => {
     const panel = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-platform-identity-panel')!);
     panel.platform.state.set('authenticated');
+    panel.platform.csrf = 'a'.repeat(64); // synthetic authenticated fixture; no real credential
     (window as unknown as { c05Task?: Promise<void> }).c05Task = panel.platform.releaseShare('synthetic-case', '123456');
   });
   await seen;
