@@ -22,13 +22,13 @@ const actions:Record<Action,string>={upload:'profile/photo-upload',profile:'prof
 const expiry=(minutes=30)=>new Date(Date.now()+minutes*60_000).toISOString();
 async function snapshot(page:Page) {
   return page.evaluate(()=>{
-    const identity=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).platform;
+    const identity=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity;
     return {state:identity.state(),idle:identity.idleMinutes(),restoring:identity.restoring()};
   });
 }
 async function replaceContext(page:Page,mode:Mode) {
   await page.evaluate(async mode=>{
-    const i=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).platform;
+    const i=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity;
     if(mode==='rotation')await i.rotateSession();
     if(mode==='new-login'){i.clear();await i.beginLogin('synthetic-next@example.test','test-only');await i.verifyMfa('123456');}
   },mode);
@@ -73,7 +73,7 @@ async function setup(page:Page,action:Action,mode:Mode,holdDecode=false) {
 async function invoke(page:Page,action:Action,holdDecode=false) {
   return page.evaluate(async({action,holdDecode})=>{
     const win=window as unknown as DebugWindow;
-    const i=win.ng.getComponent(document.querySelector('cs-identity-portal')!).platform;
+    const i=win.ng.getComponent(document.querySelector('cs-identity-portal')!).identity;
     try {
       if(action==='upload'){
         const canvas=document.createElement('canvas');canvas.width=16;canvas.height=16;
@@ -158,7 +158,7 @@ for(const mode of ['same','rotation','new-login'] as const){
 for(const boundary of ['options','prompt'] as const) {
   for(const mode of ['same','rotation','new-login'] as const) {
     test('I19 tenant passkey '+boundary+' '+mode,async({page})=>{
-      const f=await setup(page,'profile',mode);
+      await setup(page,'profile',mode);
       let release!:()=>void, mark!:()=>void;
       const held=new Promise<void>(r=>release=r), seen=new Promise<void>(r=>mark=r);
       const requests:string[]=[];
