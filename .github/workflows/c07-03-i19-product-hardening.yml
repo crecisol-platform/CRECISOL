@@ -99,5 +99,10 @@ jobs:
           npx playwright install chromium
           npx playwright test tests/c07-incident-session-isolation.spec.ts tests/c07-operator-context-races.spec.ts tests/c07-tenant-context-races.spec.ts tests/c07-browser-session-window.spec.ts tests/c07-session-receipts.spec.ts tests/c07-authentication-attempts.spec.ts --workers=1 --reporter=line
         working-directory: frontend
-      - run: python3 qa/c07_03_i13_scope.py C
+      - name: Confirm complete I13 ancestry and run original audit
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git merge-base --is-ancestor ce6eb3ce1d562a1850b559d1b46682fc76beed83 HEAD
+          python3 qa/c07_03_i13_scope.py C
       - run: dotnet build backend/src/Crecisol.Api/Crecisol.Api.csproj -c Release --nologo -warnaserror

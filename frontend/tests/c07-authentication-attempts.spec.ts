@@ -97,7 +97,9 @@ for(const realm of ['tenant','platform'] as const){
   });
   test('I20 '+realm+' no MFA request without challenge',async({page})=>{
     const f=await open(page,realm);
-    await expect(f.verify()).rejects.toThrow('identity_unavailable');
+    let rejected=false;
+    try{await f.verify();}catch(error){rejected=String(error).includes('identity_unavailable');}
+    expect(rejected).toBe(true);
     expect(f.counts().mfaCount).toBe(0);
   });
 }

@@ -533,6 +533,7 @@ test('B | overlapping pairing attempts cannot publish a stale QR with a newer si
 
 
 test('B/D | C05 30-minute server-bound activity renewal needs real user input and server response', async ({ page }) => {
+  await page.clock.install();
   const expiry = new Date(Date.now() + 30 * 60_000).toISOString();
   let keepalives = 0, deny = false, logouts = 0;
   await page.route('**/api/v1/identity/browser/restore', route => route.fulfill({
@@ -570,17 +571,19 @@ test('B/D | C05 30-minute server-bound activity renewal needs real user input an
   });
   await page.locator('body').click({ position: { x: 4, y: 4 } });
   await expect.poll(() => keepalives).toBe(1);
-  // Even while authenticated, local timeout must NOT revoke another active
-  // tab's shared cookie; only the server can reject that credential.
-  await page.evaluate(() => {
+  // Wait for the server receipt, then exercise the actual deadline callback
+  // through the browser clock, not the removed private fire() helper.
+  await expect.poll(() => page.evaluate(() => {
     const api = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!).identity;
-    api.sessionWindow.fire();
-  });
-  expect(logouts).toBe(0);
-  expect(await page.evaluate(() => {
+    return api.activityInFlight;
+  })).toBe(false);
+  // Local timeout must NOT revoke another active tab's shared cookie.
+  await page.clock.fastForward(30 * 60_000 + 2_000);
+  await expect.poll(() => page.evaluate(() => {
     const api = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!).identity;
     return api.state();
   })).toBe('anonymous');
+  expect(logouts).toBe(0);
   // Restore tests do not grant network authority after a simulated server
   // rejection. A fresh synthetic UI session is explicitly test-only.
   await page.evaluate(() => {
