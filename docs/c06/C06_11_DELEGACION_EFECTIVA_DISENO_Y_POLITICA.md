@@ -1157,3 +1157,7 @@ El sucesor I10 endurece solo la sintaxis de la frontera HTTP real, sin rutas ni 
 ## Correctivo de integración I10 (08-12-2026)
 
 El squash #239 preservó el árbol aprobado pero no el segundo padre requerido por los auditores. La corrección se limita al verificador central, las dos notas y los disparadores de las cuatro regresiones afectadas. Se conserva el historial, el código de producto y los controles anteriores; no constituye certificación ni activa obligaciones normativas.
+
+## Continuidad C07-03 I16 (09-12-2026)
+
+El correctivo del contexto de operador conserva la autoridad C06 y las siete obligaciones sin activación. Las regresiones C06-08/09/10/11 del segundo candidato I16 detectaron que el auditor histórico I10 exigía su antiguo padre de integración y que el alcance nuevo aún no estaba enrutado. I16 declara exactamente nueve rutas y sus modificaciones de auditoría; el enrutador común exige ese delta y reproduce el verificador original I10 B en el árbol inmutable aprobado, además de la verificación histórica C06 existente y los controles de fuentes actuales. Ningún caso, dependencia, grant, migración o workflow de C06 se elimina. No es certificación integral ni activación normativa.

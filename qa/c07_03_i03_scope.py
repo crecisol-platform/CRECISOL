@@ -104,6 +104,11 @@ def require_successor(paths=None):
 
 def main():
     need(len(sys.argv)==2 and sys.argv[1] in ("A","B","C"),"choose audit")
+    if (ROOT/"docs/c07/C07_03_I16_CONTEXTO_OPERADOR.md").is_file():
+        from c07_03_i16_scope import verify_current, verify_historical_i03
+        verify_current(sys.argv[1])
+        verify_historical_i03(sys.argv[1])
+        return
     require_successor()
     expected=expected_services()
     if sys.argv[1]=="B":

@@ -116,6 +116,9 @@ def is_c05_security_path(path):
 
 def check_current_scope(paths):
  ensure(bool(paths), "empty current change scope")
+ if "docs/c07/C07_03_I16_CONTEXTO_OPERADOR.md" in paths:
+  from c07_03_i16_scope import require_current_paths
+  return require_current_paths(paths)
  if "docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md" in paths:
   from c06_11_delegated_role_scope import require_exact
   require_exact(paths)
