@@ -17,6 +17,8 @@ on:
       - 'frontend/tests/c07-tenant-context-races.spec.ts'
       - 'frontend/src/app/identity/browser-session-window.ts'
       - 'frontend/tests/c07-browser-session-window.spec.ts'
+      - 'frontend/src/app/identity/platform-identity-api.service.ts'
+      - 'frontend/tests/c07-session-receipts.spec.ts'
       - 'qa/c07_03_i03_scope.py'
   push:
     branches: [dev]
@@ -35,6 +37,8 @@ on:
       - 'frontend/tests/c07-tenant-context-races.spec.ts'
       - 'frontend/src/app/identity/browser-session-window.ts'
       - 'frontend/tests/c07-browser-session-window.spec.ts'
+      - 'frontend/src/app/identity/platform-identity-api.service.ts'
+      - 'frontend/tests/c07-session-receipts.spec.ts'
       - 'qa/c07_03_i03_scope.py'
 permissions:
   contents: read
@@ -91,7 +95,7 @@ jobs:
           npm run check:types
           npm run build
           npx playwright install chromium
-          npx playwright test tests/c07-incident-session-isolation.spec.ts tests/c07-operator-context-races.spec.ts tests/c07-tenant-context-races.spec.ts tests/c07-browser-session-window.spec.ts --workers=1 --reporter=line
+          npx playwright test tests/c07-incident-session-isolation.spec.ts tests/c07-operator-context-races.spec.ts tests/c07-tenant-context-races.spec.ts tests/c07-browser-session-window.spec.ts tests/c07-session-receipts.spec.ts --workers=1 --reporter=line
         working-directory: frontend
       - run: python3 qa/c07_03_i13_scope.py C
       - run: dotnet build backend/src/Crecisol.Api/Crecisol.Api.csproj -c Release --nologo -warnaserror

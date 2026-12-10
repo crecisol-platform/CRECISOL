@@ -99,14 +99,12 @@ export class IdentityApiService {
         headers: { 'X-Crecisol-Browser': '1' }
       }).pipe(timeout({ first: 8000 })));
       if (revision !== this.sessionRevision) return;
-      if (/^[0-9a-f]{64}$/i.test(result.csrfToken)) {
-        this.csrfValue = result.csrfToken;
-        this.sessionWindow.establish(result.expiresAtUtc, result.idleMinutes);
-        this.idleMinutes.set(result.idleMinutes);
-        this.activityLastSent = Date.now();
-        this.delegationContextValue.update(v => v + 1);
-        this.stateValue.set('authenticated');
-      }
+      this.sessionWindow.establishReceipt(result);
+      this.csrfValue = result.csrfToken;
+      this.idleMinutes.set(result.idleMinutes);
+      this.activityLastSent = Date.now();
+      this.delegationContextValue.update(v => v + 1);
+      this.stateValue.set('authenticated');
     } catch { if (revision === this.sessionRevision) this.clear(); }
     finally { this.restoring.set(false); }
   }
@@ -346,10 +344,8 @@ export class IdentityApiService {
   }
 
   private acceptSession(result: MfaReceipt): void {
-    if (!result.csrfToken || !/^[0-9a-f]{64}$/i.test(result.csrfToken)) {
-      this.clear();
-      throw new Error('identity_unavailable');
-    }
+    try { this.sessionWindow.establishReceipt(result); }
+    catch (error) { this.clear(); throw error; }
     this.challengeValue = null;
     if (this.challengeTimer) clearTimeout(this.challengeTimer);
     this.challengeTimer = undefined;
@@ -360,7 +356,6 @@ export class IdentityApiService {
     this.enrollmentRequired.set(false);
     this.delegationContextValue.update(v => v + 1);
     this.stateValue.set('authenticated');
-    this.sessionWindow.establish(result.expiresAtUtc, result.idleMinutes);
     this.idleMinutes.set(result.idleMinutes);
     this.activityLastSent = Date.now();
   }
@@ -436,8 +431,9 @@ export class IdentityApiService {
     const current = this.captureContext();
     const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('sessions/rotate', {});
     if (!current() || this.state() !== 'authenticated') return;
+    try { this.sessionWindow.establishReceipt(result); }
+    catch (error) { this.clear(); throw error; }
     this.csrfValue = result.csrfToken;
-    this.sessionWindow.establish(result.expiresAtUtc, result.idleMinutes);
     this.idleMinutes.set(result.idleMinutes);
     this.activityLastSent = Date.now();
     await this.refreshSessions();

@@ -84,8 +84,9 @@ export class PlatformIdentityApiService {
     try {
       const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('restore', {});
       if (revision !== this.sessionRevision) return;
+      this.sessionWindow.establishReceipt(result);
       this.csrf = result.csrfToken;
-      this.sessionWindow.establish(result.expiresAtUtc, result.idleMinutes); this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); this.state.set('authenticated');
+      this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); this.state.set('authenticated');
     } catch { if (revision === this.sessionRevision) this.clear(); }
     finally { this.restoring.set(false); }
   }
@@ -99,8 +100,9 @@ export class PlatformIdentityApiService {
     const revision = this.sessionRevision, challenge = this.challenge;
     const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('mfa', { challenge, code });
     if (revision !== this.sessionRevision || challenge !== this.challenge) return;
-    if (!/^[A-F0-9]{64}$/i.test(result.csrfToken)) throw new Error('identity_unavailable');
-    this.challenge = ''; this.csrf = result.csrfToken; this.sessionWindow.establish(result.expiresAtUtc, result.idleMinutes); this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); this.state.set('authenticated');
+    try { this.sessionWindow.establishReceipt(result); }
+    catch (error) { this.clear(); throw error; }
+    this.challenge = ''; this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); this.state.set('authenticated');
   }
   async lookup(caseId: string): Promise<void> {
     const revision = this.sessionRevision, request = ++this.caseRequestRevision;
@@ -258,7 +260,9 @@ export class PlatformIdentityApiService {
     const current = this.captureContext();
     const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('sessions/rotate', {});
     if (!current() || this.state() !== 'authenticated') return;
-    this.csrf = result.csrfToken; this.sessionWindow.establish(result.expiresAtUtc, result.idleMinutes); this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); await this.loadSessions();
+    try { this.sessionWindow.establishReceipt(result); }
+    catch (error) { this.clear(); throw error; }
+    this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); await this.loadSessions();
   }
   async revokeSession(sessionId: string): Promise<void> {
     const current = this.captureContext();

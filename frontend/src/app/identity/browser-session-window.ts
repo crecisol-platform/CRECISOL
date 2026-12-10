@@ -10,6 +10,11 @@ export class BrowserSessionWindow {
   };
 
   constructor(private readonly expired: () => void) {}
+  establishReceipt(receipt: { readonly csrfToken: string; readonly expiresAtUtc: string; readonly idleMinutes: number }): void {
+    if (!receipt || typeof receipt.csrfToken !== 'string' || !/^[0-9a-f]{64}$/i.test(receipt.csrfToken) ||
+        typeof receipt.expiresAtUtc !== 'string') throw new Error('identity_unavailable');
+    this.establish(receipt.expiresAtUtc, receipt.idleMinutes);
+  }
   establish(expiresAtUtc: string, idleMinutes: number): void {
     const wall = Date.parse(expiresAtUtc);
     const remaining = wall - Date.now();
@@ -27,7 +32,9 @@ export class BrowserSessionWindow {
       window.addEventListener('focus', this.recheck);
       window.addEventListener('pageshow', this.recheck);
     }
-    this.schedule(deadline);
+    // Never invoke the expiry callback synchronously while a caller is
+    // accepting a new receipt. The callback runs after the current JS turn.
+    this.expiryTimer = setTimeout(() => this.schedule(deadline), remaining);
   }
   clear(): void {
     if (this.expiryTimer !== undefined) clearTimeout(this.expiryTimer);
