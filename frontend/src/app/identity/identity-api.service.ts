@@ -83,10 +83,10 @@ export class IdentityApiService {
     if (this.state() !== 'authenticated' || this.activityInFlight ||
         Date.now() - this.activityLastSent < 60_000) return;
     this.activityLastSent = Date.now(); this.activityInFlight = true;
-    const revision = this.sessionRevision;
+    const current = this.captureContext();
     void this.post('sessions/keepalive', {}).catch((error: unknown) => {
       // A late 401 from an older cookie may not close a newer authenticated session.
-      if (revision === this.sessionRevision && error instanceof HttpErrorResponse && error.status === 401) {
+      if (current() && error instanceof HttpErrorResponse && error.status === 401) {
         this.clear(); this.sessionEndedNotice.set(true);
       }
     }).finally(() => { this.activityInFlight = false; });
@@ -197,15 +197,25 @@ export class IdentityApiService {
     await this.post('pairings/approve', { token, fingerprint, code, confirmed: 'true' });
   }
 
+  // A delayed operation belongs only to the browser context that initiated it.
+  // This is a client-side race guard; server-side authorization is unchanged.
+  private captureContext(): () => boolean {
+    const revision = this.sessionRevision, context = this.delegationContext();
+    const csrf = this.csrfValue, state = this.state(), challenge = this.challengeValue;
+    return () => revision === this.sessionRevision && context === this.delegationContext() &&
+      csrf === this.csrfValue && state === this.state() && challenge === this.challengeValue;
+  }
+
   async revokeAllSessions(code: string): Promise<void> {
+    const current = this.captureContext();
     await this.post('sessions/revoke-all', { code });
-    this.clear();
+    if (current()) this.clear();
   }
 
   async loadSecurityEvents(): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext();
     const result = await this.post<{ events: Array<{ action: string; outcome: number; atUtc: string }> }>('security/events', {});
-    if (revision === this.sessionRevision && this.state() === 'authenticated') this.securityEvents.set(result.events);
+    if (current() && this.state() === 'authenticated') this.securityEvents.set(result.events);
   }
 
   async reportIncident(token: string): Promise<void> {
@@ -225,34 +235,39 @@ export class IdentityApiService {
     if (revision === this.sessionRevision) this.assistedReference.set(result.reference);
   }
   async completeAssisted(caseId: string, token: string, newPassword: string): Promise<void> {
-    await this.post('assisted/complete', { caseId, token, newPassword }, false); this.clear();
+    const current = this.captureContext();
+    await this.post('assisted/complete', { caseId, token, newPassword }, false); if (current()) this.clear();
   }
   async completeAssistedHandoff(caseId: string, shareA: string, shareB: string, newPassword: string): Promise<void> {
-    await this.post('assisted/handoff-complete', { caseId, shareA, shareB, newPassword }, false); this.clear();
+    const current = this.captureContext();
+    await this.post('assisted/handoff-complete', { caseId, shareA, shareB, newPassword }, false); if (current()) this.clear();
   }
   async recoverWithPasskey(token: string, newPassword: string): Promise<void> {
-    await this.post('factor/recover-passkey', { token, newPassword }); this.clear();
+    const current = this.captureContext();
+    await this.post('factor/recover-passkey', { token, newPassword }); if (current()) this.clear();
   }
   async loadProfile(): Promise<void> {
-    const revision = this.sessionRevision, context = this.delegationContext(), epoch = ++this.profilePhotoEpoch;
+    const current = this.captureContext(), epoch = ++this.profilePhotoEpoch;
     const result = await this.post<{ displayName: string; language: string; timeZone: string; hasPhoto: boolean }>('profile/read', {});
-    if (revision !== this.sessionRevision || context !== this.delegationContext() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch) return;
+    if (!current() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch) return;
     this.profile.set(result); this.photo.set('');
     if (result.hasPhoto && !this.photoRestrictionKnown()) {
       const image = await this.post<{ png: string; mime: string; width: number; height: number }>('profile/photo', {});
-      if (revision !== this.sessionRevision || context !== this.delegationContext() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch || this.photoRestrictionKnown()) return;
+      if (!current() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch || this.photoRestrictionKnown()) return;
       if (image.mime !== 'image/png' || image.width !== 64 || image.height !== 64 || image.png.length > 32768 || !/^[A-Za-z0-9+/=]+$/.test(image.png))
         throw new Error('identity_unavailable');
       this.photo.set('data:image/png;base64,' + image.png);
     }
   }
   async saveProfile(displayName: string, language: string, timeZone: string): Promise<void> {
-    await this.post('profile/save', { displayName, language, timeZone }); await this.loadProfile();
+    const current = this.captureContext();
+    await this.post('profile/save', { displayName, language, timeZone });
+    if (current()) await this.loadProfile();
   }
   async uploadPhoto(file: File): Promise<void> {
-    const revision = this.sessionRevision, context = this.delegationContext();
-    const current = () => revision === this.sessionRevision && context === this.delegationContext() &&
-      this.state() === 'authenticated' && !this.photoRestrictionKnown();
+    const sameContext = this.captureContext();
+    const current = () => sameContext() && this.state() === 'authenticated' &&
+      !!this.csrfValue && !this.photoRestrictionKnown();
     if (!current()) throw new Error('identity_unavailable');
     const pixels = await canonicalPhotoPixels(file);
     if (!current()) throw new Error('identity_unavailable');
@@ -261,7 +276,11 @@ export class IdentityApiService {
     if (current()) await this.loadProfile();
   }
 
-  async removePhoto(): Promise<void> { await this.post('profile/photo-remove', {}); ++this.profilePhotoEpoch; this.photo.set(''); }
+  async removePhoto(): Promise<void> {
+    const current = this.captureContext();
+    await this.post('profile/photo-remove', {});
+    if (current()) { ++this.profilePhotoEpoch; this.photo.set(''); }
+  }
 
   async acceptTerms(): Promise<void> {
     const terms = this.terms();
@@ -363,24 +382,28 @@ export class IdentityApiService {
   }
 
   async registerPasskey(code: string): Promise<void> {
+    const current = this.captureContext();
+    if (this.state() !== 'authenticated' || !this.csrfValue) throw new Error('identity_unavailable');
     const options = await this.post<{ challenge: string; publicKey: PublicKeyCredentialCreationOptionsJSON }>('passkeys/register-options', { code });
+    if (!current()) throw new Error('identity_unavailable');
     const credential = await navigator.credentials.create({
       publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options.publicKey)
     }) as PublicKeyCredential | null;
-    if (!credential) throw new Error('identity_unavailable');
+    if (!current() || !credential) throw new Error('identity_unavailable');
     await this.post('passkeys/register', { challenge: options.challenge, response: JSON.stringify(credential.toJSON()) });
-    await this.refreshPasskeys();
+    if (current()) await this.refreshPasskeys();
   }
 
   async refreshPasskeys(): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext();
     const result = await this.post<{ passkeys: Array<{ id: string; createdAtUtc: string }> }>('passkeys', {});
-    if (revision === this.sessionRevision && this.state() === 'authenticated') this.passkeys.set(result.passkeys);
+    if (current() && this.state() === 'authenticated') this.passkeys.set(result.passkeys);
   }
 
   async revokePasskey(factorId: string, code: string): Promise<void> {
+    const current = this.captureContext();
     await this.post('passkeys/revoke', { factorId, code });
-    this.clear();
+    if (current()) this.clear();
   }
 
   async enrollMfa(): Promise<void> {
@@ -404,15 +427,15 @@ export class IdentityApiService {
   }
 
   async refreshSessions(): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext();
     const result = await this.post<{ sessions: Array<{ id: string; expiresAtUtc: string; device: string; factor: string; lastSeenAtUtc: string }> }>('sessions', {});
-    if (revision === this.sessionRevision && this.state() === 'authenticated') this.sessions.set(result.sessions);
+    if (current() && this.state() === 'authenticated') this.sessions.set(result.sessions);
   }
 
   async rotateSession(): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext();
     const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('sessions/rotate', {});
-    if (revision !== this.sessionRevision || this.state() !== 'authenticated') return;
+    if (!current() || this.state() !== 'authenticated') return;
     this.csrfValue = result.csrfToken;
     this.sessionWindow.establish(result.expiresAtUtc, result.idleMinutes);
     this.idleMinutes.set(result.idleMinutes);
@@ -421,8 +444,9 @@ export class IdentityApiService {
   }
 
   async revokeSession(sessionId: string): Promise<void> {
+    const current = this.captureContext();
     await this.post('sessions/revoke', { sessionId });
-    await this.refreshSessions();
+    if (current()) await this.refreshSessions();
   }
 
   async requestRecovery(mailbox: string): Promise<void> {
@@ -430,19 +454,21 @@ export class IdentityApiService {
   }
 
   async completeRecovery(token: string, code: string, newPassword: string): Promise<void> {
+    const current = this.captureContext();
     await this.post('recovery/complete', { token, code, newPassword }, false);
-    this.clear();
+    if (current()) this.clear();
   }
 
   async changePassword(currentPassword: string, newPassword: string, code: string): Promise<void> {
+    const current = this.captureContext();
     await this.post('password/change', { currentPassword, newPassword, code });
-    this.clear();
+    if (current()) this.clear();
   }
 
   async replaceFactor(currentPassword: string, code: string): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext();
     const result = await this.post<LoginReceipt>('factor/replace', { currentPassword, code });
-    if (revision !== this.sessionRevision) return;
+    if (!current()) return;
     this.clear();
     if (!result.challenge || !result.enrollmentRequired) throw new Error('identity_unavailable');
     this.challengeValue = result.challenge;
@@ -456,8 +482,9 @@ export class IdentityApiService {
   }
 
   async completeMailbox(token: string, code: string): Promise<void> {
+    const current = this.captureContext();
     await this.post('mailbox/complete', { token, code });
-    this.clear();
+    if (current()) this.clear();
   }
 
   async loadPendingMemberships(next = false): Promise<void> {
@@ -733,21 +760,21 @@ export class IdentityApiService {
   }
 
   async readPrivate(branchId: string, resourceId: string): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext();
     this.privateReference.set('');
     const result = await this.post<{ reference: string }>('private/read', { branchId, resourceId });
-    if (revision === this.sessionRevision && this.state() === 'authenticated') this.privateReference.set(result.reference);
+    if (current() && this.state() === 'authenticated') this.privateReference.set(result.reference);
   }
 
   private async post<T = unknown>(operation: string, body: object, authenticated = true): Promise<T> {
     if (authenticated && !this.csrfValue) throw new Error('identity_unavailable');
-    const requestRevision = this.sessionRevision;
+    const current = this.captureContext();
     try {
       const response = await firstValueFrom(this.http.post<T>(`${API}/${operation}`, body, {
         headers: this.csrfValue ? { 'X-Crecisol-Browser': '1', 'X-Crecisol-CSRF': this.csrfValue } : { 'X-Crecisol-Browser': '1' },
         observe: 'response'
       }).pipe(timeout({ first: 12_000 })));
-      if (requestRevision === this.sessionRevision && authenticated && this.state() === 'authenticated') {
+      if (current() && authenticated && this.state() === 'authenticated') {
         const expiry = response.headers.get('X-Crecisol-Session-Expires-At');
         const minutes = Number(response.headers.get('X-Crecisol-Idle-Minutes'));
         if (expiry) {
@@ -760,7 +787,7 @@ export class IdentityApiService {
     } catch (error) {
       // A policy denial of a resource is not evidence that a session expired.
       // Session validation endpoints decide whether local identity is retained.
-      if (requestRevision === this.sessionRevision && authenticated && ['sessions', 'sessions/keepalive'].includes(operation) &&
+      if (current() && authenticated && ['sessions', 'sessions/keepalive'].includes(operation) &&
           error instanceof HttpErrorResponse && error.status === 401) {
         this.clear(); this.sessionEndedNotice.set(true);
       }

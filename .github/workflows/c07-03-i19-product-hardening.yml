@@ -11,6 +11,9 @@ on:
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Platform.cs'
       - 'frontend/package-lock.json'
+      - 'frontend/src/app/identity/identity-api.service.ts'
+      - 'frontend/tests/c07-tenant-context-races.spec.ts'
+      - 'qa/c07_03_i03_scope.py'
   push:
     branches: [dev]
     paths:
@@ -22,6 +25,9 @@ on:
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs'
       - 'backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.Platform.cs'
       - 'frontend/package-lock.json'
+      - 'frontend/src/app/identity/identity-api.service.ts'
+      - 'frontend/tests/c07-tenant-context-races.spec.ts'
+      - 'qa/c07_03_i03_scope.py'
 permissions:
   contents: read
 jobs:
@@ -77,7 +83,7 @@ jobs:
           npm run check:types
           npm run build
           npx playwright install chromium
-          npx playwright test tests/c07-incident-session-isolation.spec.ts tests/c07-operator-context-races.spec.ts --workers=1 --reporter=line
+          npx playwright test tests/c07-incident-session-isolation.spec.ts tests/c07-operator-context-races.spec.ts tests/c07-tenant-context-races.spec.ts --workers=1 --reporter=line
         working-directory: frontend
       - run: python3 qa/c07_03_i13_scope.py C
       - run: dotnet build backend/src/Crecisol.Api/Crecisol.Api.csproj -c Release --nologo -warnaserror
