@@ -6,7 +6,7 @@ ROOT_PW="$(openssl rand -hex 24)"
 IMAGE='mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902'
 cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
-docker run --rm -d --name "$NAME" -p 127.0.0.1::3306 -e "MYSQL_ROOT_PASSWORD=$ROOT_PW" -e MYSQL_DATABASE=crecisol_c07_admission_fixture "$IMAGE" >/dev/null
+docker run --rm -d --name "$NAME" -p 127.0.0.1::3306 -e "MYSQL_ROOT_PASSWORD=$ROOT_PW" -e MYSQL_DATABASE=crecisol_c07_admission_fixture "$IMAGE" --default-time-zone=+00:00 >/dev/null
 sql() { docker exec -e "MYSQL_PWD=$ROOT_PW" "$NAME" mysql -uroot -N -B -D crecisol_c07_admission_fixture -e "$1"; }
 ready=0
 for _ in $(seq 1 120); do

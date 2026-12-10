@@ -48,27 +48,29 @@ END$$
 -- Issuer, admission caller, janitor and independent reader are distinct.
 -- No EXECUTE grantee can change a table directly.
 CREATE PROCEDURE i17_issue(IN p_realm TINYINT UNSIGNED, IN p_tenant BINARY(16),
- IN p_epoch BIGINT, IN p_slot INT, IN p_digest BINARY(32))
+ IN p_epoch BIGINT, IN p_slot INT, IN p_token BINARY(32))
 SQL SECURITY DEFINER
 body: BEGIN
  DECLARE e BIGINT DEFAULT NULL; DECLARE ends DATETIME(6);
- DECLARE s TINYINT UNSIGNED DEFAULT NULL;
+ DECLARE s TINYINT UNSIGNED DEFAULT NULL; DECLARE slot_epoch BIGINT DEFAULT NULL;
  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
- IF p_epoch IS NULL OR p_slot IS NULL OR p_slot NOT BETWEEN 1 AND 16
-  OR p_digest IS NULL OR p_digest=UNHEX(REPEAT('00',32)) THEN SELECT 'DENIED'; LEAVE body; END IF;
+ IF @@session.time_zone<>'+00:00' OR p_epoch IS NULL OR p_slot IS NULL OR p_slot NOT BETWEEN 1 AND 16
+  OR p_token IS NULL OR p_token=UNHEX(REPEAT('00',32)) THEN SELECT 'DENIED'; LEAVE body; END IF;
  START TRANSACTION;
  SELECT epoch,deadline_utc INTO e,ends FROM i17_window WHERE singleton=1 FOR UPDATE;
- IF e IS NULL OR p_epoch<>e OR UTC_TIMESTAMP(6)>=ends THEN ROLLBACK; SELECT 'DENIED'; LEAVE body; END IF;
+ IF e IS NULL OR p_epoch<>e OR SYSDATE(6)>=ends THEN ROLLBACK; SELECT 'DENIED'; LEAVE body; END IF;
  SELECT scope_id INTO s FROM i17_scope WHERE realm=p_realm AND tenant_id=p_tenant FOR UPDATE;
  IF s IS NULL THEN ROLLBACK; SELECT 'DENIED'; LEAVE body; END IF;
- UPDATE i17_slot SET ticket_digest=p_digest
+ SELECT epoch INTO slot_epoch FROM i17_slot WHERE scope_id=s AND slot_no=p_slot FOR UPDATE;
+ IF slot_epoch IS NULL OR slot_epoch<>e OR SYSDATE(6)>=ends THEN ROLLBACK; SELECT 'DENIED'; LEAVE body; END IF;
+ UPDATE i17_slot SET ticket_digest=UNHEX(SHA2(p_token,256))
  WHERE scope_id=s AND slot_no=p_slot AND epoch=e AND ticket_digest IS NULL AND outcome=0;
  IF ROW_COUNT()<>1 THEN ROLLBACK; SELECT 'DENIED'; LEAVE body; END IF;
  COMMIT; SELECT 'ISSUED';
 END$$
 
 CREATE PROCEDURE i17_admit(IN p_realm TINYINT UNSIGNED, IN p_tenant BINARY(16),
- IN p_epoch BIGINT, IN p_slot INT, IN p_digest BINARY(32))
+ IN p_epoch BIGINT, IN p_slot INT, IN p_token BINARY(32))
 SQL SECURITY DEFINER
 body: BEGIN
  DECLARE e BIGINT DEFAULT NULL; DECLARE ends DATETIME(6);
@@ -76,18 +78,18 @@ body: BEGIN
  DECLARE s TINYINT UNSIGNED DEFAULT NULL; DECLARE seen BINARY(32) DEFAULT NULL;
  DECLARE prior TINYINT UNSIGNED DEFAULT NULL; DECLARE verdict TINYINT UNSIGNED DEFAULT 2;
  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
- IF p_epoch IS NULL OR p_slot IS NULL OR p_slot NOT BETWEEN 1 AND 16
-  OR p_digest IS NULL OR p_digest=UNHEX(REPEAT('00',32)) THEN SELECT 'DENIED'; LEAVE body; END IF;
+ IF @@session.time_zone<>'+00:00' OR p_epoch IS NULL OR p_slot IS NULL OR p_slot NOT BETWEEN 1 AND 16
+  OR p_token IS NULL OR p_token=UNHEX(REPEAT('00',32)) THEN SELECT 'DENIED'; LEAVE body; END IF;
  START TRANSACTION;
  -- One fixed lock order: global -> scope -> slot. DB UTC after lock.
  SELECT epoch,deadline_utc,used,shared_used INTO e,ends,g,burst
  FROM i17_window WHERE singleton=1 FOR UPDATE;
- IF e IS NULL OR p_epoch<>e OR UTC_TIMESTAMP(6)>=ends THEN ROLLBACK; SELECT 'DENIED'; LEAVE body; END IF;
+ IF e IS NULL OR p_epoch<>e OR SYSDATE(6)>=ends THEN ROLLBACK; SELECT 'DENIED'; LEAVE body; END IF;
  SELECT scope_id,used INTO s,own FROM i17_scope WHERE realm=p_realm AND tenant_id=p_tenant FOR UPDATE;
  IF s IS NULL THEN ROLLBACK; SELECT 'DENIED'; LEAVE body; END IF;
  SELECT ticket_digest,outcome INTO seen,prior FROM i17_slot
  WHERE scope_id=s AND slot_no=p_slot AND epoch=e FOR UPDATE;
- IF seen IS NULL OR seen<>p_digest OR prior IS NULL THEN ROLLBACK; SELECT 'DENIED'; LEAVE body; END IF;
+ IF seen IS NULL OR seen<>UNHEX(SHA2(p_token,256)) OR prior IS NULL OR SYSDATE(6)>=ends THEN ROLLBACK; SELECT 'DENIED'; LEAVE body; END IF;
  IF prior<>0 THEN ROLLBACK; SELECT 'DUPLICATE'; LEAVE body; END IF;
  -- Four guaranteed reservations per registered scope. Four burst permits
  -- shared between the three scopes. A flood cannot take another's guarantee.
@@ -111,8 +113,8 @@ body: BEGIN
  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
  START TRANSACTION;
  SELECT epoch,deadline_utc INTO e,ends FROM i17_window WHERE singleton=1 FOR UPDATE;
- SET now_utc=UTC_TIMESTAMP(6);
- IF e IS NULL OR p_epoch IS NULL OR p_epoch<>e OR now_utc<ends OR e=9223372036854775807 THEN
+ SET now_utc=SYSDATE(6);
+ IF @@session.time_zone<>'+00:00' OR e IS NULL OR p_epoch IS NULL OR p_epoch<>e OR now_utc<ends OR e=9223372036854775807 THEN
   ROLLBACK; SELECT 'DENIED'; LEAVE body;
  END IF;
  -- Recycle only a wholly expired generation; no active ticket can be
@@ -120,6 +122,7 @@ body: BEGIN
  UPDATE i17_slot SET epoch=e+1,ticket_digest=NULL,outcome=0 WHERE epoch=e;
  IF ROW_COUNT()<>48 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='I17_SLOT_BOUND'; END IF;
  UPDATE i17_scope SET used=0;
+ SET now_utc=SYSDATE(6);
  UPDATE i17_window SET epoch=e+1,started_utc=now_utc,deadline_utc=now_utc+INTERVAL 60 SECOND,used=0,shared_used=0
  WHERE singleton=1 AND epoch=e;
  IF ROW_COUNT()<>1 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='I17_EPOCH_WRITE'; END IF;

@@ -17,12 +17,12 @@ int checks=0;
 void Need(bool ok,string label)
 {
     if(!ok)throw new InvalidOperationException("I17 NO-GO: "+label);
-    checks++;Console.WriteLine("PASS I17 "+label);
+    Interlocked.Increment(ref checks);Console.WriteLine("PASS I17 "+label);
 }
 Guid G(int n)=>new(n,0,0,new byte[8]);
 byte[] Tenant(int scope)=>(scope==3?Guid.Empty:G(scope)).ToByteArray(bigEndian:true);
 int Realm(int scope)=>scope==3?2:1;
-byte[] Ticket()=>SHA256.HashData(RandomNumberGenerator.GetBytes(32));
+byte[] Ticket()=>RandomNumberGenerator.GetBytes(32);
 async Task<string> Call(string dsn,string procedure,int scope,long epoch,int slot,byte[] digest,int? realm=null)
 {
     await using var db=new MySqlConnection(dsn);await db.OpenAsync();
@@ -97,7 +97,8 @@ Need(await Admit(1,1,1,tickets[(1,1)],2)=="DENIED","platform realm cannot borrow
 Need(await Admit(3,1,1,tickets[(1,1)])=="DENIED","tenant token cannot be used by platform");
 Need(await Admit(1,0,1,tickets[(1,1)])=="DENIED","stale generation denied");
 Need(await Admit(1,1,0,tickets[(1,1)])=="DENIED","invalid slot denied");
-Need(await Admit(1,1,1,Ticket())=="DENIED","unissued digest denied");
+Need(await Admit(1,1,1,Ticket())=="DENIED","unissued ticket denied");
+Need(await Admit(1,1,1,SHA256.HashData(tickets[(1,1)]))=="DENIED","stored digest cannot act as bearer ticket");
 Need(await Read()==(1L,0,0,0,0,0,46,0,0,48),"invalid requests allocate no additional storage");
 // 50 requests per scope, 15 distinct issued tickets and 35 concurrent
 // replays. A goes first, deliberately exhausting the shared burst.
@@ -124,17 +125,37 @@ await DenySql(issuer,"UPDATE i17_slot SET outcome=1","issuer cannot manufacture 
 await DenySql(issuer,"CALL i17_admit(1,UNHEX(REPEAT('11',16)),1,1,UNHEX(REPEAT('ab',32)))","issuer cannot admit");
 await DenySql(janitor,"DELETE FROM i17_slot","janitor cannot delete records directly");
 await DenySql(reader,"UPDATE i17_scope SET used=0","audit reader cannot alter capacity");
-// Wait only within the CI execution; no wall-clock input to the procedures.
+// SYSDATE uses live DB time, unlike statement-start NOW/UTC_TIMESTAMP
+// inside a stored procedure. Hold the global row before deadline and let
+// an already-started CALL wait until AFTER expiry; it must deny, not replay.
 await using(var db=new MySqlConnection(reader))
 {
     await db.OpenAsync();
     using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(70));
     while(true)
     {
-        await using var q=new MySqlCommand("SELECT UTC_TIMESTAMP(6)>=deadline_utc FROM i17_window WHERE singleton=1",db);
-        if(Convert.ToBoolean(await q.ExecuteScalarAsync(timeout.Token)))break;
-        await Task.Delay(200,timeout.Token);
+        await using var q=new MySqlCommand("SELECT TIMESTAMPDIFF(MICROSECOND,SYSDATE(6),deadline_utc) FROM i17_window WHERE singleton=1",db);
+        long remaining=Convert.ToInt64(await q.ExecuteScalarAsync(timeout.Token));
+        if(remaining<=0)throw new InvalidOperationException("Missed pre-expiry lock probe");
+        if(remaining<=4_000_000)break;
+        await Task.Delay(100,timeout.Token);
     }
+    await using var tx=await db.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted,timeout.Token);
+    await using(var held=new MySqlCommand("SELECT epoch FROM i17_window WHERE singleton=1 FOR SHARE",db,tx))
+        Need(Convert.ToInt64(await held.ExecuteScalarAsync(timeout.Token))==1,"reader holds real shared lock before expiry");
+    await using(var time=new MySqlCommand("SELECT SYSDATE(6)<deadline_utc FROM i17_window WHERE singleton=1",db,tx))
+        Need(Convert.ToBoolean(await time.ExecuteScalarAsync(timeout.Token)),"clock still inside original window");
+    var pending=Admit(2,1,1,tickets[(2,1)]);
+    await Task.Delay(250,timeout.Token);
+    Need(!pending.IsCompleted,"admission waits for actual global row lock");
+    while(true)
+    {
+        await using var q=new MySqlCommand("SELECT SYSDATE(6)>=deadline_utc FROM i17_window WHERE singleton=1",db,tx);
+        if(Convert.ToBoolean(await q.ExecuteScalarAsync(timeout.Token)))break;
+        await Task.Delay(100,timeout.Token);
+    }
+    await tx.CommitAsync(timeout.Token);
+    Need(await pending=="DENIED","call started before expiry denies after acquiring lock");
 }
 Need(await Admit(2,1,1,tickets[(2,1)])=="DENIED","expired epoch rejected before recycling");
 Need(await Issue(2,1,16,Ticket())=="DENIED","expired issuer denied");
@@ -146,5 +167,14 @@ var next=Ticket();
 Need(await Issue(1,2,1,next)=="ISSUED","new generation issuance");
 Need(await Admit(1,2,1,tickets[(1,1)])=="DENIED","old digest with new epoch denied");
 Need(await Admit(1,2,1,next)=="ADMITTED","new generation guarantee recovered");
+await using(var db=new MySqlConnection(gate))
+{
+    await db.OpenAsync();
+    await using(var zone=new MySqlCommand("SET SESSION time_zone='+01:00'",db))
+        await zone.ExecuteNonQueryAsync();
+    await using var q=new MySqlCommand("CALL i17_admit(1,@t,2,1,@token)",db);
+    q.Parameters.AddWithValue("@t",Tenant(1));q.Parameters.AddWithValue("@token",next);
+    Need((string?)await q.ExecuteScalarAsync()=="DENIED","non-UTC caller cannot influence clock");
+}
 Need(await Read()==(2L,1,0,1,0,0,1,1,1,48),"final independent count constant");
 Console.WriteLine($"PASS C07 I17: {checks} real MySQL assertions; 150 concurrent attempts; 48 fixed slots; 16 global cap; guarantees 4+4+4; shared burst 4; synthetic only.");
