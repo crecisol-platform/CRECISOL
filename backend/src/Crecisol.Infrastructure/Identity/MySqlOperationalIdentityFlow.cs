@@ -23,8 +23,11 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
     private readonly IOperationalPasskeyCrypto passkeys;
     private readonly string quotaDsn;
     private readonly string dummyPhc;
-    private readonly SemaphoreSlim requestSlots = new(8, 8);
-    private int queuedRequests;
+    // Fixed local bulkheads. Keep the previous total of eight concurrent
+    // operations and 64 outstanding requests; neither realm can borrow the
+    // other's reserved capacity. No caller-derived queue or dictionary keys.
+    private readonly RealmAdmission tenantAdmission = new(6, 40);
+    private readonly RealmAdmission platformAdmission = new(2, 24);
 
     public MySqlOperationalIdentityFlow(string trustedDsn, byte[] tokenKey,
         byte[] encryptionKey, byte[] loginKey, IOperationalIdentityCrypto crypto, IOperationalPasskeyCrypto passkeys, byte[] mailboxHmacKey)
@@ -111,20 +114,40 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         byte[] mailboxHmacKey,Crecisol.Infrastructure.Authorization.C06ProfilePhotoRestrictionKeys restrictionKeys)=>
         new(trustedDsn,tokenKey,encryptionKey,loginKey,crypto,passkeys,mailboxHmacKey,restrictionKeys);
 
-    public async Task<OperationalIdentityResult> ExecuteAsync(OperationalIdentityRequest request, CancellationToken ct)
+    public Task<OperationalIdentityResult> ExecuteAsync(OperationalIdentityRequest request, CancellationToken ct)
     {
-        if (Interlocked.Increment(ref queuedRequests) > 64)
+        // The operation comes from the server's closed route mapping, not
+        // the JSON body. Reject a wrong platform host before reserving capacity.
+        // The locked catalog and authorization checks in ExecuteCoreAsync
+        // remain authoritative; admission is never a grant.
+        var isPlatform = request.Operation.StartsWith("platform/", StringComparison.Ordinal);
+        if (isPlatform && request.Host != "platform-admin.example.test")
+            return Task.FromResult(new OperationalIdentityResult(false));
+        return (isPlatform ? platformAdmission : tenantAdmission).RunAsync(this, request, ct);
+    }
+
+    private sealed class RealmAdmission(int concurrent, int maximumOutstanding)
+    {
+        private readonly SemaphoreSlim slots = new(concurrent, concurrent);
+        private int outstanding;
+
+        public async Task<OperationalIdentityResult> RunAsync(MySqlOperationalIdentityFlow owner,
+            OperationalIdentityRequest request, CancellationToken ct)
         {
-            Interlocked.Decrement(ref queuedRequests);
-            return new(false);
+            ct.ThrowIfCancellationRequested();
+            if (Interlocked.Increment(ref outstanding) > maximumOutstanding)
+            {
+                Interlocked.Decrement(ref outstanding);
+                return new(false);
+            }
+            try
+            {
+                await slots.WaitAsync(ct);
+                try { return await owner.ExecuteCoreAsync(request, ct); }
+                finally { slots.Release(); }
+            }
+            finally { Interlocked.Decrement(ref outstanding); }
         }
-        try
-        {
-            await requestSlots.WaitAsync(ct);
-            try { return await ExecuteCoreAsync(request, ct); }
-            finally { requestSlots.Release(); }
-        }
-        finally { Interlocked.Decrement(ref queuedRequests); }
     }
 
     private async Task<OperationalIdentityResult> ExecuteCoreAsync(OperationalIdentityRequest request, CancellationToken ct)

@@ -133,6 +133,82 @@ Need(await Count(1,"c05_identity_attempt_quota")==rows&&await Counter(1,"tenant"
 Need(await Scalar("SELECT COUNT(*) FROM c05_platform_attempt_quota")==364,
     "exact aggregate and peer cardinality over two windows");
 Need(await Scalar("SELECT "+Seconds+" DIV 60")==platformWindow,"platform assertions within its own real DB minute");
+// The real product admission queues are tested with a DB lock, not a
+// parallel limiter or a timing-only guess. Each held transaction blocks just
+// one realm's aggregate before the other realm is exercised.
+long bulkheadWindow=await FreshWindow(platformWindow);
+Task<OperationalIdentityResult> TenantRequest(string p,CancellationToken token)=>
+    flow.ExecuteAsync(new(B,p,"terms",fields,null),token);
+Task<OperationalIdentityResult> PlatformRequest(string p,CancellationToken token)=>
+    flow.ExecuteAsync(new("platform-admin.example.test",p,"platform/sessions",fields,null),token);
+async Task HoldAggregate(MySqlConnection db,MySqlTransaction tx,bool platform)
+{
+    var sql=platform
+        ? "INSERT INTO c05_platform_attempt_quota(bucket_hmac,window_utc,attempts) VALUES(@h,@w,0) ON DUPLICATE KEY UPDATE attempts=attempts"
+        : "INSERT INTO c05_identity_attempt_quota(tenant_id,bucket_hmac,window_utc,attempts) VALUES(@t,@h,@w,0) ON DUPLICATE KEY UPDATE attempts=attempts";
+    await using var command=new MySqlCommand(sql,db,tx);
+    if(!platform)command.Parameters.AddWithValue("@t",Tenant(2));
+    command.Parameters.AddWithValue("@h",platform?Hash("C05/platform-quota:","ingress:platform"):Hash("C05/quota:","tenant"));
+    command.Parameters.AddWithValue("@w",bulkheadWindow);
+    await command.ExecuteNonQueryAsync(ct);
+}
+var tenantHeld=new List<Task<OperationalIdentityResult>>();
+await using(var holder=new MySqlConnection(dsn))
+{
+    await holder.OpenAsync(ct);
+    await using var tx=await holder.BeginTransactionAsync(ct);
+    await HoldAggregate(holder,tx,false);
+    for(int j=0;j<39;j++)tenantHeld.Add(TenantRequest(peer,ct));
+    using var cancellation=CancellationTokenSource.CreateLinkedTokenSource(ct);
+    var cancelable=TenantRequest(peer,cancellation.Token);
+    Need(tenantHeld.All(x=>!x.IsCompleted)&&!cancelable.IsCompleted,"tenant forty outstanding under real lock");
+    var overflow=TenantRequest(peer,ct);
+    Need(overflow.IsCompletedSuccessfully&&!(await overflow).Allowed,"tenant forty-first fails closed before DB");
+    cancellation.Cancel();
+    try
+    {
+        await cancelable.WaitAsync(TimeSpan.FromSeconds(3),ct);
+        throw new InvalidOperationException("Queued tenant request ignored cancellation.");
+    }
+    catch(OperationCanceledException) when(cancellation.IsCancellationRequested&&!ct.IsCancellationRequested)
+    {
+        Need(true,"queued cancellation returned its outstanding reservation");
+    }
+    tenantHeld.Add(TenantRequest(peer,ct));
+    Need(!tenantHeld[^1].IsCompleted,"replacement tenant request accepted into freed queue space");
+    var overflowAgain=TenantRequest(peer,ct);
+    Need(overflowAgain.IsCompletedSuccessfully&&!(await overflowAgain).Allowed,"tenant queue remains bounded after cancellation");
+    var other=await PlatformRequest(peer,ct).WaitAsync(TimeSpan.FromSeconds(5),ct);
+    Need(!other.Allowed&&await PlatformCounter("ingress:platform",bulkheadWindow)==1&&
+         tenantHeld.All(x=>!x.IsCompleted),"platform completes quota reservation while all tenant requests are held");
+    await tx.CommitAsync(ct);
+}
+Need((await Task.WhenAll(tenantHeld)).All(x=>x.Allowed),"all forty tenant requests drain after real lock release");
+var platformHeld=new List<Task<OperationalIdentityResult>>();
+await using(var holder=new MySqlConnection(dsn))
+{
+    await holder.OpenAsync(ct);
+    await using var tx=await holder.BeginTransactionAsync(ct);
+    await HoldAggregate(holder,tx,true);
+    for(int j=0;j<24;j++)platformHeld.Add(PlatformRequest(peer,ct));
+    Need(platformHeld.All(x=>!x.IsCompleted),"platform twenty-four outstanding under real lock");
+    var overflow=PlatformRequest(peer,ct);
+    Need(overflow.IsCompletedSuccessfully&&!(await overflow).Allowed,"platform twenty-fifth fails closed before DB");
+    var wrongHost=flow.ExecuteAsync(new(B,peer,"platform/sessions",fields,null),ct);
+    Need(wrongHost.IsCompletedSuccessfully&&!(await wrongHost).Allowed,"wrong platform host denied before queue");
+    var other=await TenantRequest(Distinct(500),ct).WaitAsync(TimeSpan.FromSeconds(5),ct);
+    Need(other.Allowed&&platformHeld.All(x=>!x.IsCompleted),"tenant completes real terms while platform requests are held");
+    await tx.CommitAsync(ct);
+}
+Need((await Task.WhenAll(platformHeld)).All(x=>!x.Allowed),"drained platform requests cannot grant authentication");
+Need(await PlatformCounter("ingress:platform",bulkheadWindow)==25&&
+     await PlatformCounter("peer:"+peer,bulkheadWindow)==25,"platform only charges requests admitted to bounded queue");
+Need(await Scalar("SELECT COALESCE(MAX(attempts),0) FROM c05_identity_attempt_quota WHERE tenant_id=@t AND bucket_hmac=@h AND window_utc=@w",
+    ("t",Tenant(2)),("h",Hash("C05/quota:","tenant")),("w",bulkheadWindow))==41,"tenant only charges admitted, uncancelled requests");
+Need(await Scalar("SELECT COUNT(*) FROM c05_identity_attempt_quota")==672&&
+     await Scalar("SELECT COUNT(*) FROM c05_platform_attempt_quota")==366&&
+     await Scalar("SELECT COUNT(*) FROM c05_identity_abuse_signal")==3,"bounded queues preserve exact prior and new ledger cardinalities");
+Need(await Scalar("SELECT "+Seconds+" DIV 60")==bulkheadWindow,"bulkhead assertions within a fresh DB minute");
 CryptographicOperations.ZeroMemory(key);
 Console.WriteLine($"PASS C07 I19 runtime: {checks} assertions; real product terms/platform quotas, real C05 schema and role; no authentication grant.");
 
