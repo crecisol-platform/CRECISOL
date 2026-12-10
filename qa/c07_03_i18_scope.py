@@ -8,14 +8,14 @@ import json
 ROOT=Path(__file__).resolve().parents[1]
 BASE="81aa163295f4da95aaff1cf5ffd89afdd6d07b02"
 TREE="0ee7046ade02d3657b5795b221de6fcca0ad65eb"
-PATHS=set(["qa/c07_03_i18_history.py","qa/c07_03_i18_scope.py","docs/c07/C07_03_I18_HISTORIAL_ENTREGA.md",".github/workflows/c07-03-i18-history.yml"])
+PATHS=set(["qa/c07_03_i18_history.py","qa/c07_03_i18_scope.py","docs/c07/C07_03_I18_HISTORIAL_ENTREGA.md",".github/workflows/c07-03-i18-history.yml","qa/c07_03_i18_dependency_detail.py"])
 def need(ok,why):
     if not ok: raise AssertionError("I18 NO-GO: "+why)
 def git(*args):
     return subprocess.check_output(["git",*args],cwd=ROOT,text=True).strip()
 def scope(lines):
     expected={"A\t"+p for p in PATHS}
-    need(len(lines)==len(expected) and set(lines)==expected,"exact four new I18 files")
+    need(len(lines)==len(expected) and set(lines)==expected,"exact five new I18 files")
 def main():
     need(len(sys.argv)==2 and sys.argv[1] in ("A","B","C"),"audit")
     need(git("rev-parse",BASE+"^{tree}")==TREE and git("merge-base",BASE,"HEAD")==BASE,"I17 approved ancestor")

@@ -4,6 +4,7 @@ on:
     branches: [dev]
     paths:
       - 'qa/c07_03_i18_history.py'
+      - 'qa/c07_03_i18_dependency_detail.py'
       - 'qa/c07_03_i18_scope.py'
       - 'docs/c07/C07_03_I18_HISTORIAL_ENTREGA.md'
       - '.github/workflows/c07-03-i18-history.yml'
@@ -11,6 +12,7 @@ on:
     branches: [dev]
     paths:
       - 'qa/c07_03_i18_history.py'
+      - 'qa/c07_03_i18_dependency_detail.py'
       - 'qa/c07_03_i18_scope.py'
       - 'docs/c07/C07_03_I18_HISTORIAL_ENTREGA.md'
       - '.github/workflows/c07-03-i18-history.yml'
@@ -39,6 +41,7 @@ jobs:
           fetch-depth: 0
       - run: python3 qa/c07_03_i18_scope.py B
       - run: python3 qa/c07_03_i18_history.py self-test
+      - run: python3 qa/c07_03_i18_dependency_detail.py self-test
       - run: python3 qa/c07_03_i18_history.py scan
   b-dependencies:
     name: B | Refresh real npm SBOM and NuGet vulnerability reports
@@ -64,6 +67,7 @@ jobs:
           dotnet list backend/src/Crecisol.Api/Crecisol.Api.csproj package --include-transitive --format json --no-restore > "$RUNNER_TEMP/c07-nuget-inventory.json"
           dotnet list backend/src/Crecisol.Api/Crecisol.Api.csproj package --vulnerable --include-transitive --format json --no-restore > "$RUNNER_TEMP/c07-nuget-audit.json"
           python3 qa/c07_03_i08_audit.py dependencies "$RUNNER_TEMP/c07-npm-sbom.json" "$RUNNER_TEMP/c07-npm-audit.json" "$RUNNER_TEMP/c07-nuget-inventory.json" "$RUNNER_TEMP/c07-nuget-audit.json"
+          python3 qa/c07_03_i18_dependency_detail.py "$RUNNER_TEMP/c07-npm-audit.json" frontend/package-lock.json
   c-regression:
     name: C | Original runtime route inventory, API and Angular compilation
     runs-on: ubuntu-24.04
