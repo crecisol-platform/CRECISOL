@@ -1161,3 +1161,7 @@ El squash #239 preservó el árbol aprobado pero no el segundo padre requerido p
 ## Continuidad C07-03 I16 (09-12-2026)
 
 El correctivo del contexto de operador conserva la autoridad C06 y las siete obligaciones sin activación. Las regresiones C06-08/09/10/11 del segundo candidato I16 detectaron que el auditor histórico I10 exigía su antiguo padre de integración y que el alcance nuevo aún no estaba enrutado. I16 declara exactamente nueve rutas y sus modificaciones de auditoría; el enrutador común exige ese delta y reproduce el verificador original I10 B en el árbol inmutable aprobado, además de la verificación histórica C06 existente y los controles de fuentes actuales. Ningún caso, dependencia, grant, migración o workflow de C06 se elimina. No es certificación integral ni activación normativa.
+
+## Continuidad C07-03 I19 — correctivo de producto (10-12-2026)
+
+Se conserva la autoridad de C06, las siete obligaciones no activadas, las pruebas originales y sus artefactos. I19 corrige únicamente el limitador C05 existente y actualiza css-what en el lockfile; no amplía grants, catálogos, rutas ni esquema. El enrutador reconoce su delta exacto y reproduce el auditor I16 en su candidato histórico inmutable, que a su vez reproduce I03/I10. Las invariantes C06 vigentes y sus pruebas de producto siguen ejecutándose. Esta nota no certifica C07-03 ni autoriza el capítulo siguiente.

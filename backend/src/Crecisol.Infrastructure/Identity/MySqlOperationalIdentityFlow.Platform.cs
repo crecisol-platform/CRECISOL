@@ -12,11 +12,17 @@ public sealed partial class MySqlOperationalIdentityFlow
     private async Task<bool> PlatformQuota(string bucket, int limit, CancellationToken ct)
     {
         await using var db = new MySqlConnection(quotaDsn); await db.OpenAsync(ct);
-        await using var tx = await db.BeginTransactionAsync(ct); var u = new Unit(db, tx, ct);
-        var hash = Digest("platform-quota", bucket); var window = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60;
+        await using var tx = await db.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
+        var u = new Unit(db, tx, ct);
+        var hash = Digest("platform-quota", bucket);
+        var window = await QuotaWindow(u);
         await u.Run("INSERT INTO c05_platform_attempt_quota VALUES(@h,@w,1) ON DUPLICATE KEY UPDATE attempts=LEAST(attempts+1,1000)", ("h", hash), ("w", window));
-        var row = await u.One("SELECT attempts FROM c05_platform_attempt_quota WHERE bucket_hmac=@h AND window_utc=@w", ("h", hash), ("w", window));
-        await tx.CommitAsync(ct); return Number(row!, "attempts") <= limit;
+        var row = await u.One("SELECT attempts FROM c05_platform_attempt_quota WHERE bucket_hmac=@h AND window_utc=@w FOR UPDATE", ("h", hash), ("w", window));
+        if (row is null || Number(row, "attempts") is < 1 or > 1000)
+            throw new InvalidOperationException("Invalid platform quota counter.");
+        if (await QuotaWindow(u) != window) return false;
+        await tx.CommitAsync(ct);
+        return Number(row, "attempts") <= limit;
     }
 
     private async Task<OperationalIdentityResult> Platform(Unit u, OperationalIdentityRequest r, CancellationToken ct)
