@@ -12,6 +12,7 @@ export class PlatformIdentityApiService {
   private readonly http = inject(HttpClient);
   private csrf = '';
   private challenge = '';
+  private challengeTimer: ReturnType<typeof setTimeout> | undefined;
   private sessionRevision = 0;
   // Old authorized responses may not restore state after a newer denial.
   private caseRequestRevision = 0;
@@ -90,18 +91,31 @@ export class PlatformIdentityApiService {
     } catch { if (revision === this.sessionRevision) this.clear(); }
     finally { this.restoring.set(false); }
   }
+  private armChallengeTimeout(): void {
+    if (this.challengeTimer !== undefined) clearTimeout(this.challengeTimer);
+    const current = this.captureContext();
+    this.challengeTimer = setTimeout(() => {
+      if (current() && this.state() === 'challenge') this.clear();
+    }, 2 * 60_000);
+  }
   async login(mailbox: string, password: string): Promise<void> {
-    const revision = ++this.sessionRevision;
+    this.clear();
+    const revision = this.sessionRevision;
     const result = await this.post<{ challenge: string }>('login', { mailbox, password });
     if (revision !== this.sessionRevision) return;
+    if (!result || typeof result.challenge !== 'string' || !result.challenge) throw new Error('identity_unavailable');
     this.challenge = result.challenge; this.state.set('challenge');
+    this.armChallengeTimeout();
   }
   async mfa(code: string): Promise<void> {
     const revision = this.sessionRevision, challenge = this.challenge;
+    if (!challenge || this.state() !== 'challenge') throw new Error('identity_unavailable');
     const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('mfa', { challenge, code });
     if (revision !== this.sessionRevision || challenge !== this.challenge) return;
     try { this.sessionWindow.establishReceipt(result); }
     catch (error) { this.clear(); throw error; }
+    if (this.challengeTimer !== undefined) clearTimeout(this.challengeTimer);
+    this.challengeTimer = undefined;
     this.challenge = ''; this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); this.state.set('authenticated');
   }
   async lookup(caseId: string): Promise<void> {
@@ -372,6 +386,8 @@ export class PlatformIdentityApiService {
     this.operatorRecoverySeed.set(''); this.operatorRecoveryQr.set('');
   }
   clear(): void {
+    if (this.challengeTimer !== undefined) clearTimeout(this.challengeTimer);
+    this.challengeTimer = undefined;
     this.sessionEndedNotice.set(false);
     ++this.sessionRevision;
     ++this.caseRequestRevision;

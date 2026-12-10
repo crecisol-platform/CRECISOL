@@ -315,8 +315,18 @@ export class IdentityApiService {
     }
   }
 
+  private armChallengeTimeout(): void {
+    if (this.challengeTimer !== undefined) clearTimeout(this.challengeTimer);
+    const current = this.captureContext();
+    this.challengeTimer = setTimeout(() => {
+      if (current() && this.state() === 'challenge') this.clear();
+    }, 5 * 60_000);
+  }
+
   async beginLogin(mailbox: string, password: string): Promise<void> {
-    const revision = ++this.sessionRevision;
+    // A new authentication attempt discards the preceding local context.
+    this.clear();
+    const revision = this.sessionRevision;
     let receipt: LoginReceipt;
     try {
       receipt = await this.post<LoginReceipt>('login', { mailbox, password }, false);
@@ -324,20 +334,20 @@ export class IdentityApiService {
       password = '';
     }
     if (revision !== this.sessionRevision) return;
-    if (!receipt.stepUpRequired || !receipt.challenge || receipt.sessionToken) {
+    if (!receipt || !receipt.stepUpRequired || typeof receipt.challenge !== 'string' || !receipt.challenge || receipt.sessionToken) {
       this.clear();
       throw new Error('identity_unavailable');
     }
     this.challengeValue = receipt.challenge;
     this.enrollmentRequired.set(receipt.enrollmentRequired === true);
     this.stateValue.set('challenge');
-    this.challengeTimer = setTimeout(() => this.clear(), 5 * 60_000);
+    this.armChallengeTimeout();
   }
 
   async verifyMfa(code: string): Promise<void> {
     const revision = this.sessionRevision;
     const challenge = this.challengeValue;
-    if (!challenge) throw new Error('identity_unavailable');
+    if (!challenge || this.state() !== 'challenge') throw new Error('identity_unavailable');
     const result = await this.post<MfaReceipt>('mfa/verify', { challenge, code }, false);
     if (revision !== this.sessionRevision || challenge !== this.challengeValue) return;
     this.acceptSession(result);
@@ -361,9 +371,11 @@ export class IdentityApiService {
   }
 
   async loginPasskey(): Promise<void> {
+    this.clear();
     const revision = this.sessionRevision;
     const options = await this.post<{ challenge: string; publicKey: PublicKeyCredentialRequestOptionsJSON }>('passkeys/options', {}, false);
     if (revision !== this.sessionRevision) return;
+    if (!options || typeof options.challenge !== 'string' || !options.challenge) throw new Error('identity_unavailable');
     const credential = await navigator.credentials.get({
       publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey)
     }) as PublicKeyCredential | null;
@@ -470,7 +482,7 @@ export class IdentityApiService {
     this.challengeValue = result.challenge;
     this.enrollmentRequired.set(true);
     this.stateValue.set('challenge');
-    this.challengeTimer = setTimeout(() => this.clear(), 5 * 60_000);
+    this.armChallengeTimeout();
   }
 
   async requestMailbox(mailbox: string, code: string): Promise<void> {
