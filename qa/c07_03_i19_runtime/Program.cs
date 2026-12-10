@@ -21,7 +21,7 @@ void Need(bool ok,string label)
 byte[] Hash(string prefix,string value)=>HMACSHA256.HashData(key,Encoding.UTF8.GetBytes(prefix+value));
 byte[] Tenant(int n)=>Convert.FromHexString(n.ToString("x32"));
 var fields=new Dictionary<string,string>();
-using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(3));
+using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(5));
 var ct=timeout.Token;
 async Task<long> Scalar(string sql,params (string,object)[] parameters)
 {
@@ -31,12 +31,12 @@ async Task<long> Scalar(string sql,params (string,object)[] parameters)
     return Convert.ToInt64(await q.ExecuteScalarAsync(ct));
 }
 const string Seconds="TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',UTC_TIMESTAMP(6))";
-async Task<long> FreshWindow()
+async Task<long> FreshWindow(long after=-1)
 {
     while(true)
     {
         long seconds=await Scalar("SELECT "+Seconds);
-        if(seconds%60<=8)return seconds/60;
+        if(seconds/60>after&&seconds%60<=8)return seconds/60;
         await Task.Delay(200,ct);
     }
 }
@@ -97,9 +97,44 @@ var denied=await flow.ExecuteAsync(new("platform-admin.example.test",peer,"platf
 Need(!denied.Allowed,"platform no session denied");
 Need(await Scalar("SELECT COUNT(*) FROM c05_platform_attempt_quota WHERE bucket_hmac=@h AND window_utc=@w AND attempts=1",
     ("h",Hash("C05/platform-quota:","peer:"+peer)),("w",window))==1,"platform uses same trusted DB minute and separate ledger");
-Need(await Scalar("SELECT "+Seconds+" DIV 60")==window,"all exact assertions within one real DB minute");
+Need(await Scalar("SELECT "+Seconds+" DIV 60")==window,"tenant assertions within one real DB minute");
+async Task<long> PlatformCounter(string bucket,long w)=>
+    await Scalar("SELECT COALESCE(MAX(attempts),0) FROM c05_platform_attempt_quota WHERE bucket_hmac=@h AND window_utc=@w",
+        ("h",Hash("C05/platform-quota:",bucket)),("w",w));
+async Task<long> PlatformRows(long w)=>
+    await Scalar("SELECT COUNT(*) FROM c05_platform_attempt_quota WHERE window_utc=@w",("w",w));
+async Task PlatformCohort(IEnumerable<string> peers)
+{
+    foreach(var group in peers.Chunk(20))
+    {
+        var outcomes=await Task.WhenAll(group.Select(p=>flow.ExecuteAsync(new("platform-admin.example.test",p,"platform/sessions",fields,null),ct)));
+        if(outcomes.Any(x=>x.Allowed))throw new InvalidOperationException("Anonymous platform request unexpectedly authorized.");
+    }
+}
+Need(await PlatformCounter("ingress:platform",window)==1&&await PlatformRows(window)==2,
+    "first platform ingress reserves peer and aggregate independently");
+long platformWindow=await FreshWindow(window);
+Need(await PlatformRows(platformWindow)==0,"fresh DB platform minute has no previous counters");
+await PlatformCohort(Enumerable.Repeat(peer,41));
+Need(await PlatformCounter("peer:"+peer,platformWindow)==41&&
+     await PlatformCounter("ingress:platform",platformWindow)==40&&await PlatformRows(platformWindow)==2,
+    "platform peer denial does not charge aggregate");
+await PlatformCohort(Enumerable.Range(0,380).Select(Distinct));
+Need(await PlatformCounter("ingress:platform",platformWindow)==420&&await PlatformRows(platformWindow)==362,
+    "distributed platform peers cannot allocate beyond aggregate ingress budget");
+await PlatformCohort(Enumerable.Range(400,20).Select(Distinct));
+Need(await PlatformCounter("ingress:platform",platformWindow)==440&&await PlatformRows(platformWindow)==362,
+    "exhausted platform creates no new peer rows");
+Need(await PlatformCounter("peer:"+Distinct(400),platformWindow)==0,
+    "post-exhaustion peer digest not inserted");
+Need(await Count(1,"c05_identity_attempt_quota")==rows&&await Counter(1,"tenant")==440&&
+     await Counter(2,"tenant")==10&&await Counter(3,"tenant")==40,
+    "platform quota does not alter prior tenant ledgers");
+Need(await Scalar("SELECT COUNT(*) FROM c05_platform_attempt_quota")==364,
+    "exact aggregate and peer cardinality over two windows");
+Need(await Scalar("SELECT "+Seconds+" DIV 60")==platformWindow,"platform assertions within its own real DB minute");
 CryptographicOperations.ZeroMemory(key);
-Console.WriteLine($"PASS C07 I19 runtime: {checks} assertions; real product terms/quotas, real C05 schema and role; 501 tenant requests plus platform, no authentication grant.");
+Console.WriteLine($"PASS C07 I19 runtime: {checks} assertions; real product terms/platform quotas, real C05 schema and role; no authentication grant.");
 
 sealed class NoAuthentication : IOperationalIdentityCrypto
 {

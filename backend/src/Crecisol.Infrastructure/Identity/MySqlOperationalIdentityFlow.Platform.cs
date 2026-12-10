@@ -9,25 +9,77 @@ public sealed partial class MySqlOperationalIdentityFlow
 {
     // Realm boundaries are verified server-side before a tenant catalog lookup.
     // No tenant role, membership, session, or claim can act as an operator.
+    private const int PlatformIngressMaximum = 400;
+    private const int PlatformPeerMaximum = 40;
+    private const string PlatformIngressBucket = "ingress:platform";
+
+    // Separate local platform budget: lock the aggregate before peer rows.
+    // Exhausted ingress cannot allocate another peer digest.
+    private async Task<bool> ReservePlatformIngress(string peer, CancellationToken ct)
+    {
+        await using var db = new MySqlConnection(quotaDsn); await db.OpenAsync(ct);
+        await using var tx = await db.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
+        var u = new Unit(db, tx, ct);
+        var window = await QuotaWindow(u);
+        var aggregate = Digest("platform-quota", PlatformIngressBucket);
+        await u.Run("""
+            INSERT INTO c05_platform_attempt_quota(bucket_hmac,window_utc,attempts)
+            VALUES(@h,@w,0) ON DUPLICATE KEY UPDATE attempts=attempts
+            """, ("h", aggregate), ("w", window));
+        var row = await u.One("""
+            SELECT attempts FROM c05_platform_attempt_quota
+            WHERE bucket_hmac=@h AND window_utc=@w FOR UPDATE
+            """, ("h", aggregate), ("w", window));
+        if (row is null || Number(row, "attempts") is < 0 or > 1000)
+            throw new InvalidOperationException("Invalid platform ingress counter.");
+        if (await QuotaWindow(u) != window) return false;
+        bool allowed;
+        if (Number(row, "attempts") >= PlatformIngressMaximum)
+        {
+            await ReservePlatformBucket(u, PlatformIngressBucket, PlatformIngressMaximum, window);
+            allowed = false;
+        }
+        else
+        {
+            allowed = await ReservePlatformBucket(u, "peer:" + peer, PlatformPeerMaximum, window) &&
+                await ReservePlatformBucket(u, PlatformIngressBucket, PlatformIngressMaximum, window);
+        }
+        if (await QuotaWindow(u) != window) return false;
+        await tx.CommitAsync(ct);
+        return allowed;
+    }
+
     private async Task<bool> PlatformQuota(string bucket, int limit, CancellationToken ct)
     {
         await using var db = new MySqlConnection(quotaDsn); await db.OpenAsync(ct);
         await using var tx = await db.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
         var u = new Unit(db, tx, ct);
-        var hash = Digest("platform-quota", bucket);
         var window = await QuotaWindow(u);
-        await u.Run("INSERT INTO c05_platform_attempt_quota VALUES(@h,@w,1) ON DUPLICATE KEY UPDATE attempts=LEAST(attempts+1,1000)", ("h", hash), ("w", window));
-        var row = await u.One("SELECT attempts FROM c05_platform_attempt_quota WHERE bucket_hmac=@h AND window_utc=@w FOR UPDATE", ("h", hash), ("w", window));
-        if (row is null || Number(row, "attempts") is < 1 or > 1000)
-            throw new InvalidOperationException("Invalid platform quota counter.");
+        var allowed = await ReservePlatformBucket(u, bucket, limit, window);
         if (await QuotaWindow(u) != window) return false;
         await tx.CommitAsync(ct);
+        return allowed;
+    }
+
+    private async Task<bool> ReservePlatformBucket(Unit u, string bucket, int limit, long window)
+    {
+        var hash = Digest("platform-quota", bucket);
+        await u.Run("""
+            INSERT INTO c05_platform_attempt_quota(bucket_hmac,window_utc,attempts)
+            VALUES(@h,@w,1) ON DUPLICATE KEY UPDATE attempts=LEAST(attempts+1,1000)
+            """, ("h", hash), ("w", window));
+        var row = await u.One("""
+            SELECT attempts FROM c05_platform_attempt_quota
+            WHERE bucket_hmac=@h AND window_utc=@w FOR UPDATE
+            """, ("h", hash), ("w", window));
+        if (row is null || Number(row, "attempts") is < 1 or > 1000)
+            throw new InvalidOperationException("Invalid platform quota counter.");
         return Number(row, "attempts") <= limit;
     }
 
     private async Task<OperationalIdentityResult> Platform(Unit u, OperationalIdentityRequest r, CancellationToken ct)
     {
-        if (!await PlatformQuota("peer:" + r.Peer, 40, ct)) return new(false);
+        if (!await ReservePlatformIngress(r.Peer, ct)) return new(false);
         if (r.Operation.StartsWith("platform/operator-recovery/", StringComparison.Ordinal) || r.Operation == "platform/incidents/report")
             return await PlatformOperatorRecovery(u, r, ct);
         if (r.Operation == "platform/login")

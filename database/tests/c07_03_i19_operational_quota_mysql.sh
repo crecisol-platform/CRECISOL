@@ -54,4 +54,5 @@ export C07_I19_DSN="Server=127.0.0.1;Port=$port;Database=crecisol_c05;User ID=c0
 dotnet run --no-build -c Release --project "$ROOT/qa/c07_03_i19_runtime/Crecisol.C07OperationalQuota.Tests.csproj"
 [[ "$(sql 'SELECT COUNT(*) FROM c05_identity_abuse_signal')" == 3 ]]
 [[ "$(sql 'SELECT COUNT(*) FROM c05_identity_attempt_quota')" == 667 ]]
-echo 'PASS I19 independent SQL: exact 667 counters and three signals; disposable real schema'
+[[ "$(sql 'SELECT COUNT(*) FROM c05_platform_attempt_quota')" == 364 ]]
+echo 'PASS I19 independent SQL: exact 667 tenant counters, three signals and 364 platform counters; disposable real schema'
