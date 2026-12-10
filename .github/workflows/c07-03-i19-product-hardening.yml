@@ -74,6 +74,24 @@ jobs:
       - run: dotnet build qa/c07_03_i19_runtime/Crecisol.C07OperationalQuota.Tests.csproj -c Release --nologo -warnaserror
       - run: bash -n database/tests/c07_03_i19_operational_quota_mysql.sh
       - run: bash database/tests/c07_03_i19_operational_quota_mysql.sh
+  c-history:
+    name: C | Original I13 historical provenance in clean checkout
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Confirm exact event SHA, complete I13 ancestry and original audit
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse --is-shallow-repository
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git merge-base --is-ancestor ce6eb3ce1d562a1850b559d1b46682fc76beed83 HEAD
+          python3 qa/c07_03_i13_scope.py C
   c-delivery:
     name: C | Official npm integrity, patched audit, Angular and Chromium
     runs-on: ubuntu-24.04
@@ -101,10 +119,4 @@ jobs:
           npx playwright install chromium
           npx playwright test tests/c07-incident-session-isolation.spec.ts tests/c07-operator-context-races.spec.ts tests/c07-tenant-context-races.spec.ts tests/c07-browser-session-window.spec.ts tests/c07-session-receipts.spec.ts tests/c07-authentication-attempts.spec.ts tests/c07-operator-case-context.spec.ts --workers=1 --reporter=line
         working-directory: frontend
-      - name: Confirm complete I13 ancestry and run original audit
-        run: |
-          git rev-parse HEAD
-          test "$(git rev-parse --is-shallow-repository)" = false
-          git merge-base --is-ancestor ce6eb3ce1d562a1850b559d1b46682fc76beed83 HEAD
-          python3 qa/c07_03_i13_scope.py C
       - run: dotnet build backend/src/Crecisol.Api/Crecisol.Api.csproj -c Release --nologo -warnaserror
