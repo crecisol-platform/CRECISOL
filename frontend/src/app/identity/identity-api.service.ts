@@ -64,6 +64,7 @@ export class IdentityApiService {
   readonly idleMinutes = signal(30);
   private activityLastSent = 0;
   private activityInFlight = false;
+  private activityRequestRevision = 0;
 
   readonly state = this.stateValue.asReadonly();
   readonly restoring = signal(true);
@@ -79,17 +80,24 @@ export class IdentityApiService {
     }
     void this.restore();
   }
+  private resetActivityRequest(): void {
+    ++this.activityRequestRevision;
+    this.activityInFlight = false;
+  }
+
   private onRealActivity(): void {
     if (this.state() !== 'authenticated' || this.activityInFlight ||
         Date.now() - this.activityLastSent < 60_000) return;
     this.activityLastSent = Date.now(); this.activityInFlight = true;
-    const current = this.captureContext();
+    const current = this.captureContext(), request = ++this.activityRequestRevision;
     void this.post('sessions/keepalive', {}).catch((error: unknown) => {
-      // A late 401 from an older cookie may not close a newer authenticated session.
-      if (current() && error instanceof HttpErrorResponse && error.status === 401) {
+      // Only the current activity request can terminate its browser context.
+      if (request === this.activityRequestRevision && current() && error instanceof HttpErrorResponse && error.status === 401) {
         this.clear(); this.sessionEndedNotice.set(true);
       }
-    }).finally(() => { this.activityInFlight = false; });
+    }).finally(() => {
+      if (request === this.activityRequestRevision) this.activityInFlight = false;
+    });
   }
 
   private async restore(): Promise<void> {
@@ -446,6 +454,7 @@ export class IdentityApiService {
     try { this.sessionWindow.establishReceipt(result); }
     catch (error) { this.clear(); throw error; }
     const restricted = this.photoRestrictionKnown();
+    this.resetActivityRequest();
     this.csrfValue = result.csrfToken;
     ++this.pendingRequestRevision;
     this.pendingMemberships.set([]); this.pendingNextCursor.set(null);
@@ -849,6 +858,7 @@ export class IdentityApiService {
   clear(): void {
     this.sessionEndedNotice.set(false);
     ++this.sessionRevision;
+    this.resetActivityRequest();
     this.delegationContextValue.update(v => v + 1);
     ++this.pendingRequestRevision;
     ++this.enrollmentRevision;

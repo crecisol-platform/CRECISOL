@@ -24,6 +24,7 @@ export class PlatformIdentityApiService {
   readonly sessionPolicy = signal<{ idleMinutes: number; revision: number; canManage: boolean } | null>(null);
   private activityLastSent = 0;
   private activityInFlight = false;
+  private activityRequestRevision = 0;
   readonly state = signal<'anonymous' | 'challenge' | 'authenticated'>('anonymous');
   readonly restoring = signal(true);
   // In-memory, unprivileged notice for revoked/expired operator sessions only.
@@ -69,16 +70,24 @@ export class PlatformIdentityApiService {
     }
     void this.restore();
   }
+  private resetActivityRequest(): void {
+    ++this.activityRequestRevision;
+    this.activityInFlight = false;
+  }
+
   private onRealActivity(): void {
     if (this.state() !== 'authenticated' || this.activityInFlight ||
         Date.now() - this.activityLastSent < 60_000) return;
     this.activityLastSent = Date.now(); this.activityInFlight = true;
-    const revision = this.sessionRevision;
+    const current = this.captureContext(), request = ++this.activityRequestRevision;
     void this.post('sessions/keepalive', {}).catch((error: unknown) => {
-      if (revision === this.sessionRevision && error instanceof HttpErrorResponse && error.status === 401) {
+      // Only the current activity request can terminate its browser context.
+      if (request === this.activityRequestRevision && current() && error instanceof HttpErrorResponse && error.status === 401) {
         this.clear(); this.sessionEndedNotice.set(true);
       }
-    }).finally(() => { this.activityInFlight = false; });
+    }).finally(() => {
+      if (request === this.activityRequestRevision) this.activityInFlight = false;
+    });
   }
   private async restore(): Promise<void> {
     const revision = this.sessionRevision;
@@ -169,22 +178,22 @@ export class PlatformIdentityApiService {
     finally { this.restoring.set(false); }
   }
   async loadProfile(): Promise<void> {
-    const revision = this.sessionRevision, request = ++this.profileRequestRevision;
+    const current = this.captureContext(), request = ++this.profileRequestRevision;
     this.profile.set(null); this.photo.set(''); this.profileLoaded.set(false);
     try {
       const profile = await this.post<{ displayName: string; language: string; timeZone: string; hasPhoto: boolean }>('profile/read', {});
-      if (revision !== this.sessionRevision || request !== this.profileRequestRevision ||
+      if (!current() || request !== this.profileRequestRevision ||
           this.state() !== 'authenticated') return;
       if (profile.hasPhoto) {
         const photo = await this.post<{ png: string }>('profile/photo', {});
-        if (revision !== this.sessionRevision || request !== this.profileRequestRevision ||
+        if (!current() || request !== this.profileRequestRevision ||
             this.state() !== 'authenticated') return;
         if (!/^[A-Za-z0-9+/=]+$/.test(photo.png) || photo.png.length > 32768) throw new Error('identity_unavailable');
         this.photo.set('data:image/png;base64,' + photo.png);
       }
       this.profile.set(profile); this.profileLoaded.set(true);
     } catch (error) {
-      if (revision === this.sessionRevision && request === this.profileRequestRevision) {
+      if (current() && request === this.profileRequestRevision) {
         this.profile.set(null); this.photo.set(''); this.profileLoaded.set(false);
       }
       throw error;
@@ -211,62 +220,62 @@ export class PlatformIdentityApiService {
     if (current()) await this.loadProfile();
   }
   async loadAbuse(): Promise<void> {
-    const revision = this.sessionRevision, request = ++this.abuseRequestRevision;
+    const current = this.captureContext(), request = ++this.abuseRequestRevision;
     this.abuse.set([]); this.abuseLoaded.set(false);
     try {
       const result = await this.post<{ signals: Array<{ kind: string; count: number }> }>('abuse-summary', {});
-      if (revision === this.sessionRevision && request === this.abuseRequestRevision &&
+      if (current() && request === this.abuseRequestRevision &&
           this.state() === 'authenticated') {
         this.abuse.set(Array.isArray(result.signals) ? result.signals : []);
         this.abuseLoaded.set(true);
       }
     } catch (error) {
-      if (revision === this.sessionRevision && request === this.abuseRequestRevision) {
+      if (current() && request === this.abuseRequestRevision) {
         this.abuse.set([]); this.abuseLoaded.set(false);
       }
       throw error;
     }
   }
   async loadSessionPolicy(): Promise<void> {
-    const revision = this.sessionRevision, request = ++this.sessionPolicyRequestRevision;
+    const current = this.captureContext(), request = ++this.sessionPolicyRequestRevision;
     // Never present previous administrator permissions while a fresh policy is unverified.
     this.sessionPolicy.set(null);
     try {
       const policy = await this.post<{ idleMinutes: number; revision: number; canManage: boolean }>('session-policy', {});
-      if (revision === this.sessionRevision && request === this.sessionPolicyRequestRevision &&
+      if (current() && request === this.sessionPolicyRequestRevision &&
           this.state() === 'authenticated') this.sessionPolicy.set(policy);
     } catch (error) {
-      if (revision === this.sessionRevision && request === this.sessionPolicyRequestRevision)
+      if (current() && request === this.sessionPolicyRequestRevision)
         this.sessionPolicy.set(null);
       throw error;
     }
   }
   async updateSessionPolicy(minutes: string, expectedRevision: string, code: string): Promise<void> {
-    const revision = this.sessionRevision, request = ++this.sessionPolicyRequestRevision;
+    const current = this.captureContext(), request = ++this.sessionPolicyRequestRevision;
     try {
       const policy = await this.post<{ idleMinutes: number; revision: number; canManage: boolean }>(
         'session-policy/update', { minutes, expectedRevision, code });
-      if (revision === this.sessionRevision && request === this.sessionPolicyRequestRevision &&
+      if (current() && request === this.sessionPolicyRequestRevision &&
           this.state() === 'authenticated') this.sessionPolicy.set(policy);
     } catch (error) {
       // A revoked role or stale expected revision cannot leave the old edit affordance visible.
-      if (revision === this.sessionRevision && request === this.sessionPolicyRequestRevision)
+      if (current() && request === this.sessionPolicyRequestRevision)
         this.sessionPolicy.set(null);
       throw error;
     }
   }
   async loadSessions(): Promise<void> {
-    const revision = this.sessionRevision, request = ++this.sessionsRequestRevision;
+    const current = this.captureContext(), request = ++this.sessionsRequestRevision;
     this.sessions.set([]); this.sessionsLoaded.set(false);
     try {
       const result = await this.post<{ sessions: Array<{ id: string; device: string; lastSeenAtUtc: string; expiresAtUtc: string }> }>('sessions', {});
-      if (revision === this.sessionRevision && request === this.sessionsRequestRevision &&
+      if (current() && request === this.sessionsRequestRevision &&
           this.state() === 'authenticated') {
         this.sessions.set(Array.isArray(result.sessions) ? result.sessions : []);
         this.sessionsLoaded.set(true);
       }
     } catch (error) {
-      if (revision === this.sessionRevision && request === this.sessionsRequestRevision) {
+      if (current() && request === this.sessionsRequestRevision) {
         this.sessions.set([]); this.sessionsLoaded.set(false);
       }
       throw error;
@@ -278,7 +287,10 @@ export class PlatformIdentityApiService {
     if (!current() || this.state() !== 'authenticated') return;
     try { this.sessionWindow.establishReceipt(result); }
     catch (error) { this.clear(); throw error; }
+    this.resetActivityRequest();
     this.clearCaseResults();
+    ++this.sessionPolicyRequestRevision; this.sessionPolicy.set(null);
+    ++this.abuseRequestRevision; this.abuse.set([]); this.abuseLoaded.set(false);
     this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); await this.loadSessions();
   }
   async revokeSession(sessionId: string): Promise<void> {
@@ -393,6 +405,7 @@ export class PlatformIdentityApiService {
     this.challengeTimer = undefined;
     this.sessionEndedNotice.set(false);
     ++this.sessionRevision;
+    this.resetActivityRequest();
     this.clearCaseResults();
     ++this.sessionsRequestRevision;
     ++this.abuseRequestRevision;
