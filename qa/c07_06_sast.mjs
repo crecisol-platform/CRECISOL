@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
+import { inspectScan, requireComplete, semanticBatches, selfTest as reportSelfTest } from './c07_06_sast_report.mjs';
 function need(v,m){if(!v)throw Error("C07-06 SAST NO-GO: "+m)}
 
 function sourceClass(path){
@@ -48,27 +49,8 @@ function partition(rows){
  return {semantic,genericOnly};
 }
 
-function normalizeScanPath(path){
- need(typeof path==="string","nontext scan path");
- const p=path.replace(/^\/src\//,"").replace(/^\.\//,"");
- need(/^[A-Za-z0-9_. /-]+$/.test(p)&&!p.startsWith("/")&&!p.split("/").some(s=>!s||s===".."||s==="."),"unsafe scan path");
- return p;
-}
-
 function validateScan(report,expected,version,status){
- need(status===0&&report.version===version&&Array.isArray(report.errors)&&report.errors.length===0&&Array.isArray(report.results)&&Array.isArray(report.paths?.scanned),"incomplete, failed or wrong-version scan");
- const paths=new Set(report.paths.scanned.map(normalizeScanPath));
- const wanted=new Set(expected.map(x=>x.path));
- need(wanted.size===expected.length&&paths.size===wanted.size&&[...wanted].every(p=>paths.has(p)),"incomplete target coverage");
- const groups=new Map(expected.map(x=>[x.path,x.group]));
- const findings=report.results.map(r=>{
-  const path=normalizeScanPath(r.path);
-  need(wanted.has(path)&&typeof r.check_id==="string"&&/^[A-Za-z0-9_.-]{1,300}$/.test(r.check_id)&&Number.isSafeInteger(r.start?.line)&&r.start.line>0&&Number.isSafeInteger(r.end?.line)&&r.end.line>=r.start.line,"malformed finding");
-  const severity=r.extra?.severity;
-  need(["ERROR","WARNING","INFO","CRITICAL","HIGH","MEDIUM","LOW","INVENTORY","EXPERIMENT"].includes(severity),"unknown severity");
-  return {rule:r.check_id,path,line:r.start.line,end:r.end.line,severity,group:groups.get(path)};
- });
- return {scanned:paths.size,findings};
+ return requireComplete(inspectScan(report,expected,version,status));
 }
 
 function selfTest(){
@@ -129,21 +111,29 @@ function scan(root,src,ruleDir,localPolicy,expected,reportPath,useUpstream,force
  let report;try{report=JSON.parse(r.stdout)}catch{throw Error('C07-06 SAST NO-GO: scanner did not emit valid JSON, status='+r.status)}
  writeFileSync(reportPath,r.stdout,{mode:0o600});
  console.log('C07-06 scanner receipt status='+r.status+' SHA256='+sha256(r.stdout)+' errors='+String(Array.isArray(report.errors)?report.errors.length:'invalid'));
- if(Array.isArray(report.errors))for(const e of report.errors.slice(0,40)){
-  const kind=String(e.type??e.code??'unknown').replace(/[^A-Za-z0-9_. -]/g,'').slice(0,100);
-  let path='unavailable';try{path=normalizeScanPath(e.path??e.location?.path??e.spans?.[0]?.file)}catch{}
-  console.log('C07-06 scanner error class='+kind+' target='+path);
- }
- return validateScan(report,expected,VERSION,r.status);
+ return inspectScan(report,expected,VERSION,r.status);
 }
 function scanPartition(root,src,rules,localPolicy,genericPolicy,rows,work,label,useUpstream){
  const parts=partition(rows);
  console.log('C07-06 target partition '+label+' all='+rows.length+' semantic='+parts.semantic.length+' generic-only='+parts.genericOnly.length);
- const generic=scan(root,src,rules,genericPolicy,rows,join(work,label+'-generic.json'),false,true);
- const semantic=parts.semantic.length?scan(root,src,rules,localPolicy,parts.semantic,join(work,label+'-semantic.json'),useUpstream,false):{scanned:0,findings:[]};
- const combined=new Map();for(const f of [...generic.findings,...semantic.findings])combined.set(JSON.stringify(f),f);
- console.log('C07-06 partition coverage '+label+' generic='+generic.scanned+'/'+rows.length+' semantic='+semantic.scanned+'/'+parts.semantic.length);
- return {scanned:generic.scanned,semanticScanned:semantic.scanned,findings:[...combined.values()]};
+ const batches=[['generic',rows,genericPolicy,false,true],...semanticBatches(parts.semantic).map(([name,list])=>[name,list,localPolicy,useUpstream,false])];
+ const combined=new Map();let complete=true,scanned=0,semanticScanned=0;
+ for(const [name,list,policyPath,upstream,generic] of batches){
+  try{
+   const result=scan(root,src,rules,policyPath,list,join(work,label+'-'+name+'.json'),upstream,generic);
+   complete=complete&&result.complete;
+   if(generic)scanned=result.scanned;else semanticScanned+=result.scanned;
+   for(const f of result.findings)combined.set(JSON.stringify(f),f);
+   console.log('C07-06 batch '+label+'/'+name+' scanned='+result.scanned+'/'+list.length+' errors='+result.errors.length+' missing='+result.missing.length+' unexpected='+result.unexpected+' duplicates='+result.duplicates+' complete='+result.complete);
+   for(const error of result.errors)console.log('C07-06 scanner error '+JSON.stringify({batch:name,...error}));
+   for(const missing of result.missing)console.log('C07-06 missing target '+missing);
+  }catch{
+   complete=false;
+   console.log('C07-06 batch '+label+'/'+name+' NO-GO: scanner execution or report reconciliation failed');
+  }
+ }
+ console.log('C07-06 partition coverage '+label+' generic='+scanned+'/'+rows.length+' semantic='+semanticScanned+'/'+parts.semantic.length+' complete='+complete);
+ return {complete,scanned,semanticScanned,findings:[...combined.values()]};
 }
 function run(){
  const root=call('git',['rev-parse','--show-toplevel'],process.cwd()).trim();
@@ -193,6 +183,7 @@ function run(){
  for(const [path,data] of Object.entries(samples))writeFileSync(join(fixture,path),data);
  const canaries=Object.keys(samples).map(path=>({path,group:'synthetic-fixture'}));
  const proof=scanPartition(root,fixture,rules,localPolicy,genericPolicy,canaries,work,'canaries',false);
+ need(proof.complete,'incomplete scanner canary coverage');
  const expectedCanaries={'a.ts':'js-dynamic-eval','b.cs':'csharp-process-launch','c.py':'python-dynamic-eval','d.sql':'sql-global-grant','e.yml':'privileged-ci-trigger','f.yml':'privileged-container'};
  for(const [path,id] of Object.entries(expectedCanaries)){
   need(proof.findings.some(r=>r.path===path&&r.rule==='crecisol-c07-'+id)&&proof.findings.some(r=>r.path===path&&r.rule==='crecisol-c07-canary'),'missing scanner canary '+id);
@@ -202,11 +193,16 @@ function run(){
  const result=scanPartition(root,src,rules,localPolicy,genericPolicy,rows,work,'actual',true);
  for(const row of result.findings)console.log('C07-06 SAST candidate '+JSON.stringify(row));
  console.log('C07-06 SAST coverage scanned='+result.scanned+' expected='+rows.length+' candidates='+result.findings.length);
+ const native=spawnSync('python3',['-B',join(root,'qa/c07_06_sast_native.py'),'--run',src,join(work,'targets.json'),work],{cwd:root,encoding:'utf8',timeout:600000,maxBuffer:16*1024*1024});
+ if(native.stdout)process.stdout.write(native.stdout);
+ need(!native.error&&native.status===0,'independent native syntax proof failed');
+ need(result.complete,'incomplete scanner coverage; native syntax is not a SAST substitute');
  need(result.findings.length===0,'untriaged static candidates; review each by rule and path');
  console.log('PASS C07-06 I02 static scan: all selected tracked targets, no untriaged candidates; language and rule limits apply');
 }
 try{
  console.log('PASS C07-06 I02 report oracle: '+selfTest()+' hostile inputs rejected');
+ console.log('PASS C07-06 report and batches: '+reportSelfTest()+' controls');
  const args=process.argv.slice(2);need(args.length===1&&['--self-test','--run'].includes(args[0]),'invalid mode');
  if(args[0]==='--run')run();
 }catch(e){console.error(e instanceof Error&&e.message.startsWith('C07-06 SAST NO-GO:')?e.message:'C07-06 SAST NO-GO: malformed input or scanner failure');process.exitCode=1}
