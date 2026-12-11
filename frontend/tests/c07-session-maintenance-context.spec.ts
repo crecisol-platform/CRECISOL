@@ -207,3 +207,111 @@ test('I23 rotation discards cached operator policy and abuse summary',async({pag
   await expect.poll(async()=>{const v=await view(page);return {policy:v.policy,abuse:v.abuse,loaded:v.abuseLoaded};})
     .toEqual({policy:null,abuse:[],loaded:false});
 });
+
+/** I31: profiles must not retain a previously authorized name or image after denial/rotation. */
+const i31Png='iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUUlEQVR42u3PMQ0AMAgAMJga5CAH+VPBQdI6aFZPXPbiOAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYF9H31nAXDA2Uj3AAAAAElFTkSuQmCC';
+const i31Photo={png:i31Png,mime:'image/png',width:64,height:64};
+const i31Image='data:image/png;base64,'+i31Png;
+type I31Service=Service&{rememberOwnPhotoRestriction(context:number):void;delegationContext():number;photoRestrictionKnown():boolean};
+async function i31View(page:Page,realm:Realm,selector:string){
+  return page.evaluate(({realm,selector})=>{
+    const c=(window as unknown as DebugWindow).ng.getComponent(document.querySelector(selector)!);
+    const s=realm==='tenant'?c.identity:c.platform;
+    return {name:s.profile()?.displayName??'',photo:s.photo(),loaded:realm==='platform'?s.profileLoaded():null};
+  },{realm,selector});
+}
+function i31Load(page:Page,realm:Realm,selector:string){
+  return page.evaluate(async({realm,selector})=>{
+    const c=(window as unknown as DebugWindow).ng.getComponent(document.querySelector(selector)!);
+    try{await (realm==='tenant'?c.identity:c.platform).loadProfile();return true;}catch{return false;}
+  },{realm,selector});
+}
+function i31Rotate(page:Page,realm:Realm,selector:string){
+  return page.evaluate(async({realm,selector})=>{
+    const c=(window as unknown as DebugWindow).ng.getComponent(document.querySelector(selector)!);
+    try{await (realm==='tenant'?c.identity:c.platform).rotateSession();return true;}catch{return false;}
+  },{realm,selector});
+}
+const i31Expected=(realm:Realm,name='',photo='')=>({name,photo,loaded:realm==='platform'?!!name:null});
+async function i31Seed(page:Page,realm:Realm,prefix:string,selector:string){
+  await page.route('**'+prefix+'profile/read',r=>r.fulfill({json:profile('Previous synthetic profile',true)}));
+  await page.route('**'+prefix+'profile/photo',r=>r.fulfill({json:i31Photo}));
+  expect(await i31Load(page,realm,selector)).toBe(true);
+  await expect.poll(()=>i31View(page,realm,selector)).toEqual(i31Expected(realm,'Previous synthetic profile',i31Image));
+}
+for(const realm of ['tenant','platform'] as const){
+  test('I31 '+realm+' denied new read clears previously loaded profile',async({page})=>{
+    const f=await setup(page,realm);await i31Seed(page,realm,f.prefix,f.selector);
+    let seen=false,release!:()=>void;const held=new Promise<void>(r=>release=r);
+    await page.route('**'+f.prefix+'profile/read',async r=>{seen=true;await held;return r.fulfill({status:403,json:{}});});
+    const pending=i31Load(page,realm,f.selector);
+    try{await expect.poll(()=>seen).toBe(true);await expect.poll(()=>i31View(page,realm,f.selector)).toEqual(i31Expected(realm));}
+    finally{release();}
+    expect(await pending).toBe(false);
+    await expect.poll(()=>i31View(page,realm,f.selector)).toEqual(i31Expected(realm));
+  });
+  for(const mode of ['valid','denied','malformed'] as const){
+    test('I31 '+realm+' profile cache on rotation '+mode,async({page})=>{
+      const f=await setup(page,realm);await i31Seed(page,realm,f.prefix,f.selector);
+      await page.route('**'+f.prefix+'sessions/rotate',r=>mode==='denied'?r.fulfill({status:403,json:{}}):r.fulfill({json:{csrfToken:mode==='malformed'?'invalid':'b'.repeat(64),expiresAtUtc:new Date(Date.now()+30*60_000).toISOString(),idleMinutes:30}}));
+      expect(await i31Rotate(page,realm,f.selector)).toBe(mode==='valid');
+      await expect.poll(()=>i31View(page,realm,f.selector)).toEqual(mode==='denied'?i31Expected(realm,'Previous synthetic profile',i31Image):i31Expected(realm));
+      await expect.poll(async()=>(await f.snapshot())?.state).toBe(mode==='malformed'?'anonymous':'authenticated');
+    });
+  }
+  for(const boundary of ['read','photo'] as const)for(const oldFails of [false,true])for(const latestFails of [false,true]){
+    test('I31 '+realm+' profile ownership '+boundary+' '+oldFails+' '+latestFails,async({page})=>{
+      const f=await setup(page,realm);await i31Seed(page,realm,f.prefix,f.selector);
+      let reads=0,photos=0,seen=false,release!:()=>void;const held=new Promise<void>(r=>release=r);
+      await page.route('**'+f.prefix+'profile/read',async r=>{
+        if(++reads===1){if(boundary==='read'){seen=true;await held;if(oldFails)return r.fulfill({status:403,json:{}});}return r.fulfill({json:profile('Obsolete synthetic',true)});}
+        return latestFails?r.fulfill({status:403,json:{}}):r.fulfill({json:profile('Fresh synthetic',false)});
+      });
+      await page.route('**'+f.prefix+'profile/photo',async r=>{
+        photos++;if(boundary==='photo'){seen=true;await held;if(oldFails)return r.fulfill({status:403,json:{}});}
+        return r.fulfill({json:i31Photo});
+      });
+      const old=i31Load(page,realm,f.selector);
+      try{
+        await expect.poll(()=>seen).toBe(true);
+        expect(await i31Load(page,realm,f.selector)).toBe(!latestFails);
+        await expect.poll(()=>i31View(page,realm,f.selector)).toEqual(i31Expected(realm,latestFails?'':'Fresh synthetic'));
+      }finally{release();}
+      expect(await old).toBe(!oldFails);
+      await expect.poll(()=>i31View(page,realm,f.selector)).toEqual(i31Expected(realm,latestFails?'':'Fresh synthetic'));
+      expect(photos).toBe(boundary==='photo'?1:0);
+    });
+  }
+}
+for(const failure of ['denied','mime','width','format'] as const){
+  test('I31 tenant rejected photo preserves only fresh authorized metadata '+failure,async({page})=>{
+    const f=await setup(page,'tenant');await i31Seed(page,'tenant',f.prefix,f.selector);
+    await page.route('**'+f.prefix+'profile/read',r=>r.fulfill({json:profile('Fresh synthetic',true)}));
+    await page.route('**'+f.prefix+'profile/photo',r=>failure==='denied'?r.fulfill({status:403,json:{}}):r.fulfill({json:{...i31Photo,...(failure==='mime'?{mime:'image/jpeg'}:failure==='width'?{width:32}:{png:'?bad?'})}}));
+    expect(await i31Load(page,'tenant',f.selector)).toBe(false);
+    await expect.poll(()=>i31View(page,'tenant',f.selector)).toEqual(i31Expected('tenant','Fresh synthetic'));
+  });
+}
+for(const timing of ['before-read','during-photo'] as const){
+  test('I31 tenant photo restriction '+timing,async({page})=>{
+    const f=await setup(page,'tenant');await i31Seed(page,'tenant',f.prefix,f.selector);
+    const restrict=()=>page.evaluate(()=>{
+      const s=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity as I31Service;
+      s.rememberOwnPhotoRestriction(s.delegationContext());
+    });
+    let seen=false,photos=0,release!:()=>void;const held=new Promise<void>(r=>release=r);
+    await page.route('**'+f.prefix+'profile/read',r=>r.fulfill({json:profile('Fresh synthetic',true)}));
+    await page.route('**'+f.prefix+'profile/photo',async r=>{photos++;seen=true;await held;return r.fulfill({json:i31Photo});});
+    if(timing==='before-read')await restrict();
+    const pending=i31Load(page,'tenant',f.selector);
+    try{if(timing==='during-photo'){await expect.poll(()=>seen).toBe(true);await restrict();}}
+    finally{release();}
+    expect(await pending).toBe(true);
+    await expect.poll(()=>i31View(page,'tenant',f.selector)).toEqual(i31Expected('tenant','Fresh synthetic'));
+    expect(photos).toBe(timing==='during-photo'?1:0);
+    expect(await page.evaluate(()=>{
+      const s=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity as I31Service;
+      return s.photoRestrictionKnown();
+    })).toBe(true);
+  });
+}

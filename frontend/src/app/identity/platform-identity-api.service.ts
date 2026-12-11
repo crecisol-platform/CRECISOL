@@ -299,6 +299,7 @@ export class PlatformIdentityApiService {
     this.clearCaseResults();
     this.discardFactorSetup(); this.discardRecoverySetup();
     this.hideBackups();
+    ++this.profileRequestRevision; this.profile.set(null); this.photo.set(''); this.profileLoaded.set(false);
     ++this.sessionPolicyRequestRevision; this.sessionPolicy.set(null);
     ++this.abuseRequestRevision; this.abuse.set([]); this.abuseLoaded.set(false);
     this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); await this.loadSessions();

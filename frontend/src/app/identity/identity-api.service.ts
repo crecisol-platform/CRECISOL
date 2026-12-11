@@ -320,9 +320,10 @@ export class IdentityApiService {
   }
   async loadProfile(): Promise<void> {
     const current = this.captureContext(), epoch = ++this.profilePhotoEpoch;
+    this.profile.set(null); this.photo.set('');
     const result = await this.post<{ displayName: string; language: string; timeZone: string; hasPhoto: boolean }>('profile/read', {});
     if (!current() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch) return;
-    this.profile.set(result); this.photo.set('');
+    this.profile.set(result);
     if (result.hasPhoto && !this.photoRestrictionKnown()) {
       const image = await this.post<{ png: string; mime: string; width: number; height: number }>('profile/photo', {});
       if (!current() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch || this.photoRestrictionKnown()) return;
@@ -538,6 +539,7 @@ export class IdentityApiService {
     this.clearReferenceResults();
     this.clearSecurityCollections();
     this.hideRecoveryCodes();
+    ++this.profilePhotoEpoch; this.profile.set(null); this.photo.set('');
     this.passkeyRegistrationRequest = undefined;
     this.csrfValue = result.csrfToken;
     ++this.pendingRequestRevision;
