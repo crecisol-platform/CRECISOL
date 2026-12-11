@@ -76,7 +76,9 @@ def plan_summary(plan, realm, dense_platform=False, require_expiry=False):
     dense_scan = realm == 'platform' and dense_platform is True and not require_expiry and access == 'ALL' and key in (None, '')
     need(indexed or dense_scan, f'unacceptable maintenance plan: realm={realm} key={key} access={access}')
     if require_expiry:
-        need(key == expiry and access in ('range', 'ref', 'eq_ref', 'const'), f'selective range does not use expiry index: {realm} {key} {access}')
+        parts = node.get('used_key_parts') or []
+        scoped_primary = realm == 'tenant' and key == 'PRIMARY' and parts[:1] == ['tenant_id']
+        need((key == expiry or scoped_primary) and access in ('range', 'ref', 'eq_ref', 'const'), f'unacceptable selective range: {realm} {key} {access} parts={parts}')
     possible = node.get('possible_keys') or []
     # Record actual selected key, not merely available index. The final size
     # and latency are independent gates; a chosen PRIMARY is not reported as expiry.
@@ -109,15 +111,16 @@ def optimizer_self_test():
         except RuntimeError:
             continue
         raise RuntimeError('optimizer negative accepted')
-    print('PASS C07-04 I06 optimizer: 6 invalid plans or densities rejected; dense scan explicitly distinguished; selective expiry required')
+    print('PASS C07-04 I06 optimizer: 6 invalid plans or densities rejected; dense scan explicitly distinguished; selective expiry or verified tenant prefix required')
 
 
-def metrics(raw):
+def metrics(raw, expected_count=500):
+    need(type(expected_count) is int and 0<expected_count<=500, 'invalid expected batch count')
     lines = raw.splitlines()
     need(len(lines) == 2 * (WARMUP + SAMPLES), 'missing or extra measurements')
     values = []
     for count, elapsed in zip(lines[::2], lines[1::2]):
-        need(count == '500', 'maintenance did not delete the exact bounded batch')
+        need(count == str(expected_count), 'maintenance did not delete the exact bounded batch')
         need(elapsed.isascii() and elapsed.isdecimal() and int(elapsed) > 0, 'invalid duration')
         values.append(int(elapsed))
     ordered = sorted(values[WARMUP:])
@@ -185,9 +188,29 @@ def expected_remaining(raw, realm, cutoff, tenant=None, batch=500):
     return '\n'.join(line for line in rows if line not in deleted)+'\n'
 
 
-def check_deletion(actual, expected):
+def check_deletion(actual, expected, expected_count=500):
+    need(type(expected_count) is int and 0<expected_count<=500, 'invalid exact deletion count')
     count, sep, rest=actual.partition('\n')
-    need(sep and count=='500' and rest==expected, 'exact affected rows mismatch')
+    need(sep and count==str(expected_count) and rest==expected, 'exact affected rows mismatch')
+
+
+def sparse_self_test():
+    p={'table_name':'c05_identity_attempt_quota','key':'PRIMARY','access_type':'range','used_key_parts':['tenant_id']}
+    need(plan_summary(p,'tenant',require_expiry=True)==('PRIMARY','range',False),'tenant prefix falsely rejected')
+    sample='\n'.join('157\n1000' for _ in range(WARMUP+SAMPLES))
+    need(metrics(sample,157)==(1000,1000,1000),'selective measurement oracle')
+    check_deletion('157\nremaining\n','remaining\n',157)
+    invalid=[lambda:plan_summary({**p,'used_key_parts':['bucket_hmac']},'tenant',require_expiry=True),
+             lambda:plan_summary({**p,'used_key_parts':[]},'tenant',require_expiry=True),
+             lambda:metrics(sample,158),lambda:metrics(sample,0),
+             lambda:check_deletion('158\nremaining\n','remaining\n',157)]
+    for reject in invalid:
+        try:
+            reject()
+        except RuntimeError:
+            continue
+        raise RuntimeError('selective negative accepted')
+    print('PASS C07-04 I06 selective: 5 false prefix or measurement claims rejected; exact eligible-row count and p95 required')
 
 
 def self_test():
@@ -228,6 +251,7 @@ def self_test():
         need(seed_sql(size, 5000).count(f'n<{size}') == 2, 'wrong exact scale')
     print(f'PASS C07-04 I06 preflight: {len(tests)} hostile cases rejected; percentile, scale and transaction oracle; no MySQL')
     optimizer_self_test()
+    sparse_self_test()
 
 
 def run():
@@ -287,6 +311,7 @@ WHERE TABLE_SCHEMA='crecisol_c05' AND ((TABLE_NAME='c05_identity_attempt_quota' 
         def snapshot():
             return sql(SNAPSHOT)
         completed = 0
+        sparse_completed = 0
         for size in (1000,10000):
             now = int(sql("SELECT TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',UTC_TIMESTAMP(6)) DIV 60;").strip())
             cutoff = now-2880
@@ -311,16 +336,31 @@ WHERE TABLE_SCHEMA='crecisol_c05' AND ((TABLE_NAME='c05_identity_attempt_quota' 
                     sparse_plan=json.loads(sql(exact_delete(operation,realm,sparse_cutoff,tenant)))
                     sk,sa,_=plan_summary(sparse_plan,realm,require_expiry=True)
                     print(f'PASS C07-04 I06 sparse EXPLAIN scope={label} candidates={candidates} key={sk} access={sa}')
+                    holds={(r[1],r[2],r[3]) for r in records if r[0]=='S'}
+                    protected=sum(r[0]=='T' and r[1]==tenant and int(r[3])<sparse_cutoff and (r[1],r[2],r[3]) in holds for r in records) if realm=='tenant' else 0
+                    actual_count=candidates-protected
+                    need(0<actual_count<500,'selective batch not bounded below limit')
+                    sparse_expected=expected_remaining(before,realm,sparse_cutoff,tenant,actual_count)
+                    sparse_batch=batch_sql(realm,sparse_cutoff,tenant)
+                    sparse_call=sparse_batch.split('START TRANSACTION; SET @t0=SYSDATE(6); ',1)[1].split('\n',1)[0]
+                    sparse_actual=sql("SET time_zone='+00:00'; START TRANSACTION; "+sparse_call+'\n'+SNAPSHOT+'\nROLLBACK;')
+                    check_deletion(sparse_actual,sparse_expected,actual_count)
+                    need(snapshot()==before,'selective oracle rollback failed')
+                    sp50,sp95,smax=metrics(sql(sparse_batch,'c07_i06_maintenance'),actual_count)
+                    need(snapshot()==before,'selective measured rollback failed')
+                    sparse_completed+=1
+                    print(f'PASS C07-04 I06 sparse measured scope={label} rows={actual_count} samples={SAMPLES} p50_ms={sp50/1000:.3f} p95_ms={sp95/1000:.3f} max_ms={smax/1000:.3f}; exact affected rows and rollback')
                 p50,p95,max_us = metrics(sql(batch_sql(realm,cutoff,tenant),'c07_i06_maintenance'))
                 need(snapshot()==before,'rollback failed or another scope changed')
                 print(f'PASS C07-04 I06 quota size={size} scope={label} samples={SAMPLES} p50_ms={p50/1000:.3f} p95_ms={p95/1000:.3f} max_ms={max_us/1000:.3f} key={key} access={access} expiry_candidate={expiry}; exact affected rows and rollback')
                 completed+=1
-        need(completed==6,'incomplete measurements')
+        need(completed==6 and sparse_completed==3,'incomplete dense or selective measurements')
     finally:
         if container is not None:
             docker('rm','-f','-v',container)
             need(not docker('container','ls','-a','--filter','id='+container,'--format','{{.ID}}').strip(),'fixture not removed')
         env.pop('MYSQL_ROOT_PASSWORD',None)
+    print('PASS C07-04 I06 selective runtime: 3 real SQL profiles, 120 measured calls, 15 warmups, 3 exact deletion oracles, p95 <=300ms; exact rollbacks')
     print('PASS C07-04 I06 quota: 6 real SQL profiles, 240 measured calls, 30 warmups, 6 exact deletion oracles, p95 <=300ms, exact rollbacks; disposable schema only')
 
 
