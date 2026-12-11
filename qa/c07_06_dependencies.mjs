@@ -123,6 +123,12 @@ function selfTest(){
  return rejected;
 }
 
+function selectNet10(raw){
+ const versions=raw.split(/\r?\n/).map(s=>s.match(/^(10\.0\.(\d+)) \[[^\r\n]+\]$/)).filter(Boolean).sort((a,b)=>Number(b[2])-Number(a[2]));
+ if(!versions.length)throw Error("C07-06 dependency NO-GO: stable .NET 10 SDK not installed");
+ return versions[0][1];
+}
+
 function command(cmd,args,cwd,allowed=[0]){
  const r=spawnSync(cmd,args,{cwd,encoding:'utf8',maxBuffer:64*1024*1024,timeout:180000,env:{...process.env,DOTNET_CLI_TELEMETRY_OPTOUT:'1',DOTNET_NOLOGO:'1',NUGET_XMLDOC_MODE:'skip'}});
  const codes=[...new Set((String(r.stdout??'')+'\n'+String(r.stderr??'')).match(/\b(?:NU|MSB|NETSDK)\d{4}\b/g)??[])].sort();
@@ -144,8 +150,12 @@ function run(){
  const configs=tracked.filter(p=>/(?:^|\/)(?:nuget\.config|\.npmrc|Directory\.Build\.(?:props|targets)|Directory\.Packages\.props)$/i.test(p));
  need(configs.length===1&&configs[0]==='frontend/.npmrc','additional registry/build configuration requires review: '+configs.join(','));
  need(command('git',['rev-parse','HEAD:frontend/.npmrc'],root).out.trim()==='6c1eae3b0aa7a64db260fcead15cb9c26a859b10'&&readFileSync(join(root,'frontend/.npmrc'),'utf8')==='engine-strict=true\nsave-exact=true\nfund=false\n','npm configuration drift');
- const node=process.version,npm=command('npm',['--version'],root).out.trim(),net=command('dotnet',['--version'],root).out.trim();
- need(/^v24\./.test(node)&&/^10\./.test(net),'unexpected runtime');
+ const sdkRoot=join(outdir,'sdk');mkdirSync(sdkRoot,{recursive:true});
+ const sdk=selectNet10(command('dotnet',['--list-sdks'],root).out);
+ writeFileSync(join(sdkRoot,'global.json'),JSON.stringify({sdk:{version:sdk,rollForward:'disable',allowPrerelease:false}})+'\n');
+ const node=process.version,npm=command('npm',['--version'],root).out.trim(),net=command('dotnet',['--version'],sdkRoot).out.trim();
+ need(/^v24\./.test(node)&&net===sdk,'unexpected runtime selection');
+ console.log('C07-06 exact SDK '+net+' selected by disposable global.json (no project source change)');
  console.log('C07-06 inventory SHA='+sha+' Node='+node+' npm='+npm+' dotnet='+net+' projects='+projects.length);
  const read=p=>JSON.parse(readFileSync(p,'utf8'));
  const hash=s=>createHash('sha256').update(s).digest('hex');
@@ -164,10 +174,11 @@ function run(){
  for(const project of projects){
   const manifest=readFileSync(join(root,project),'utf8');
   need(!/<(?:NuGetAuditSuppress|NuGetAuditSources|RestoreSources|RestoreAdditionalProjectSources|RestoreIgnoreFailedSources|NoWarn|WarningsNotAsErrors)\b/i.test(manifest),'review suppression/source override: '+project);
-  const restore=command('dotnet',['restore',project,'--source','https://api.nuget.org/v3/index.json','--force-evaluate','-p:NuGetAudit=true','-p:NuGetAuditMode=all','-p:NuGetAuditLevel=low','-p:TreatWarningsAsErrors=false','-warnaserror:NU1900,NU1905'],root);
+  const absoluteProject=join(root,project);
+  const restore=command('dotnet',['restore',absoluteProject,'--source','https://api.nuget.org/v3/index.json','--force-evaluate','-p:NuGetAudit=true','-p:NuGetAuditMode=all','-p:NuGetAuditLevel=low','-p:TreatWarningsAsErrors=false','-warnaserror:NU1900,NU1905'],sdkRoot);
   need(!restore.codes.includes('NU1900')&&!restore.codes.includes('NU1905'),'advisory source failure');
-  const inventory=command('dotnet',['list',project,'package','--include-transitive','--format','json','--no-restore'],root).out;
-  const vuln=command('dotnet',['list',project,'package','--vulnerable','--include-transitive','--format','json','--no-restore'],root).out;
+  const inventory=command('dotnet',['list',absoluteProject,'package','--include-transitive','--format','json','--no-restore'],sdkRoot).out;
+  const vuln=command('dotnet',['list',absoluteProject,'package','--vulnerable','--include-transitive','--format','json','--no-restore'],sdkRoot).out;
   const assets=read(join(root,dirname(project),'obj/project.assets.json'));
   const validated=validateNuget(JSON.parse(inventory),JSON.parse(vuln),assets,project,root);
   need(!restore.codes.some(c=>['NU1901','NU1902','NU1903','NU1904'].includes(c))||validated.findings.length>0,'restore advisory missing from report');
@@ -184,6 +195,7 @@ function run(){
 }
 try{
  const rejected=selfTest();
+ need(selectNet10('10.0.99 [/sdk]\n10.0.405 [/sdk]\n11.0.100 [/sdk]')==='10.0.405','SDK selection self-test');
  console.log('PASS C07-06 I01 dependency oracle: '+rejected+' hostile reports rejected; three positive controls');
  const args=process.argv.slice(2);
  need(args.length===1&&['--self-test','--run'].includes(args[0]),'invalid mode');
