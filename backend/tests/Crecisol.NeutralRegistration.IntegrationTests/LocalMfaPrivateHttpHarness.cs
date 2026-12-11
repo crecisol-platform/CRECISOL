@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Crecisol.Api.Contracts;
 using Crecisol.Api.Modules.Identity;
 using Crecisol.Application.Identity;
@@ -72,12 +73,17 @@ internal sealed class LocalMfaPrivateHttpHarness : IAsyncDisposable
         using var response = await RequestAsync(
             bearer, HostFor(host), resource.Value.ToString("D"), null, null,
             cancellationToken);
+        if (response.StatusCode != HttpStatusCode.OK || !PrivateHeaders(response))
+            return false;
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        return response.StatusCode == HttpStatusCode.OK &&
-            body.Contains("\"externalKey\":\"synthetic-b-owner-case\"",
-                StringComparison.Ordinal) &&
-            !body.Contains(bearer, StringComparison.Ordinal) &&
-            NoStore(response);
+        using var json = JsonDocument.Parse(body);
+        var root = json.RootElement;
+        return root.ValueKind == JsonValueKind.Object &&
+            root.EnumerateObject().Count() == 1 &&
+            root.TryGetProperty("externalKey", out var reference) &&
+            reference.ValueKind == JsonValueKind.String &&
+            reference.GetString() == "synthetic-b-owner-case" &&
+            !body.Contains(bearer, StringComparison.Ordinal);
     }
 
     public async Task<bool> DeniedAsync(
@@ -93,6 +99,7 @@ internal sealed class LocalMfaPrivateHttpHarness : IAsyncDisposable
     public async Task VerifyAdversarialAsync(
         string bearer, TenantResourceId own, TenantResourceId foreignOwner,
         TenantResourceId foreignBranch, TenantResourceId foreignTenant,
+        TenantResourceId missing, string unissuedBearer,
         Action<bool, string> pass, CancellationToken ct)
     {
         pass(await AllowedAsync(bearer, trustedB, own, ct),
@@ -102,6 +109,17 @@ internal sealed class LocalMfaPrivateHttpHarness : IAsyncDisposable
              await DeniedAsync(bearer, trustedB, foreignBranch, ct) &&
              await DeniedAsync(bearer, trustedB, foreignTenant, ct),
             "HTTP denies foreign tenant, actor owner, branch and resource identifiers");
+
+        // Both selectors are independently established in the real SQL fixture:
+        // the foreign row exists and the missing selector has no row in either tenant.
+        // Same 404, zero bytes, no content type and the same private headers for both.
+        pass(await DeniedAsync(bearer, trustedB, foreignTenant, ct) &&
+             await DeniedAsync(bearer, trustedB, missing, ct),
+            "C07-05 TEN-001 actual MFA/MySQL GET foreign and absent both 404 empty no-store");
+        pass(await DeniedAsync(bearer, trustedA, foreignTenant, ct),
+            "C07-05 TEN-001 actual MFA/MySQL GET matching foreign host still denies foreign token");
+        pass(await DeniedAsync(unissuedBearer, trustedB, own, ct),
+            "C07-05 TEN-001 actual MFA/MySQL GET canonical unissued bearer denies existing own resource");
         pass(await DeniedAsync(null, trustedB, own, ct) &&
              await DeniedAsync("cs5_" + new string('Z', 43), trustedB, own, ct),
             "HTTP denies absent or forged MFA-bound bearer without resource disclosure");
@@ -172,15 +190,21 @@ internal sealed class LocalMfaPrivateHttpHarness : IAsyncDisposable
     private static async Task<bool> IsNotFoundAsync(
         HttpResponseMessage response, CancellationToken ct)
     {
-        var body = await response.Content.ReadAsStringAsync(ct);
+        var body = await response.Content.ReadAsByteArrayAsync(ct);
         return response.StatusCode == HttpStatusCode.NotFound &&
-            !body.Contains("synthetic-b-owner-case", StringComparison.Ordinal) &&
-            NoStore(response);
+            body.Length == 0 && response.Content.Headers.ContentType is null &&
+            PrivateHeaders(response);
     }
 
-    private static bool NoStore(HttpResponseMessage response) =>
-        response.Headers.TryGetValues("Cache-Control", out var values) &&
-        values.Any(value => value.Contains("no-store", StringComparison.Ordinal));
+    private static bool ExactHeader(HttpResponseMessage response, string name, string value) =>
+        response.Headers.TryGetValues(name, out var values) &&
+        values.SequenceEqual(new[] { value }, StringComparer.Ordinal);
+
+    private static bool PrivateHeaders(HttpResponseMessage response) =>
+        ExactHeader(response, "Cache-Control", "no-store") &&
+        ExactHeader(response, "Pragma", "no-cache") &&
+        ExactHeader(response, "Referrer-Policy", "no-referrer") &&
+        ExactHeader(response, "X-Content-Type-Options", "nosniff");
 
     private string HostFor(VerifiedTenantHostHint hint) =>
         hint.Equals(trustedB) ? HostB :
