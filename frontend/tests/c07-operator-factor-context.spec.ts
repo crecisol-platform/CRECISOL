@@ -8,7 +8,7 @@ type Service={
   recoveryReference():string; recoveryCodes():readonly string[];
   replaceFactor(password:string,code:string):Promise<void>; confirmFactor(code:string):Promise<void>;
   completeRecovery(caseId:string,a:string,b:string,password:string):Promise<void>; confirmRecovery(code:string):Promise<void>;
-  requestRecovery(mailbox:string):Promise<void>; discardFactorSetup():void; discardRecoverySetup():void;
+  requestRecovery(mailbox:string):Promise<boolean>; discardFactorSetup():void; discardRecoverySetup():void;
   clear():void; login(mailbox:string,password:string):Promise<void>; mfa(code:string):Promise<void>; rotateSession():Promise<void>;
 };
 type DebugWindow=Window&{ng:{getComponent(el:Element):{platform:Service}}};
@@ -63,7 +63,7 @@ async function setup(page:Page,anonymous=false){
   },{kind,mode});
   const request=(name:string)=>page.evaluate(async name=>{
     const s=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-platform-identity-panel')!).platform;
-    await s.requestRecovery(name+'@example.test');
+    return s.requestRecovery(name+'@example.test');
   },name);
   return {snapshot,invoke,replace,request};
 }
@@ -99,12 +99,15 @@ for(const kind of ['factor','recovery'] as const){
     await page.clock.fastForward(5*60_000);await expect.poll(async()=>selected(await f.snapshot(),kind)).toEqual(['',false]);
   });
 }
-for(const mode of ['same','rotation','logout','new-login'] as const)test('I24 recovery reference '+mode,async({page})=>{
+for(const mode of ['same','rotation','logout','new-login','discard'] as const)for(const fail of [false,true])test('I25 recovery reference '+mode+' '+fail,async({page})=>{
   const f=await setup(page);let seen=false,release!:()=>void;const held=new Promise<void>(r=>release=r);
-  await page.route('**'+prefix+'operator-recovery/request',async r=>{seen=true;await held;return r.fulfill({json:{reference:'old'}});});
-  const pending=f.request('old');
+  await page.route('**'+prefix+'operator-recovery/request',async r=>{
+    seen=true;await held;return fail?r.fulfill({status:403,json:{}}):r.fulfill({json:{reference:'old'}});
+  });
+  const pending=f.request('old').catch(()=>'denied' as const);
   try{await expect.poll(()=>seen).toBe(true);await f.replace('recovery',mode);}finally{release();}
-  await pending;await expect.poll(async()=>(await f.snapshot())?.ref).toBe(mode==='same'?'old':'');
+  expect(await pending).toBe(mode==='same'?(fail?'denied':true):false);
+  await expect.poll(async()=>(await f.snapshot())?.ref).toBe(mode==='same'&&!fail?'old':'');
 });
 test('I24 later recovery request owns reference',async({page})=>{
   const f=await setup(page);let seen=false,release!:()=>void;const held=new Promise<void>(r=>release=r);
@@ -133,4 +136,65 @@ test('I24 anonymous recovery remains available without granting a session',async
   expect(await f.invoke('recovery',true)).toBe(true);
   await expect.poll(async()=>{const s=await f.snapshot();return {state:s?.state,codes:s?.codes};})
     .toEqual({state:'anonymous',codes:backup.recoveryCodes});
+});
+
+test('I25 starting recovery discards earlier QR and ignores its late result',async({page})=>{
+  const f=await setup(page,true);let seen=false,release!:()=>void;const held=new Promise<void>(r=>release=r);
+  await page.route('**'+prefix+'operator-recovery/complete',async r=>{seen=true;await held;return r.fulfill({json:receipt(SEED)});});
+  const pending=f.invoke('recovery');
+  try{
+    await expect.poll(()=>seen).toBe(true);expect(await f.request('new')).toBe(true);
+  }finally{release();}
+  expect(await pending).toBe(true);
+  await expect.poll(async()=>selected(await f.snapshot(),'recovery')).toEqual(['',false]);
+  await expect.poll(async()=>(await f.snapshot())?.ref).toBe('synthetic-reference');
+});
+test('I25 starting proof discards earlier pending reference',async({page})=>{
+  const f=await setup(page,true);let seen=false,release!:()=>void;const held=new Promise<void>(r=>release=r);
+  await page.route('**'+prefix+'operator-recovery/request',async r=>{seen=true;await held;return r.fulfill({json:{reference:'old'}});});
+  const pending=f.request('old');
+  try{await expect.poll(()=>seen).toBe(true);expect(await f.invoke('recovery')).toBe(true);}
+  finally{release();}
+  expect(await pending).toBe(false);
+  await expect.poll(async()=>selected(await f.snapshot(),'recovery')).toEqual([SEED,true]);
+  await expect.poll(async()=>(await f.snapshot())?.ref).toBe('');
+});
+test('I25 loaded recovery reference is cleared by dismissal',async({page})=>{
+  const f=await setup(page,true);expect(await f.request('old')).toBe(true);
+  await expect.poll(async()=>(await f.snapshot())?.ref).toBe('synthetic-reference');
+  await f.replace('recovery','discard');await expect.poll(async()=>(await f.snapshot())?.ref).toBe('');
+});
+for(const mode of ['accepted','dismissed-success','dismissed-error'] as const)test('I25 wizard feedback '+mode,async({page})=>{
+  const f=await setup(page,true);let seen=false,release!:()=>void;const held=new Promise<void>(r=>release=r);
+  await page.route('**'+prefix+'operator-recovery/request',async r=>{
+    seen=true;await held;return mode==='dismissed-error'?r.fulfill({status:403,json:{}}):r.fulfill({json:{reference:'synthetic-reference'}});
+  });
+  await page.getByRole('button',{name:'Recuperar acceso de operador de plataforma',exact:true}).click();
+  await page.locator('#operator-recovery-mail').fill('synthetic@example.test');
+  await page.locator('input[name="unavailable"]').check();
+  await page.getByRole('button',{name:'Solicitar recuperación de operador',exact:true}).click();
+  try{
+    await expect.poll(()=>seen).toBe(true);
+    if(mode!=='accepted'){
+      // Model programmatic teardown, not a permitted user click while busy.
+      await page.evaluate(()=>{
+        const dialog=document.querySelector('#operator-recovery-mail')?.closest('dialog');
+        if(!dialog||!dialog.open)throw Error('recovery dialog missing');
+        dialog.close();
+      });
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+    }
+  }finally{release();}
+  const wizard=()=>page.evaluate(()=>{
+    const panel=(window as unknown as {ng:{getComponent(e:Element):{busy():boolean;recoveryStep():number;message():string;error():string}}}).ng.getComponent(document.querySelector('cs-platform-identity-panel')!);
+    return {busy:panel.busy(),step:panel.recoveryStep(),message:panel.message(),error:panel.error()};
+  });
+  await expect.poll(async()=>(await wizard()).busy).toBe(false);
+  if(mode==='accepted'){
+    expect((await wizard()).step).toBe(2);
+    await expect(page.getByLabel('Referencia de recuperación de operador')).toHaveText('synthetic-reference');
+  }else{
+    expect(await wizard()).toEqual({busy:false,step:1,message:'',error:''});
+    await expect.poll(async()=>(await f.snapshot())?.ref).toBe('');
+  }
 });

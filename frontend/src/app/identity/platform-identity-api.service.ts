@@ -291,7 +291,6 @@ export class PlatformIdentityApiService {
     this.resetActivityRequest();
     this.clearCaseResults();
     this.discardFactorSetup(); this.discardRecoverySetup();
-    ++this.recoveryRequestRevision; this.recoveryReference.set('');
     ++this.sessionPolicyRequestRevision; this.sessionPolicy.set(null);
     ++this.abuseRequestRevision; this.abuse.set([]); this.abuseLoaded.set(false);
     this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); await this.loadSessions();
@@ -323,9 +322,9 @@ export class PlatformIdentityApiService {
     const current = this.captureContext(), revision = this.factorQrRevision;
     const owns = () => current() && revision === this.factorQrRevision;
     const result = await this.post<{ challenge: string; secret: string; uri: string }>('factor/replace', { currentPassword, code });
-    if (!owns()) return;
+    if (revision !== this.factorQrRevision || !current()) return;
     const qr = await createTotpQr(result.secret, result.uri);
-    if (!owns()) return;
+    if (revision !== this.factorQrRevision || !current()) return;
     this.factorChallenge = result.challenge; this.factorSecret.set(result.secret); this.factorQr.set(qr);
     this.factorTimeout = setTimeout(() => { if (owns()) this.discardFactorSetup(); }, 5 * 60_000);
   }
@@ -336,20 +335,30 @@ export class PlatformIdentityApiService {
     if (!current() || revision !== this.factorQrRevision || challenge !== this.factorChallenge) return;
     this.clear(); this.showBackups(result.recoveryCodes);
   }
-  async requestRecovery(mailbox: string): Promise<void> {
-    const current = this.captureContext(), request = ++this.recoveryRequestRevision;
-    this.recoveryReference.set('');
-    const result = await this.post<{ reference: string }>('operator-recovery/request', { mailbox, automaticMethodsUnavailable: 'true' });
-    if (current() && request === this.recoveryRequestRevision) this.recoveryReference.set(result.reference);
+  async requestRecovery(mailbox: string): Promise<boolean> {
+    // Starting another assisted recovery discards any previous local preparation.
+    this.discardRecoverySetup();
+    const current = this.captureContext(), request = this.recoveryRequestRevision;
+    const owns = () => current() && request === this.recoveryRequestRevision;
+    let result: { reference: string };
+    try {
+      result = await this.post<{ reference: string }>('operator-recovery/request', { mailbox, automaticMethodsUnavailable: 'true' });
+    } catch (error) {
+      if (!owns()) return false;
+      throw error;
+    }
+    if (!owns()) return false;
+    this.recoveryReference.set(result.reference);
+    return true;
   }
   async completeRecovery(caseId: string, shareA: string, shareB: string, newPassword: string): Promise<void> {
     this.discardRecoverySetup();
     const current = this.captureContext(), revision = this.recoveryQrRevision;
     const owns = () => current() && revision === this.recoveryQrRevision;
     const result = await this.post<{ challenge: string; secret: string; uri: string }>('operator-recovery/complete', { caseId, shareA, shareB, newPassword });
-    if (!owns()) return;
+    if (revision !== this.recoveryQrRevision || !current()) return;
     const qr = await createTotpQr(result.secret, result.uri);
-    if (!owns()) return;
+    if (revision !== this.recoveryQrRevision || !current()) return;
     this.recoveryCase = caseId; this.recoveryChallenge = result.challenge;
     this.operatorRecoverySeed.set(result.secret); this.operatorRecoveryQr.set(qr);
     this.recoveryTimeout = setTimeout(() => { if (owns()) this.discardRecoverySetup(); }, 5 * 60_000);
@@ -403,9 +412,11 @@ export class PlatformIdentityApiService {
   }
   discardRecoverySetup(): void {
     ++this.recoveryQrRevision;
+    ++this.recoveryRequestRevision;
     if (this.recoveryTimeout) clearTimeout(this.recoveryTimeout);
     this.recoveryTimeout = undefined; this.recoveryCase = ''; this.recoveryChallenge = '';
     this.operatorRecoverySeed.set(''); this.operatorRecoveryQr.set('');
+    this.recoveryReference.set('');
   }
   clear(): void {
     if (this.challengeTimer !== undefined) clearTimeout(this.challengeTimer);
