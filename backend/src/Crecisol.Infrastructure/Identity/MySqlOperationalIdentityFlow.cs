@@ -23,8 +23,11 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
     private readonly IOperationalPasskeyCrypto passkeys;
     private readonly string quotaDsn;
     private readonly string dummyPhc;
-    private readonly SemaphoreSlim requestSlots = new(8, 8);
-    private int queuedRequests;
+    // Fixed local bulkheads. Keep the previous total of eight concurrent
+    // operations and 64 outstanding requests; neither realm can borrow the
+    // other's reserved capacity. No caller-derived queue or dictionary keys.
+    private readonly RealmAdmission tenantAdmission = new(6, 40);
+    private readonly RealmAdmission platformAdmission = new(2, 24);
 
     public MySqlOperationalIdentityFlow(string trustedDsn, byte[] tokenKey,
         byte[] encryptionKey, byte[] loginKey, IOperationalIdentityCrypto crypto, IOperationalPasskeyCrypto passkeys, byte[] mailboxHmacKey)
@@ -111,20 +114,40 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         byte[] mailboxHmacKey,Crecisol.Infrastructure.Authorization.C06ProfilePhotoRestrictionKeys restrictionKeys)=>
         new(trustedDsn,tokenKey,encryptionKey,loginKey,crypto,passkeys,mailboxHmacKey,restrictionKeys);
 
-    public async Task<OperationalIdentityResult> ExecuteAsync(OperationalIdentityRequest request, CancellationToken ct)
+    public Task<OperationalIdentityResult> ExecuteAsync(OperationalIdentityRequest request, CancellationToken ct)
     {
-        if (Interlocked.Increment(ref queuedRequests) > 64)
+        // The operation comes from the server's closed route mapping, not
+        // the JSON body. Reject a wrong platform host before reserving capacity.
+        // The locked catalog and authorization checks in ExecuteCoreAsync
+        // remain authoritative; admission is never a grant.
+        var isPlatform = request.Operation.StartsWith("platform/", StringComparison.Ordinal);
+        if (isPlatform && request.Host != "platform-admin.example.test")
+            return Task.FromResult(new OperationalIdentityResult(false));
+        return (isPlatform ? platformAdmission : tenantAdmission).RunAsync(this, request, ct);
+    }
+
+    private sealed class RealmAdmission(int concurrent, int maximumOutstanding)
+    {
+        private readonly SemaphoreSlim slots = new(concurrent, concurrent);
+        private int outstanding;
+
+        public async Task<OperationalIdentityResult> RunAsync(MySqlOperationalIdentityFlow owner,
+            OperationalIdentityRequest request, CancellationToken ct)
         {
-            Interlocked.Decrement(ref queuedRequests);
-            return new(false);
+            ct.ThrowIfCancellationRequested();
+            if (Interlocked.Increment(ref outstanding) > maximumOutstanding)
+            {
+                Interlocked.Decrement(ref outstanding);
+                return new(false);
+            }
+            try
+            {
+                await slots.WaitAsync(ct);
+                try { return await owner.ExecuteCoreAsync(request, ct); }
+                finally { slots.Release(); }
+            }
+            finally { Interlocked.Decrement(ref outstanding); }
         }
-        try
-        {
-            await requestSlots.WaitAsync(ct);
-            try { return await ExecuteCoreAsync(request, ct); }
-            finally { requestSlots.Release(); }
-        }
-        finally { Interlocked.Decrement(ref queuedRequests); }
     }
 
     private async Task<OperationalIdentityResult> ExecuteCoreAsync(OperationalIdentityRequest request, CancellationToken ct)
@@ -185,9 +208,7 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         unit.VerifiedHost = host;
         var tenant = Bytes(host, "tenant_id");
         // Persist quota before costly crypto, even when the operation is denied.
-        if (!await Reserve(tenant, "peer:" + request.Peer, 80, ct) ||
-            !await Reserve(tenant, "tenant", 400, ct) ||
-            !await Reserve(tenant, "route:" + request.Operation + ":" + request.Peer, 40, ct)) return new(false);
+        if (!await ReserveTenantIngress(tenant, request, ct)) return new(false);
         OperationalIdentityResult result;
         if (request.Operation == "login") result = await Login(unit, tenant, request, ct);
         else if (request.Operation is "passkeys/options" or "passkeys/login")
@@ -210,29 +231,108 @@ public sealed partial class MySqlOperationalIdentityFlow : IOperationalIdentityF
         return result with { SessionExpiresAtUtc = unit.SessionExpiresAtUtc, SessionIdleMinutes = unit.IdleMinutes };
     }
 
+    private const int TenantIngressMaximum = 400;
+    private const int PeerIngressMaximum = 80;
+    private const int RoutePeerIngressMaximum = 40;
+
+    // DB UTC epoch minute, independent of the API process clock and SQL time_zone.
+    private static async Task<long> QuotaWindow(Unit u)
+    {
+        var row = await u.One("SELECT TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',UTC_TIMESTAMP(6)) DIV 60 AS quota_window");
+        if (row is null || Number(row, "quota_window") <= 0)
+            throw new InvalidOperationException("Quota window unavailable.");
+        return Number(row, "quota_window");
+    }
+
+    // Scope-serialized ingress. Preserve the peer -> tenant -> route charging
+    // semantics until the tenant cap is reached. Once exhausted, no new peer
+    // or route row may be allocated. No schema or privilege expansion.
+    private async Task<bool> ReserveTenantIngress(byte[] tenant, OperationalIdentityRequest request, CancellationToken ct)
+    {
+        await using var db = new MySqlConnection(quotaDsn);
+        await db.OpenAsync(ct);
+        await using var tx = await db.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        var u = new Unit(db, tx, ct);
+        var window = await QuotaWindow(u);
+        var aggregate = Digest("quota", "tenant");
+        await u.Run("""
+            INSERT INTO c05_identity_attempt_quota(tenant_id,bucket_hmac,window_utc,attempts)
+            VALUES(@t,@b,@w,0)
+            ON DUPLICATE KEY UPDATE attempts=attempts
+            """, ("t", tenant), ("b", aggregate), ("w", window));
+        var locked = await u.One("""
+            SELECT attempts FROM c05_identity_attempt_quota
+            WHERE tenant_id=@t AND bucket_hmac=@b AND window_utc=@w FOR UPDATE
+            """, ("t", tenant), ("b", aggregate), ("w", window));
+        if (locked is null || Number(locked, "attempts") is < 0 or > 1000)
+            throw new InvalidOperationException("Invalid aggregate quota.");
+        // A waiter crossing the DB minute must not reserve a stale window.
+        if (await QuotaWindow(u) != window) return false;
+        bool allowed;
+        if (Number(locked, "attempts") >= TenantIngressMaximum)
+        {
+            // Preserve a saturating aggregate and one threshold signal only.
+            // No attacker-controlled peer/route cardinality after exhaustion.
+            await ReserveTenantBucket(u, tenant, "tenant", TenantIngressMaximum, window);
+            allowed = false;
+        }
+        else
+        {
+            allowed = await ReserveTenantBucket(u, tenant, "peer:" + request.Peer, PeerIngressMaximum, window) &&
+                await ReserveTenantBucket(u, tenant, "tenant", TenantIngressMaximum, window) &&
+                await ReserveTenantBucket(u, tenant, "route:" + request.Operation + ":" + request.Peer, RoutePeerIngressMaximum, window);
+        }
+        if (await QuotaWindow(u) != window) return false;
+        await tx.CommitAsync(ct);
+        return allowed;
+    }
+
+    // Existing account/action quotas remain separately committed; their
+    // callers and limits are unchanged. They use the same trusted DB clock.
     private async Task<bool> Reserve(byte[] tenant, string bucket, int maximum, CancellationToken ct)
     {
         await using var db = new MySqlConnection(quotaDsn);
         await db.OpenAsync(ct);
-        await using var tx = await db.BeginTransactionAsync(ct);
+        await using var tx = await db.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var u = new Unit(db, tx, ct);
+        var window = await QuotaWindow(u);
+        var allowed = await ReserveTenantBucket(u, tenant, bucket, maximum, window);
+        if (await QuotaWindow(u) != window) return false;
+        await tx.CommitAsync(ct);
+        return allowed;
+    }
+
+    private async Task<bool> ReserveTenantBucket(Unit u, byte[] tenant, string bucket, int maximum, long window)
+    {
         var digest = Digest("quota", bucket);
-        var window = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60;
         await u.Run("""
-            INSERT INTO c05_identity_attempt_quota VALUES(@t,@b,@w,1)
+            INSERT INTO c05_identity_attempt_quota(tenant_id,bucket_hmac,window_utc,attempts)
+            VALUES(@t,@b,@w,1)
             ON DUPLICATE KEY UPDATE attempts=LEAST(attempts+1,1000)
             """, ("t", tenant), ("b", digest), ("w", window));
-        var row = await u.One("SELECT attempts FROM c05_identity_attempt_quota WHERE tenant_id=@t AND bucket_hmac=@b AND window_utc=@w",
-            ("t", tenant), ("b", digest), ("w", window));
-        if (Number(row!, "attempts") == maximum + 1)
+        var row = await u.One("""
+            SELECT attempts FROM c05_identity_attempt_quota
+            WHERE tenant_id=@t AND bucket_hmac=@b AND window_utc=@w FOR UPDATE
+            """, ("t", tenant), ("b", digest), ("w", window));
+        if (row is null || Number(row, "attempts") is < 1 or > 1000)
+            throw new InvalidOperationException("Invalid quota counter.");
+        var attempts = Number(row, "attempts");
+        if (attempts == maximum + 1)
         {
             var kind = bucket == "tenant" ? "TENANT" : bucket.StartsWith("peer:", StringComparison.Ordinal) ? "PEER" :
                 bucket.StartsWith("route:", StringComparison.Ordinal) ? "ROUTE" : "ACCOUNT";
-            await u.Run("INSERT IGNORE INTO c05_identity_abuse_signal VALUES(@t,@b,@w,@kind,UTC_TIMESTAMP(6))",
-                ("t", tenant), ("b", digest), ("w", window), ("kind", kind));
+            // The locked counter serializes threshold detection. Suppress only
+            // an existing exact signal, never arbitrary SQL/storage failures.
+            await u.Run("""
+                INSERT INTO c05_identity_abuse_signal(tenant_id,bucket_hmac,window_utc,signal_kind,created_at_utc)
+                SELECT @t,@b,@w,@kind,UTC_TIMESTAMP(6)
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM c05_identity_abuse_signal
+                    WHERE tenant_id=@t AND bucket_hmac=@b AND window_utc=@w
+                )
+                """, ("t", tenant), ("b", digest), ("w", window), ("kind", kind));
         }
-        await tx.CommitAsync(ct);
-        return Number(row!, "attempts") <= maximum;
+        return attempts <= maximum;
     }
 
     // Local SMTP delivery is durable and at-least-once. Proof consumption is

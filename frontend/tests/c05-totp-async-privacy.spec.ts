@@ -100,6 +100,7 @@ test('B/D | factor replacement cannot reveal a QR after logout', async ({ page }
   await page.evaluate(() => {
     const panel = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-platform-identity-panel')!);
     panel.platform.state.set('authenticated'); // Synthetic state only; API still mocked.
+    panel.platform.csrf = 'a'.repeat(64); // Synthetic credential for local authenticated guard.
     (window as unknown as { c05MfaTask?: Promise<void> }).c05MfaTask =
       panel.platform.replaceFactor('synthetic-password', '123456');
   });
@@ -117,24 +118,19 @@ test('B/D | factor replacement cannot reveal a QR after logout', async ({ page }
 });
 
 
-test('B/D | two tenant enroll requests cannot publish an older QR out of order', async ({ page }) => {
+test('B/D | tenant enrollment owns the single seed issued by its challenge', async ({ page }) => {
   await page.route('**/api/v1/identity/browser/restore', route => route.fulfill({ status: 401, body: '{}' }));
   await page.route('**/api/v1/identity/login', route => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ stepUpRequired: true, challenge: 'synthetic-c05-dual', enrollmentRequired: true })
   }));
-  const newerSeed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
-  const newerUri = uri.replace(SEED, newerSeed);
   let calls = 0, startFirst!: () => void, releaseFirst!: () => void;
   const firstSeen = new Promise<void>(resolve => { startFirst = resolve; });
   const firstHeld = new Promise<void>(resolve => { releaseFirst = resolve; });
   await page.route('**/api/v1/identity/mfa/enroll', async route => {
-    if (++calls === 1) {
-      startFirst(); await firstHeld;
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ secret: SEED, uri }) });
-    } else {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ secret: newerSeed, uri: newerUri }) });
-    }
+    if (++calls !== 1) return route.fulfill({ status: 401, body: '{}' });
+    startFirst(); await firstHeld;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ secret: SEED, uri }) });
   });
   await page.goto('/cuenta');
   await expect(page.locator('cs-identity-portal')).toHaveCount(1);
@@ -145,24 +141,30 @@ test('B/D | two tenant enroll requests cannot publish an older QR out of order',
   await page.evaluate(async () => {
     const portal = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!);
     await portal.identity.beginLogin('synthetic@example.test', 'test-only-password');
-    (window as unknown as { c05Tasks?: Promise<void>[] }).c05Tasks = [portal.identity.enrollMfa()];
+    (window as unknown as { c05MfaTask?: Promise<void> }).c05MfaTask = portal.identity.enrollMfa();
   });
-  await firstSeen;
-  await page.evaluate(() => {
-    const portal = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!);
-    (window as unknown as { c05Tasks?: Promise<void>[] }).c05Tasks!.push(portal.identity.enrollMfa());
-  });
-  await expect.poll(() => page.evaluate(() => {
-    const portal = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!);
-    return portal.identity.enrollmentSecret();
-  })).toBe(newerSeed);
-  releaseFirst();
-  await page.evaluate(async () => { await Promise.all((window as unknown as { c05Tasks?: Promise<void>[] }).c05Tasks!); });
-  expect(await page.evaluate(() => {
+  try {
+    await firstSeen;
+    expect(await page.evaluate(async () => {
+      const portal = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!);
+      try { await portal.identity.enrollMfa(); return true; } catch { return false; }
+    })).toBe(false);
+    expect(calls).toBe(1);
+  } finally { releaseFirst(); }
+  await page.evaluate(async () => { await (window as unknown as { c05MfaTask?: Promise<void> }).c05MfaTask; });
+  const view = () => page.evaluate(() => {
     const portal = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!);
     return { secret: portal.identity.enrollmentSecret(), hasQr: portal.identity.enrollmentQr().startsWith('data:image/png;base64,') };
-  })).toEqual({ secret: newerSeed, hasQr: true });
+  });
+  expect(await view()).toEqual({ secret: SEED, hasQr: true });
+  await page.evaluate(async () => {
+    const portal = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!);
+    await portal.identity.enrollMfa();
+  });
+  expect(calls).toBe(1);
+  expect(await view()).toEqual({ secret: SEED, hasQr: true });
 });
+
 
 test('B | tenant restoration cannot reauthenticate after local clear', async ({ page }) => {
   let start!: () => void, resume!: () => void;
@@ -209,6 +211,7 @@ test('B | operator confirmation cancelled during HTTP does not reveal backup cod
   })).toBe(false);
   await page.evaluate(() => {
     const panel = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-platform-identity-panel')!);
+    panel.platform.state.set('authenticated'); panel.platform.csrf = 'a'.repeat(64); // Synthetic context only.
     panel.platform.factorChallenge = 'synthetic-factor';
     (window as unknown as { c05Task?: Promise<void> }).c05Task = panel.platform.confirmFactor('123456');
   });
@@ -277,6 +280,7 @@ test('B | late operator recovery share is never restored after logout', async ({
   await page.evaluate(() => {
     const panel = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-platform-identity-panel')!);
     panel.platform.state.set('authenticated');
+    panel.platform.csrf = 'a'.repeat(64); // synthetic authenticated fixture; no real credential
     (window as unknown as { c05Task?: Promise<void> }).c05Task = panel.platform.releaseShare('synthetic-case', '123456');
   });
   await seen;
@@ -347,6 +351,7 @@ test('B | late pairing completion cannot reauthenticate a closed tenant session'
     const key = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
     portal.identity.pairingKey = key.privateKey;
     portal.identity.pairingNonce = 'synthetic-nonce';
+    portal.identity.pairingDeadline = { wall: Date.now() + 120_000, monotonic: performance.now() + 120_000 };
     portal.identity.pairing.set({ token: 'synthetic-pair', fingerprint: 'synthetic-fingerprint', qr: 'synthetic-qr' });
     (window as unknown as { c05Task?: Promise<void> }).c05Task = portal.identity.completePairing();
   });
@@ -382,6 +387,7 @@ test('B | a late operator case read cannot reveal case metadata after local logo
   await page.evaluate(() => {
     const panel = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-platform-identity-panel')!);
     panel.platform.state.set('authenticated');
+    panel.platform.csrf = 'a'.repeat(64); // synthetic authenticated fixture; no real credential
     (window as unknown as { c05Task?: Promise<void> }).c05Task = panel.platform.lookup('synthetic-case');
   });
   await seen;
@@ -533,6 +539,7 @@ test('B | overlapping pairing attempts cannot publish a stale QR with a newer si
 
 
 test('B/D | C05 30-minute server-bound activity renewal needs real user input and server response', async ({ page }) => {
+  await page.clock.install();
   const expiry = new Date(Date.now() + 30 * 60_000).toISOString();
   let keepalives = 0, deny = false, logouts = 0;
   await page.route('**/api/v1/identity/browser/restore', route => route.fulfill({
@@ -570,17 +577,19 @@ test('B/D | C05 30-minute server-bound activity renewal needs real user input an
   });
   await page.locator('body').click({ position: { x: 4, y: 4 } });
   await expect.poll(() => keepalives).toBe(1);
-  // Even while authenticated, local timeout must NOT revoke another active
-  // tab's shared cookie; only the server can reject that credential.
-  await page.evaluate(() => {
+  // Wait for the server receipt, then exercise the actual deadline callback
+  // through the browser clock, not the removed private fire() helper.
+  await expect.poll(() => page.evaluate(() => {
     const api = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!).identity;
-    api.sessionWindow.fire();
-  });
-  expect(logouts).toBe(0);
-  expect(await page.evaluate(() => {
+    return api.activityInFlight;
+  })).toBe(false);
+  // Local timeout must NOT revoke another active tab's shared cookie.
+  await page.clock.fastForward(30 * 60_000 + 2_000);
+  await expect.poll(() => page.evaluate(() => {
     const api = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!).identity;
     return api.state();
   })).toBe('anonymous');
+  expect(logouts).toBe(0);
   // Restore tests do not grant network authority after a simulated server
   // rejection. A fresh synthetic UI session is explicitly test-only.
   await page.evaluate(() => {

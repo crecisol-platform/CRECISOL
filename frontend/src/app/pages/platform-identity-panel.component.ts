@@ -71,7 +71,11 @@ export class PlatformIdentityPanelComponent {
       if (action === 'factor-confirm') await this.platform.confirmFactor(field('code'));
       if (action === 'operator-recovery-request') {
         if (field('unavailable') !== 'on') throw new Error('identity_unavailable');
-        await this.platform.requestRecovery(field('mailbox'));
+        if (!(await this.platform.requestRecovery(field('mailbox')))) {
+          // A discarded request must not advance the wizard or produce a success notice.
+          ++this.feedbackGeneration;
+          return;
+        }
         this.recoveryStep.set(2);
       }
       if (action === 'operator-recovery-complete') await this.platform.completeRecovery(field('caseId'), field('shareA'), field('shareB'), field('newPassword'));

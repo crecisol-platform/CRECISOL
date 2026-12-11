@@ -130,6 +130,11 @@ def verify_historical_i03(mode):
     print("PASS I16 preserved original I03 audit "+mode)
 if __name__=="__main__":
     need(len(sys.argv)==2,"audit mode")
-    verify_current(sys.argv[1])
-    verify_historical_i03(sys.argv[1])
-    verify_historical_i10()
+    if (ROOT/"docs/c07/C07_03_I19_CUOTAS_Y_DEPENDENCIA.md").is_file():
+        from c07_03_i19_scope import verify_current as verify_i19, verify_historical_i16
+        verify_i19(sys.argv[1])
+        verify_historical_i16(sys.argv[1])
+    else:
+        verify_current(sys.argv[1])
+        verify_historical_i03(sys.argv[1])
+        verify_historical_i10()

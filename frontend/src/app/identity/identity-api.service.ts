@@ -55,15 +55,28 @@ export class IdentityApiService {
   // Invalidate responses created under an older session or MFA enrollment.
   private sessionRevision = 0;
   private profilePhotoEpoch = 0;
+  private assistedRequestRevision = 0;
+  private privateRequestRevision = 0;
+  private sessionsRequestRevision = 0;
+  private passkeysRequestRevision = 0;
+  private securityEventsRequestRevision = 0;
   private readonly delegationContextValue = signal(0);
   readonly delegationContext = this.delegationContextValue.asReadonly();
   // A later denial or decision invalidates older pending-approval responses.
   private pendingRequestRevision = 0;
   private enrollmentRevision = 0;
   private pairingRevision = 0;
+  private pairingDeadline: { wall: number; monotonic: number } | null = null;
+  private pairingTimer: ReturnType<typeof setTimeout> | undefined;
+  private pairingCompleting = false;
   readonly idleMinutes = signal(30);
   private activityLastSent = 0;
   private activityInFlight = false;
+  private activityRequestRevision = 0;
+  private mfaRequest: (() => boolean) | undefined;
+  private rotationRequest: (() => boolean) | undefined;
+  private logoutInFlight = false;
+  private passkeyRegistrationRequest: (() => boolean) | undefined;
 
   readonly state = this.stateValue.asReadonly();
   readonly restoring = signal(true);
@@ -79,17 +92,24 @@ export class IdentityApiService {
     }
     void this.restore();
   }
+  private resetActivityRequest(): void {
+    ++this.activityRequestRevision;
+    this.activityInFlight = false;
+  }
+
   private onRealActivity(): void {
     if (this.state() !== 'authenticated' || this.activityInFlight ||
         Date.now() - this.activityLastSent < 60_000) return;
     this.activityLastSent = Date.now(); this.activityInFlight = true;
-    const revision = this.sessionRevision;
+    const current = this.captureContext(), request = ++this.activityRequestRevision;
     void this.post('sessions/keepalive', {}).catch((error: unknown) => {
-      // A late 401 from an older cookie may not close a newer authenticated session.
-      if (revision === this.sessionRevision && error instanceof HttpErrorResponse && error.status === 401) {
+      // Only the current activity request can terminate its browser context.
+      if (request === this.activityRequestRevision && current() && error instanceof HttpErrorResponse && error.status === 401) {
         this.clear(); this.sessionEndedNotice.set(true);
       }
-    }).finally(() => { this.activityInFlight = false; });
+    }).finally(() => {
+      if (request === this.activityRequestRevision) this.activityInFlight = false;
+    });
   }
 
   private async restore(): Promise<void> {
@@ -99,16 +119,15 @@ export class IdentityApiService {
         headers: { 'X-Crecisol-Browser': '1' }
       }).pipe(timeout({ first: 8000 })));
       if (revision !== this.sessionRevision) return;
-      if (/^[0-9a-f]{64}$/i.test(result.csrfToken)) {
-        this.csrfValue = result.csrfToken;
-        this.sessionWindow.establish(result.expiresAtUtc, result.idleMinutes);
-        this.idleMinutes.set(result.idleMinutes);
-        this.activityLastSent = Date.now();
-        this.delegationContextValue.update(v => v + 1);
-        this.stateValue.set('authenticated');
-      }
+      this.sessionWindow.establishReceipt(result);
+      this.clearReferenceResults();
+      this.csrfValue = result.csrfToken;
+      this.idleMinutes.set(result.idleMinutes);
+      this.activityLastSent = Date.now();
+      this.delegationContextValue.update(v => v + 1);
+      this.stateValue.set('authenticated');
     } catch { if (revision === this.sessionRevision) this.clear(); }
-    finally { this.restoring.set(false); }
+    finally { if (!this.logoutInFlight) this.restoring.set(false); }
   }
   readonly enrollmentRequired = signal(false);
   readonly enrollmentSecret = signal('');
@@ -146,6 +165,7 @@ export class IdentityApiService {
   });
   private challengeTimer: ReturnType<typeof setTimeout> | undefined;
   private backupCodesTimer: ReturnType<typeof setTimeout> | undefined;
+  private backupCodesRevision = 0;
 
   async requestRegistration(mailbox: string): Promise<void> {
     await firstValueFrom(this.http.post<NeutralReceipt>(`${API}/registration-intents`, {
@@ -157,39 +177,77 @@ export class IdentityApiService {
     this.terms.set(await this.post<{ version: string; hash: string; text: string }>('terms', {}, false));
   }
 
-  async startPairing(): Promise<void> {
-    const revision = this.sessionRevision;
-    const pairingRevision = ++this.pairingRevision;
-    // A new attempt replaces any previous QR and its in-memory signing key.
-    this.pairingKey = null;
-    this.pairingNonce = '';
-    this.pairing.set(null);
-    const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
-    const hex = (bytes: ArrayBuffer): string => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-    const publicKey = hex(await crypto.subtle.exportKey('spki', keys.publicKey));
-    const signature = hex(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey,
-      new TextEncoder().encode('CRECISOL:C05:PAIR:START')));
-    if (revision !== this.sessionRevision || pairingRevision !== this.pairingRevision) return;
-    const result = await this.post<{ token: string; nonce: string; fingerprint: string }>('pairings/start', { publicKey, signature }, false);
-    if (revision !== this.sessionRevision || pairingRevision !== this.pairingRevision) return;
-    this.pairingKey = keys.privateKey; this.pairingNonce = result.nonce;
-    // CommonJS uses its default export when Angular prebundling is disabled.
-    const { default: QRCode } = await import('qrcode');
-    const qr = await QRCode.toDataURL(`${location.origin}/cuenta#pair=${result.token}.${result.fingerprint}`, { width: 320, errorCorrectionLevel: 'M' });
-    if (revision !== this.sessionRevision || pairingRevision !== this.pairingRevision) return;
-    this.pairing.set({ token: result.token, fingerprint: result.fingerprint, qr });
-  }
-
-  async completePairing(): Promise<void> {
-    const revision = this.sessionRevision;
-    const request = this.pairing();
-    if (!request || !this.pairingKey) throw new Error('identity_unavailable');
-    const signature = Array.from(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, this.pairingKey,
-      new TextEncoder().encode(`CRECISOL:C05:PAIR:${request.token}:${this.pairingNonce}`))), b => b.toString(16).padStart(2, '0')).join('');
-    if (revision !== this.sessionRevision || this.pairing() !== request) return;
-    const result = await this.post<MfaReceipt>('pairings/complete', { token: request.token, signature }, false);
-    if (revision !== this.sessionRevision || this.pairing() !== request) return;
+  private discardPairing(): void {
+    ++this.pairingRevision;
+    if (this.pairingTimer !== undefined) clearTimeout(this.pairingTimer);
+    this.pairingTimer = undefined; this.pairingDeadline = null; this.pairingCompleting = false;
     this.pairingKey = null; this.pairingNonce = ''; this.pairing.set(null);
+  }
+  private pairingCurrent(current: () => boolean, revision: number): boolean {
+    if (!current() || revision !== this.pairingRevision) return false;
+    const deadline = this.pairingDeadline;
+    if (!deadline || Date.now() >= deadline.wall || performance.now() >= deadline.monotonic) {
+      this.discardPairing(); return false;
+    }
+    return true;
+  }
+  async startPairing(): Promise<void> {
+    if (this.state() !== 'anonymous' || this.restoring()) throw new Error('identity_unavailable');
+    // Pairing is an authentication attempt, not an extension of an old one.
+    this.clear();
+    const current = this.captureContext(), revision = this.pairingRevision;
+    // A conservative local bound starts before the server creates the request.
+    // The server independently decides its actual expiry and authorization.
+    this.pairingDeadline = { wall: Date.now() + 120_000, monotonic: performance.now() + 120_000 };
+    this.pairingTimer = setTimeout(() => {
+      if (current() && revision === this.pairingRevision) this.discardPairing();
+    }, 120_000);
+    const owns = () => this.pairingCurrent(current, revision);
+    try {
+      const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+      if (!owns()) return;
+      const hex = (bytes: ArrayBuffer): string => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+      const publicKey = hex(await crypto.subtle.exportKey('spki', keys.publicKey));
+      if (!owns()) return;
+      const signature = hex(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey,
+        new TextEncoder().encode('CRECISOL:C05:PAIR:START')));
+      if (!owns()) return;
+      const result = await this.post<{ token: string; nonce: string; fingerprint: string }>('pairings/start', { publicKey, signature }, false);
+      if (!owns()) return;
+      const { default: QRCode } = await import('qrcode');
+      if (!owns()) return;
+      const qr = await QRCode.toDataURL(`${location.origin}/cuenta#pair=${result.token}.${result.fingerprint}`, { width: 320, errorCorrectionLevel: 'M' });
+      if (!owns()) return;
+      // Publish the private signing key and its corresponding QR atomically.
+      this.pairingKey = keys.privateKey; this.pairingNonce = result.nonce;
+      this.pairing.set({ token: result.token, fingerprint: result.fingerprint, qr });
+    } catch (error) {
+      if (!owns()) return;
+      this.discardPairing(); throw error;
+    }
+  }
+  async completePairing(): Promise<void> {
+    const current = this.captureContext(), revision = this.pairingRevision;
+    const request = this.pairing(), key = this.pairingKey, nonce = this.pairingNonce;
+    if (this.state() !== 'anonymous' || this.restoring() || !request || !key || !nonce || this.pairingCompleting ||
+        !this.pairingCurrent(current, revision)) throw new Error('identity_unavailable');
+    const owns = () => this.pairingCurrent(current, revision) && this.pairing() === request;
+    this.pairingCompleting = true;
+    let result: MfaReceipt;
+    try {
+      const signature = Array.from(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key,
+        new TextEncoder().encode(`CRECISOL:C05:PAIR:${request.token}:${nonce}`))), b => b.toString(16).padStart(2, '0')).join('');
+      if (!owns()) return;
+      result = await this.post<MfaReceipt>('pairings/complete', { token: request.token, signature }, false);
+      if (!owns()) return;
+    } catch (error) {
+      if (!owns()) return;
+      throw error;
+    } finally {
+      if (owns()) this.pairingCompleting = false;
+    }
+    if (!owns()) return;
+    this.discardPairing();
     this.acceptSession(result);
   }
 
@@ -197,15 +255,34 @@ export class IdentityApiService {
     await this.post('pairings/approve', { token, fingerprint, code, confirmed: 'true' });
   }
 
-  async revokeAllSessions(code: string): Promise<void> {
-    await this.post('sessions/revoke-all', { code });
-    this.clear();
+  // A delayed operation belongs only to the browser context that initiated it.
+  // This is a client-side race guard; server-side authorization is unchanged.
+  private captureContext(): () => boolean {
+    const revision = this.sessionRevision, context = this.delegationContext();
+    const csrf = this.csrfValue, state = this.state(), challenge = this.challengeValue;
+    return () => revision === this.sessionRevision && context === this.delegationContext() &&
+      csrf === this.csrfValue && state === this.state() && challenge === this.challengeValue;
   }
 
+  async revokeAllSessions(code: string): Promise<void> {
+    const current = this.captureContext();
+    await this.post('sessions/revoke-all', { code });
+    if (current()) this.clear();
+  }
+
+  private clearSecurityCollections(): void {
+    ++this.sessionsRequestRevision;
+    ++this.passkeysRequestRevision;
+    ++this.securityEventsRequestRevision;
+    this.sessions.set([]);
+    this.passkeys.set([]);
+    this.securityEvents.set([]);
+  }
   async loadSecurityEvents(): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext(), request = ++this.securityEventsRequestRevision;
+    this.securityEvents.set([]);
     const result = await this.post<{ events: Array<{ action: string; outcome: number; atUtc: string }> }>('security/events', {});
-    if (revision === this.sessionRevision && this.state() === 'authenticated') this.securityEvents.set(result.events);
+    if (current() && request === this.securityEventsRequestRevision && this.state() === 'authenticated') this.securityEvents.set(result.events);
   }
 
   async reportIncident(token: string): Promise<void> {
@@ -219,40 +296,53 @@ export class IdentityApiService {
         csrf === this.csrfValue && state === this.state() && challenge === this.challengeValue) this.clear();
   }
 
+  private clearReferenceResults(): void {
+    ++this.assistedRequestRevision;
+    ++this.privateRequestRevision;
+    this.assistedReference.set('');
+    this.privateReference.set('');
+  }
   async requestAssisted(mailbox: string): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext(), request = ++this.assistedRequestRevision;
+    this.assistedReference.set('');
     const result = await this.post<{ reference: string }>('assisted/request', { mailbox, automaticMethodsUnavailable: 'true' }, false);
-    if (revision === this.sessionRevision) this.assistedReference.set(result.reference);
+    if (current() && request === this.assistedRequestRevision) this.assistedReference.set(result.reference);
   }
   async completeAssisted(caseId: string, token: string, newPassword: string): Promise<void> {
-    await this.post('assisted/complete', { caseId, token, newPassword }, false); this.clear();
+    const current = this.captureContext();
+    await this.post('assisted/complete', { caseId, token, newPassword }, false); if (current()) this.clear();
   }
   async completeAssistedHandoff(caseId: string, shareA: string, shareB: string, newPassword: string): Promise<void> {
-    await this.post('assisted/handoff-complete', { caseId, shareA, shareB, newPassword }, false); this.clear();
+    const current = this.captureContext();
+    await this.post('assisted/handoff-complete', { caseId, shareA, shareB, newPassword }, false); if (current()) this.clear();
   }
   async recoverWithPasskey(token: string, newPassword: string): Promise<void> {
-    await this.post('factor/recover-passkey', { token, newPassword }); this.clear();
+    const current = this.captureContext();
+    await this.post('factor/recover-passkey', { token, newPassword }); if (current()) this.clear();
   }
   async loadProfile(): Promise<void> {
-    const revision = this.sessionRevision, context = this.delegationContext(), epoch = ++this.profilePhotoEpoch;
+    const current = this.captureContext(), epoch = ++this.profilePhotoEpoch;
+    this.profile.set(null); this.photo.set('');
     const result = await this.post<{ displayName: string; language: string; timeZone: string; hasPhoto: boolean }>('profile/read', {});
-    if (revision !== this.sessionRevision || context !== this.delegationContext() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch) return;
-    this.profile.set(result); this.photo.set('');
+    if (!current() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch) return;
+    this.profile.set(result);
     if (result.hasPhoto && !this.photoRestrictionKnown()) {
       const image = await this.post<{ png: string; mime: string; width: number; height: number }>('profile/photo', {});
-      if (revision !== this.sessionRevision || context !== this.delegationContext() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch || this.photoRestrictionKnown()) return;
+      if (!current() || this.state() !== 'authenticated' || epoch !== this.profilePhotoEpoch || this.photoRestrictionKnown()) return;
       if (image.mime !== 'image/png' || image.width !== 64 || image.height !== 64 || image.png.length > 32768 || !/^[A-Za-z0-9+/=]+$/.test(image.png))
         throw new Error('identity_unavailable');
       this.photo.set('data:image/png;base64,' + image.png);
     }
   }
   async saveProfile(displayName: string, language: string, timeZone: string): Promise<void> {
-    await this.post('profile/save', { displayName, language, timeZone }); await this.loadProfile();
+    const current = this.captureContext();
+    await this.post('profile/save', { displayName, language, timeZone });
+    if (current()) await this.loadProfile();
   }
   async uploadPhoto(file: File): Promise<void> {
-    const revision = this.sessionRevision, context = this.delegationContext();
-    const current = () => revision === this.sessionRevision && context === this.delegationContext() &&
-      this.state() === 'authenticated' && !this.photoRestrictionKnown();
+    const sameContext = this.captureContext();
+    const current = () => sameContext() && this.state() === 'authenticated' &&
+      !!this.csrfValue && !this.photoRestrictionKnown();
     if (!current()) throw new Error('identity_unavailable');
     const pixels = await canonicalPhotoPixels(file);
     if (!current()) throw new Error('identity_unavailable');
@@ -261,7 +351,11 @@ export class IdentityApiService {
     if (current()) await this.loadProfile();
   }
 
-  async removePhoto(): Promise<void> { await this.post('profile/photo-remove', {}); ++this.profilePhotoEpoch; this.photo.set(''); }
+  async removePhoto(): Promise<void> {
+    const current = this.captureContext();
+    await this.post('profile/photo-remove', {});
+    if (current()) { ++this.profilePhotoEpoch; this.photo.set(''); }
+  }
 
   async acceptTerms(): Promise<void> {
     const terms = this.terms();
@@ -298,8 +392,19 @@ export class IdentityApiService {
     }
   }
 
+  private armChallengeTimeout(): void {
+    if (this.challengeTimer !== undefined) clearTimeout(this.challengeTimer);
+    const current = this.captureContext();
+    this.challengeTimer = setTimeout(() => {
+      if (current() && this.state() === 'challenge') this.clear();
+    }, 5 * 60_000);
+  }
+
   async beginLogin(mailbox: string, password: string): Promise<void> {
-    const revision = ++this.sessionRevision;
+    if (this.logoutInFlight) throw new Error('identity_unavailable');
+    // A new authentication attempt discards the preceding local context.
+    this.clear();
+    const revision = this.sessionRevision;
     let receipt: LoginReceipt;
     try {
       receipt = await this.post<LoginReceipt>('login', { mailbox, password }, false);
@@ -307,33 +412,38 @@ export class IdentityApiService {
       password = '';
     }
     if (revision !== this.sessionRevision) return;
-    if (!receipt.stepUpRequired || !receipt.challenge || receipt.sessionToken) {
+    if (!receipt || !receipt.stepUpRequired || typeof receipt.challenge !== 'string' || !receipt.challenge || receipt.sessionToken) {
       this.clear();
       throw new Error('identity_unavailable');
     }
     this.challengeValue = receipt.challenge;
     this.enrollmentRequired.set(receipt.enrollmentRequired === true);
     this.stateValue.set('challenge');
-    this.challengeTimer = setTimeout(() => this.clear(), 5 * 60_000);
+    this.armChallengeTimeout();
   }
 
   async verifyMfa(code: string): Promise<void> {
-    const revision = this.sessionRevision;
-    const challenge = this.challengeValue;
-    if (!challenge) throw new Error('identity_unavailable');
-    const result = await this.post<MfaReceipt>('mfa/verify', { challenge, code }, false);
-    if (revision !== this.sessionRevision || challenge !== this.challengeValue) return;
-    this.acceptSession(result);
+    const current = this.captureContext(), challenge = this.challengeValue;
+    if (!challenge || this.state() !== 'challenge' || this.mfaRequest ||
+        (this.enrollmentRequired() && (!this.enrollmentSecret() || !this.enrollmentQr())))
+      throw new Error('identity_unavailable');
+    this.mfaRequest = current;
+    try {
+      const result = await this.post<MfaReceipt>('mfa/verify', { challenge, code }, false);
+      if (!current() || this.mfaRequest !== current) return;
+      this.acceptSession(result);
+    } finally {
+      if (this.mfaRequest === current) this.mfaRequest = undefined;
+    }
   }
 
   private acceptSession(result: MfaReceipt): void {
-    if (!result.csrfToken || !/^[0-9a-f]{64}$/i.test(result.csrfToken)) {
-      this.clear();
-      throw new Error('identity_unavailable');
-    }
+    try { this.sessionWindow.establishReceipt(result); }
+    catch (error) { this.clear(); throw error; }
     this.challengeValue = null;
     if (this.challengeTimer) clearTimeout(this.challengeTimer);
     this.challengeTimer = undefined;
+    this.clearReferenceResults();
     this.csrfValue = result.csrfToken;
     this.showRecoveryCodes(result.recoveryCodes ?? []);
     this.enrollmentSecret.set('');
@@ -341,15 +451,17 @@ export class IdentityApiService {
     this.enrollmentRequired.set(false);
     this.delegationContextValue.update(v => v + 1);
     this.stateValue.set('authenticated');
-    this.sessionWindow.establish(result.expiresAtUtc, result.idleMinutes);
     this.idleMinutes.set(result.idleMinutes);
     this.activityLastSent = Date.now();
   }
 
   async loginPasskey(): Promise<void> {
+    if (this.logoutInFlight) throw new Error('identity_unavailable');
+    this.clear();
     const revision = this.sessionRevision;
     const options = await this.post<{ challenge: string; publicKey: PublicKeyCredentialRequestOptionsJSON }>('passkeys/options', {}, false);
     if (revision !== this.sessionRevision) return;
+    if (!options || typeof options.challenge !== 'string' || !options.challenge) throw new Error('identity_unavailable');
     const credential = await navigator.credentials.get({
       publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey)
     }) as PublicKeyCredential | null;
@@ -363,66 +475,106 @@ export class IdentityApiService {
   }
 
   async registerPasskey(code: string): Promise<void> {
-    const options = await this.post<{ challenge: string; publicKey: PublicKeyCredentialCreationOptionsJSON }>('passkeys/register-options', { code });
-    const credential = await navigator.credentials.create({
-      publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options.publicKey)
-    }) as PublicKeyCredential | null;
-    if (!credential) throw new Error('identity_unavailable');
-    await this.post('passkeys/register', { challenge: options.challenge, response: JSON.stringify(credential.toJSON()) });
-    await this.refreshPasskeys();
+    const current = this.captureContext();
+    if (this.state() !== 'authenticated' || !this.csrfValue || this.passkeyRegistrationRequest?.())
+      throw new Error('identity_unavailable');
+    this.passkeyRegistrationRequest = current;
+    const owns = () => current() && this.passkeyRegistrationRequest === current;
+    try {
+      const options = await this.post<{ challenge: string; publicKey: PublicKeyCredentialCreationOptionsJSON }>('passkeys/register-options', { code });
+      if (!owns() || !options || typeof options.challenge !== 'string' || !options.challenge) throw new Error('identity_unavailable');
+      const credential = await navigator.credentials.create({
+        publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options.publicKey)
+      }) as PublicKeyCredential | null;
+      if (!owns() || !credential) throw new Error('identity_unavailable');
+      await this.post('passkeys/register', { challenge: options.challenge, response: JSON.stringify(credential.toJSON()) });
+      if (owns()) await this.refreshPasskeys();
+    } finally {
+      if (this.passkeyRegistrationRequest === current) this.passkeyRegistrationRequest = undefined;
+    }
   }
 
   async refreshPasskeys(): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext(), request = ++this.passkeysRequestRevision;
+    this.passkeys.set([]);
     const result = await this.post<{ passkeys: Array<{ id: string; createdAtUtc: string }> }>('passkeys', {});
-    if (revision === this.sessionRevision && this.state() === 'authenticated') this.passkeys.set(result.passkeys);
+    if (current() && request === this.passkeysRequestRevision && this.state() === 'authenticated') this.passkeys.set(result.passkeys);
   }
 
   async revokePasskey(factorId: string, code: string): Promise<void> {
+    const current = this.captureContext();
     await this.post('passkeys/revoke', { factorId, code });
-    this.clear();
+    if (current()) this.clear();
   }
 
   async enrollMfa(): Promise<void> {
-    const challenge = this.challengeValue;
-    if (!challenge || !this.enrollmentRequired() || this.stateValue() !== 'challenge')
+    const current = this.captureContext(), challenge = this.challengeValue;
+    if (!challenge || !this.enrollmentRequired() || this.stateValue() !== 'challenge' || this.mfaRequest)
       throw new Error('identity_unavailable');
+    // The backend issues only one seed per challenge. Retain an already
+    // authorized seed instead of clearing it and requesting another one.
+    if (this.enrollmentSecret() && this.enrollmentQr()) return;
     const revision = ++this.enrollmentRevision;
+    this.mfaRequest = current;
+    const owns = () => current() && this.mfaRequest === current && revision === this.enrollmentRevision &&
+      this.enrollmentRequired() && this.stateValue() === 'challenge';
     this.enrollmentSecret.set('');
     this.enrollmentQr.set('');
-    const result = await this.post<{ secret: string; uri: string }>('mfa/enroll', { challenge }, false);
-    // A session timeout or logout can invalidate enrollment while the HTTP
-    // request or local QR encoder is still running. Never re-display a stale
-    // seed after a new session/challenge has replaced this one.
-    if (revision !== this.enrollmentRevision || this.challengeValue !== challenge ||
-        !this.enrollmentRequired() || this.stateValue() !== 'challenge') return;
-    const qr = await createTotpQr(result.secret, result.uri);
-    if (revision !== this.enrollmentRevision || this.challengeValue !== challenge ||
-        !this.enrollmentRequired() || this.stateValue() !== 'challenge') return;
-    this.enrollmentSecret.set(result.secret);
-    this.enrollmentQr.set(qr);
+    try {
+      const result = await this.post<{ secret: string; uri: string }>('mfa/enroll', { challenge }, false);
+      if (!owns() || this.challengeValue !== challenge) return;
+      const qr = await createTotpQr(result.secret, result.uri);
+      if (!owns() || this.challengeValue !== challenge) return;
+      this.enrollmentSecret.set(result.secret);
+      this.enrollmentQr.set(qr);
+    } finally {
+      if (this.mfaRequest === current) this.mfaRequest = undefined;
+    }
   }
 
   async refreshSessions(): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext(), request = ++this.sessionsRequestRevision;
+    this.sessions.set([]);
     const result = await this.post<{ sessions: Array<{ id: string; expiresAtUtc: string; device: string; factor: string; lastSeenAtUtc: string }> }>('sessions', {});
-    if (revision === this.sessionRevision && this.state() === 'authenticated') this.sessions.set(result.sessions);
+    if (current() && request === this.sessionsRequestRevision && this.state() === 'authenticated') this.sessions.set(result.sessions);
   }
 
   async rotateSession(): Promise<void> {
-    const revision = this.sessionRevision;
-    const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('sessions/rotate', {});
-    if (revision !== this.sessionRevision || this.state() !== 'authenticated') return;
-    this.csrfValue = result.csrfToken;
-    this.sessionWindow.establish(result.expiresAtUtc, result.idleMinutes);
-    this.idleMinutes.set(result.idleMinutes);
-    this.activityLastSent = Date.now();
-    await this.refreshSessions();
+    const current = this.captureContext();
+    if (this.state() !== 'authenticated' || !this.csrfValue || this.rotationRequest)
+      throw new Error('identity_unavailable');
+    this.rotationRequest = current;
+    try {
+      const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('sessions/rotate', {});
+      if (!current() || this.rotationRequest !== current || this.state() !== 'authenticated') return;
+      try { this.sessionWindow.establishReceipt(result); }
+      catch (error) { this.clear(); throw error; }
+      const restricted = this.photoRestrictionKnown();
+      this.resetActivityRequest();
+      this.clearReferenceResults();
+      this.clearSecurityCollections();
+      this.hideRecoveryCodes();
+      ++this.profilePhotoEpoch; this.profile.set(null); this.photo.set('');
+      this.passkeyRegistrationRequest = undefined;
+      this.csrfValue = result.csrfToken;
+      ++this.pendingRequestRevision;
+      this.pendingMemberships.set([]); this.pendingNextCursor.set(null);
+      this.pendingLoaded.set(false); this.pendingDenied.set(false);
+      this.delegationContextValue.update(v => v + 1);
+      // A rotation retains the verified restriction for this same principal.
+      this.photoRestrictionContext.set(restricted ? this.delegationContext() : null);
+      this.idleMinutes.set(result.idleMinutes);
+      this.activityLastSent = Date.now();
+      await this.refreshSessions();
+    } finally {
+      if (this.rotationRequest === current) this.rotationRequest = undefined;
+    }
   }
 
   async revokeSession(sessionId: string): Promise<void> {
+    const current = this.captureContext();
     await this.post('sessions/revoke', { sessionId });
-    await this.refreshSessions();
+    if (current()) await this.refreshSessions();
   }
 
   async requestRecovery(mailbox: string): Promise<void> {
@@ -430,25 +582,36 @@ export class IdentityApiService {
   }
 
   async completeRecovery(token: string, code: string, newPassword: string): Promise<void> {
+    const current = this.captureContext();
     await this.post('recovery/complete', { token, code, newPassword }, false);
-    this.clear();
+    if (current()) this.clear();
   }
 
   async changePassword(currentPassword: string, newPassword: string, code: string): Promise<void> {
+    const current = this.captureContext();
     await this.post('password/change', { currentPassword, newPassword, code });
-    this.clear();
+    if (current()) this.clear();
   }
 
   async replaceFactor(currentPassword: string, code: string): Promise<void> {
-    const revision = this.sessionRevision;
-    const result = await this.post<LoginReceipt>('factor/replace', { currentPassword, code });
-    if (revision !== this.sessionRevision) return;
-    this.clear();
-    if (!result.challenge || !result.enrollmentRequired) throw new Error('identity_unavailable');
-    this.challengeValue = result.challenge;
-    this.enrollmentRequired.set(true);
-    this.stateValue.set('challenge');
-    this.challengeTimer = setTimeout(() => this.clear(), 5 * 60_000);
+    const current = this.captureContext();
+    if (this.state() !== 'authenticated' || !this.csrfValue || this.logoutInFlight || this.mfaRequest?.())
+      throw new Error('identity_unavailable');
+    this.mfaRequest = current;
+    try {
+      const result = await this.post<LoginReceipt>('factor/replace', { currentPassword, code });
+      if (!current() || this.mfaRequest !== current) return;
+      this.clear();
+      if (!result || result.stepUpRequired !== true || typeof result.challenge !== 'string' ||
+          !result.challenge || result.enrollmentRequired !== true || result.sessionToken)
+        throw new Error('identity_unavailable');
+      this.challengeValue = result.challenge;
+      this.enrollmentRequired.set(true);
+      this.stateValue.set('challenge');
+      this.armChallengeTimeout();
+    } finally {
+      if (this.mfaRequest === current) this.mfaRequest = undefined;
+    }
   }
 
   async requestMailbox(mailbox: string, code: string): Promise<void> {
@@ -456,12 +619,13 @@ export class IdentityApiService {
   }
 
   async completeMailbox(token: string, code: string): Promise<void> {
+    const current = this.captureContext();
     await this.post('mailbox/complete', { token, code });
-    this.clear();
+    if (current()) this.clear();
   }
 
   async loadPendingMemberships(next = false): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext();
     const cursor = next ? this.pendingNextCursor() : 'start';
     if (!cursor) return;
     const loadRevision = ++this.pendingRequestRevision;
@@ -470,7 +634,7 @@ export class IdentityApiService {
       result = await this.post<{ requests: PendingMembershipView[]; nextCursor: string | null }>(
         'memberships/pending', { cursor });
     } catch (error) {
-      if (revision === this.sessionRevision && loadRevision === this.pendingRequestRevision) {
+      if (current() && loadRevision === this.pendingRequestRevision) {
         // Never retain applicant identifiers or masked PII after a failed
         // authorization revalidation, session invalidation or network error.
         this.pendingMemberships.set([]);
@@ -481,7 +645,7 @@ export class IdentityApiService {
       }
       throw error;
     }
-    if (revision !== this.sessionRevision || loadRevision !== this.pendingRequestRevision ||
+    if (!current() || loadRevision !== this.pendingRequestRevision ||
         this.state() !== 'authenticated') return;
     const incoming = Array.isArray(result.requests) ? result.requests : [];
     if (next) {
@@ -498,9 +662,9 @@ export class IdentityApiService {
   }
 
   async decideMembership(membershipId: string, decision: string, reason: string, code: string): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext();
     await this.post('memberships/decide', { membershipId, decision, reason, code });
-    if (revision !== this.sessionRevision || this.state() !== 'authenticated') return;
+    if (!current() || this.state() !== 'authenticated') return;
     ++this.pendingRequestRevision;
     // Never leave a stale, potentially already decided item actionable.
     this.pendingMemberships.set([]);
@@ -512,10 +676,10 @@ export class IdentityApiService {
   // Only the four closed operations are callable by this editor. Check
   // both C05 session revision and context epoch before accepting a response.
   private async delegationPost(operation: 'catalog'|'inspect'|'prepare'|'confirm', body: object): Promise<unknown> {
-    const revision=this.sessionRevision, context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated') throw new Error('identity_unavailable');
     const response=await this.post<unknown>('delegation/'+operation,body);
-    if(revision!==this.sessionRevision || context!==this.delegationContext() ||
+    if(!current() ||
         this.state()!=='authenticated') throw new Error('identity_unavailable');
     return response;
   }
@@ -533,10 +697,10 @@ export class IdentityApiService {
   }
 
   private async ownerRolePost(operation:'catalog'|'prepare'|'confirm',body:object):Promise<unknown>{
-    const revision=this.sessionRevision,context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('owner/roles/'+operation,body);
-    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+    if(!current()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return response;
   }
@@ -551,10 +715,10 @@ export class IdentityApiService {
   }
 
   private async ownerCeilingPost(operation:'catalog'|'prepare'|'confirm',body:object):Promise<unknown>{
-    const revision=this.sessionRevision,context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('owner/ceilings/'+operation,body);
-    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+    if(!current()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return response;
   }
@@ -569,10 +733,10 @@ export class IdentityApiService {
   }
 
   private async privacyPost(operation:'list'|'prepare'|'confirm',body:object):Promise<unknown>{
-    const revision=this.sessionRevision,context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('privacy/requests/'+operation,body);
-    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+    if(!current()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return response;
   }
@@ -587,19 +751,19 @@ export class IdentityApiService {
   }
 
   async privacyNotice(requestId:string):Promise<PrivacyNoticeReceipt>{
-    const revision=this.sessionRevision,context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('privacy/notice/read',{requestId});
-    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+    if(!current()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return decodePrivacyNotice(response,requestId);
   }
 
   async privacyProfileAccess(requestId:string):Promise<PrivacyProfileAccess>{
-    const revision=this.sessionRevision,context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('privacy/profile-access/read',{requestId});
-    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+    if(!current()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return decodePrivacyProfileAccess(response,requestId);
   }
@@ -607,10 +771,10 @@ export class IdentityApiService {
   // The review and notice resolver share transport/session lifecycle only.
   // Their API contracts and independent backend authority remain separate.
   private async privacyDecisionPost(scope:'review'|'notice'|'profile-access'|'profile-rectification'|'profile-photo-minimization'|'profile-photo-restriction'|'identity-membership-access',operation:'catalog'|'inspect'|'prepare'|'confirm'|'read',body:object):Promise<unknown>{
-    const revision=this.sessionRevision,context=this.delegationContext();
+    const current=this.captureContext();
     if(this.state()!=='authenticated')throw new Error('identity_unavailable');
     const response=await this.post<unknown>('privacy/'+scope+'/'+operation,body);
-    if(revision!==this.sessionRevision||context!==this.delegationContext()||this.state()!=='authenticated')
+    if(!current()||this.state()!=='authenticated')
       throw new Error('identity_unavailable');
     return response;
   }
@@ -693,7 +857,9 @@ export class IdentityApiService {
     return decodePhotoRestrictionReceipt(await this.privacyDecisionPost('profile-photo-restriction','confirm',{...intent,challenge,code}),intent.requestId,intent.expectedRevision);
   }
   async privacyPhotoRestrictionReceipt(requestId:string):Promise<PhotoRestrictionReceipt>{
+    const current=this.captureContext();
     const receipt=decodePhotoRestrictionReceipt(await this.privacyDecisionPost('profile-photo-restriction','read',{requestId}),requestId);
+    if(!current()||this.state()!=='authenticated')throw new Error('identity_unavailable');
     // A verified own receipt invalidates the ordinary photo already held in this session.
     ++this.profilePhotoEpoch;this.photo.set('');
     return receipt;
@@ -733,21 +899,21 @@ export class IdentityApiService {
   }
 
   async readPrivate(branchId: string, resourceId: string): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext(), request = ++this.privateRequestRevision;
     this.privateReference.set('');
     const result = await this.post<{ reference: string }>('private/read', { branchId, resourceId });
-    if (revision === this.sessionRevision && this.state() === 'authenticated') this.privateReference.set(result.reference);
+    if (current() && request === this.privateRequestRevision && this.state() === 'authenticated') this.privateReference.set(result.reference);
   }
 
   private async post<T = unknown>(operation: string, body: object, authenticated = true): Promise<T> {
     if (authenticated && !this.csrfValue) throw new Error('identity_unavailable');
-    const requestRevision = this.sessionRevision;
+    const current = this.captureContext();
     try {
       const response = await firstValueFrom(this.http.post<T>(`${API}/${operation}`, body, {
         headers: this.csrfValue ? { 'X-Crecisol-Browser': '1', 'X-Crecisol-CSRF': this.csrfValue } : { 'X-Crecisol-Browser': '1' },
         observe: 'response'
       }).pipe(timeout({ first: 12_000 })));
-      if (requestRevision === this.sessionRevision && authenticated && this.state() === 'authenticated') {
+      if (current() && authenticated && this.state() === 'authenticated') {
         const expiry = response.headers.get('X-Crecisol-Session-Expires-At');
         const minutes = Number(response.headers.get('X-Crecisol-Idle-Minutes'));
         if (expiry) {
@@ -760,7 +926,7 @@ export class IdentityApiService {
     } catch (error) {
       // A policy denial of a resource is not evidence that a session expired.
       // Session validation endpoints decide whether local identity is retained.
-      if (requestRevision === this.sessionRevision && authenticated && ['sessions', 'sessions/keepalive'].includes(operation) &&
+      if (current() && authenticated && ['sessions', 'sessions/keepalive'].includes(operation) &&
           error instanceof HttpErrorResponse && error.status === 401) {
         this.clear(); this.sessionEndedNotice.set(true);
       }
@@ -769,46 +935,57 @@ export class IdentityApiService {
   }
 
   async logout(): Promise<void> {
+    if (this.logoutInFlight) throw new Error('identity_unavailable');
+    this.logoutInFlight = true;
     const token = this.csrfValue;
     this.restoring.set(true);
-    this.clear();
-    if (token) {
-      try {
-        await firstValueFrom(this.http.post<void>(`${API}/logout`, {}, {
-          headers: { 'X-Crecisol-Browser': '1', 'X-Crecisol-CSRF': token }, keepalive: true
-        }).pipe(timeout({ first: 8000 })));
-      } catch {
-        // Local credentials are discarded even if server revocation is unavailable.
+    try {
+      this.clear();
+      if (token) {
+        try {
+          await firstValueFrom(this.http.post<void>(`${API}/logout`, {}, {
+            headers: { 'X-Crecisol-Browser': '1', 'X-Crecisol-CSRF': token }, keepalive: true
+          }).pipe(timeout({ first: 8000 })));
+        } catch {
+          // Local credentials are discarded even if server revocation is unavailable.
+        }
       }
+    } finally {
+      this.logoutInFlight = false;
+      this.restoring.set(false);
     }
-    this.restoring.set(false);
   }
 
   /** New backup codes must remain available in Resumen until explicitly saved,
    * but never linger after logout/session expiry or the short disclosure window.
    */
   hideRecoveryCodes(): void {
-    if (this.backupCodesTimer) clearTimeout(this.backupCodesTimer);
+    ++this.backupCodesRevision;
+    if (this.backupCodesTimer !== undefined) clearTimeout(this.backupCodesTimer);
     this.backupCodesTimer = undefined;
     this.recoveryCodes.set([]);
   }
   private showRecoveryCodes(codes: readonly string[]): void {
     this.hideRecoveryCodes();
     if (codes.length === 0) return;
+    const revision = this.backupCodesRevision;
     this.recoveryCodes.set(codes);
     this.backupCodesTimer = setTimeout(() => {
-      this.recoveryCodes.set([]);
-      this.backupCodesTimer = undefined;
+      if (revision === this.backupCodesRevision) this.hideRecoveryCodes();
     }, 5 * 60_000);
   }
 
   clear(): void {
     this.sessionEndedNotice.set(false);
     ++this.sessionRevision;
+    this.mfaRequest = undefined;
+    this.rotationRequest = undefined;
+    this.passkeyRegistrationRequest = undefined;
+    this.resetActivityRequest();
     this.delegationContextValue.update(v => v + 1);
     ++this.pendingRequestRevision;
     ++this.enrollmentRevision;
-    ++this.pairingRevision;
+    this.discardPairing();
     if (this.challengeTimer) clearTimeout(this.challengeTimer);
     this.challengeTimer = undefined;
     this.sessionWindow.clear();
@@ -820,13 +997,9 @@ export class IdentityApiService {
     this.enrollmentRequired.set(false);
     this.enrollmentSecret.set('');
     this.enrollmentQr.set('');
-    this.sessions.set([]);
-    this.privateReference.set('');
-    this.assistedReference.set('');
+    this.clearSecurityCollections();
+    this.clearReferenceResults();
     this.hideRecoveryCodes();
-    this.passkeys.set([]);
-    this.pairingKey = null; this.pairingNonce = ''; this.pairing.set(null);
-    this.securityEvents.set([]);
     this.pendingMemberships.set([]);
     this.pendingNextCursor.set(null);
     this.pendingLoaded.set(false);

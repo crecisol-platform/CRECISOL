@@ -918,17 +918,54 @@ try {
   check((await logoutUi).status() === 200, 'Angular logout revokes server session');
   check((await api('sessions', {}, logoutToken)).status === 401, 'logout session replay denied');
   token = await uiLogin('member.changed@example.test', password);
+  // Reserve room for the real negative replacement proof and the subsequent
+  // positive enrollment. Do not let quota denial impersonate the security test.
+  await reserveTestWindow(12);
+  const replacementBucket = createHmac('sha256', Buffer.from(keys.CRECISOL_C05_TOKEN_HMAC_KEY, 'hex'))
+    .update('C05/quota:mfa:' + actor).digest('hex');
+  const replacementAttempts = Number(sql(`SELECT COALESCE(MAX(attempts),0) FROM c05_identity_attempt_quota WHERE tenant_id=UNHEX('${A}') AND bucket_hmac=UNHEX('${replacementBucket}') AND window_utc=FLOOR(UNIX_TIMESTAMP()/60)`));
+  if (replacementAttempts + 5 > 8) await delay(60500 - Date.now() % 60000);
   await page.getByRole('link', { name: 'Seguridad', exact: true }).click();
   await page.getByRole('button', { name: 'Reemplazar segundo factor', exact: true }).click();
   await page.getByLabel('Contraseña para reemplazar MFA').fill(password);
   await page.getByLabel('Código actual o respaldo MFA').fill(backupCodes.pop());
-  const factorReplacement = page.waitForResponse(r => r.url().endsWith('/factor/replace'));
-  await page.getByRole('button', { name: 'Reemplazar factor MFA', exact: true }).click();
-  check((await factorReplacement).status() === 200, 'Angular factor replacement requires password plus a current one-use factor');
+  const factorReplacement = page.waitForResponse(r => r.url().endsWith('/factor/replace') && r.request().method() === 'POST')
+    .then(async r => ({ status: r.status(), challenge: r.status() === 200 ? (await r.json()).challenge : undefined }));
+  const [replacementStart] = await Promise.all([
+    factorReplacement,
+    page.getByRole('button', { name: 'Reemplazar factor MFA', exact: true }).click()
+  ]);
+  check(replacementStart.status === 200, 'Angular factor replacement requires password plus a current one-use factor');
+  const replacementChallenge = replacementStart.challenge;
+  confidential.push(replacementChallenge);
+  check(typeof replacementChallenge === 'string' && replacementChallenge.length === 64, 'replacement exposes only its challenge before enrollment');
   check((await api('sessions', {}, token)).status === 401, 'factor replacement revokes existing sessions');
+  const priorBackup = backupCodes[0];
+  check(typeof priorBackup === 'string' && /^[0-9a-f]{32}$/i.test(priorBackup), 'replacement regression has an unused old backup proof');
+  const replacementHash = createHmac('sha256', Buffer.from(keys.CRECISOL_C05_TOKEN_HMAC_KEY, 'hex'))
+    .update('C05/challenge:' + replacementChallenge).digest('hex');
+  const priorBackupHash = createHmac('sha256', Buffer.from(keys.CRECISOL_C05_TOKEN_HMAC_KEY, 'hex'))
+    .update('C05/backup:' + actor + ':' + priorBackup.toUpperCase()).digest('hex');
+  const replacementChallengeState = () => sql(`SELECT CONCAT(factor_id IS NULL,':',consumed_at_utc IS NULL,':',attempts) FROM c05_identity_challenge WHERE tenant_id=UNHEX('${A}') AND token_hmac=UNHEX('${replacementHash}') AND account_id=UNHEX('${actor}') AND replace_factor_id IS NOT NULL`);
+  const credentialState = () => [
+    sql(`SELECT security_revision FROM c05_identity_account WHERE account_id=UNHEX('${actor}')`),
+    sql(`SELECT CONCAT_WS(':',HEX(factor_id),factor_state,factor_revision,revoked_at_utc IS NULL,COALESCE(last_accepted_step,-1)) FROM c05_identity_mfa_factor WHERE account_id=UNHEX('${actor}') ORDER BY factor_id`),
+    sql(`SELECT COUNT(*) FROM c05_identity_mfa_backup WHERE account_id=UNHEX('${actor}') AND consumed_at_utc IS NULL`),
+    sql(`SELECT COUNT(*) FROM c05_identity_session WHERE account_id=UNHEX('${actor}')`)
+  ].join('|');
+  check(replacementChallengeState() === '1:1:0', 'replacement starts with an unconsumed challenge and no pending factor');
+  check(sql(`SELECT COUNT(*) FROM c05_identity_mfa_backup WHERE account_id=UNHEX('${actor}') AND token_hmac=UNHEX('${priorBackupHash}') AND consumed_at_utc IS NULL`) === '1', 'old backup proof is valid before negative replacement verification');
+  const beforeReplacementProof = credentialState();
+  check((await api('mfa/verify', { challenge: replacementChallenge, code: priorBackup })).status === 401, 'replacement cannot verify the old factor before enrollment');
+  check(credentialState() === beforeReplacementProof, 'premature replacement verification cannot change factors account revision backups or sessions');
+  check(replacementChallengeState() === '1:1:1', 'premature proof charges the challenge attempt without consuming it');
   await page.getByRole('button', { name: 'Configurar segundo factor' }).click();
   await page.getByText('No puedo escanear: mostrar clave manual', { exact: true }).click();
   const replacedSeed = await page.getByLabel('Clave de configuración MFA').innerText(); confidential.push(replacedSeed);
+  check(replacementChallengeState() === '0:1:1', 'replacement now binds exactly one pending factor');
+  const afterReplacementEnrollment = credentialState();
+  check((await api('mfa/enroll', { challenge: replacementChallenge })).status === 401, 'real backend denies a second seed for the same replacement challenge');
+  check(credentialState() === afterReplacementEnrollment && replacementChallengeState() === '0:1:1', 'duplicate enrollment does not discard the previously issued factor');
   await drainPrivacyRelay();
   await verifySha1EnrollmentQr(page, 'Código QR privado para vincular CRECISOL con tu aplicación de autenticación', replacedSeed, check);
   await page.getByLabel('Código de tu aplicación de autenticación').fill(totp(replacedSeed, true));
@@ -943,6 +980,8 @@ try {
   const replacementData = { sessionToken: await browserSession(page), recoveryCodes: await page.getByLabel('Códigos de respaldo MFA').locator('code').allTextContents() };
   confidential.push(...replacementData.recoveryCodes);
   check(sql(`SELECT COUNT(*) FROM c05_identity_mfa_factor WHERE account_id=UNHEX('${actor}') AND factor_state=1`) === '1', 'replacement leaves exactly one active TOTP factor');
+  check(sql(`SELECT COUNT(*) FROM c05_identity_mfa_factor WHERE account_id=UNHEX('${actor}') AND factor_state=1 AND revoked_at_utc IS NULL`) === '1', 'replacement leaves a genuinely usable nonrevoked active factor');
+  check(replacementChallengeState() === '0:0:2', 'new TOTP consumes the replacement challenge after the denied premature proof');
   check(sql(`SELECT COUNT(*) FROM c05_identity_mfa_backup WHERE account_id=UNHEX('${actor}') AND consumed_at_utc IS NULL`) === '10', 'old backup codes invalidated when factor is replaced');
   // Expired and cross-tenant proofs/challenges are exercised dynamically.
   const expiredLogin = await api('login', { mailbox: 'member.changed@example.test', password });
