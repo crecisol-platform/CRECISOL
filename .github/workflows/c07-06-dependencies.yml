@@ -1,0 +1,71 @@
+name: CRECISOL C07-06 I01 full dependency audit
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'qa/c07_06_dependencies.mjs'
+      - 'docs/c07/C07_06_I01_DEPENDENCIAS.md'
+      - '.github/workflows/c07-06-dependencies.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'qa/c07_06_dependencies.mjs'
+      - 'docs/c07/C07_06_I01_DEPENDENCIAS.md'
+      - '.github/workflows/c07-06-dependencies.yml'
+permissions:
+  contents: read
+jobs:
+  dependencies:
+    name: B | All tracked dependency graphs and actual advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scope and immutable source
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=92314719776a9d8478fc41da421b605b8783147a
+          test "$(git merge-base "$base" HEAD)" = "$base"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$GITHUB_BASE_REF" = dev
+            test "$(git rev-parse origin/dev)" = "$base"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            test "$GITHUB_REF" = refs/heads/dev
+            test "$(git rev-parse HEAD^1)" = "$base"
+            test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
+          else
+            exit 1
+          fi
+          printf 'A\t.github/workflows/c07-06-dependencies.yml\nA\tdocs/c07/C07_06_I01_DEPENDENCIAS.md\nA\tqa/c07_06_dependencies.mjs\n' > "$RUNNER_TEMP/i01-expected"
+          git diff --name-status --no-renames "$base" HEAD > "$RUNNER_TEMP/i01-delta"
+          cmp "$RUNNER_TEMP/i01-expected" "$RUNNER_TEMP/i01-delta"
+          git diff --cached --quiet
+          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i01-before"
+          python3 qa/master_source_guard.py --self-test
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24.15.0'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Actual SBOM and advisory reconciliation
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check qa/c07_06_dependencies.mjs
+          node qa/c07_06_dependencies.mjs --run | tee "$RUNNER_TEMP/i01-dependencies.log"
+          grep -Fx 'PASS C07-06 I01 all tracked npm/NuGet dependency graphs reconciled; no reported advisories; not SAST or container image scan' "$RUNNER_TEMP/i01-dependencies.log"
+      - name: Confirm tracked source unchanged
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --cached --quiet
+          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i01-after"
+          cmp "$RUNNER_TEMP/i01-before" "$RUNNER_TEMP/i01-after"
+          git diff --exit-code
+          echo 'PASS C07-06 I01 tracked sources invariant'
