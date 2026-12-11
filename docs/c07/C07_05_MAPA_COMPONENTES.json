@@ -4,7 +4,7 @@
   "microphase": "C07-05",
   "authority": "MAESTRO_2064_MAPA_PRODUCTO_REQUISITO",
   "base_before_I02": "485b4d7fd251e334910912427fbcc07bbb3e3dc6",
-  "I02_candidate": "82cef0c31ed0d83e1e3e5f10d324ec4b1fb677ee",
+  "I02_candidate": "0c5e22c2733c0823645702ecc7888bfa65977f36",
   "scope": "AUDIT_TRACE_ONLY_NOT_AUTHORIZATION_OR_CERTIFICATION",
   "source_pins": {
     "root": {
@@ -49,7 +49,7 @@
     },
     "panel": {
       "path": "frontend/src/app/pages/platform-identity-panel.component.ts",
-      "blob": "72b10734e45425d2a56fef075998f8a0aec5e",
+      "blob": "72b10734e45425d12a2a56fef075998f8a0aec5e",
       "kind": "PRODUCT_IMPLEMENTATION"
     },
     "csp": {
@@ -4898,5 +4898,20 @@
     "Registration evidence is not per-route behavioral acceptance.",
     "Historical evidence remains tied to its SHA; actual I02 runtime receipt is required in the acta.",
     "No new grants, routes, future modules or buyer grade."
-  ]
+  ],
+  "I02_pre_runtime_receipt": {
+    "tested_sha": "82cef0c31ed0d83e1e3e5f10d324ec4b1fb677ee",
+    "run": 48862980675,
+    "job": 150258617129,
+    "result": "SUCCESS",
+    "markers": 5,
+    "final_candidate_delta": "One historical workflow condition restored; both tested C# blobs identical."
+  },
+  "validation": {
+    "method": "Independent GitHub blob retrieval in four batches; exact graph checked in JavaScript; panel transcription corrected and fetched again.",
+    "source_pins_verified": 72,
+    "hostile_mutations_rejected": 21,
+    "script": "qa/c07_05_map_verify.mjs",
+    "runtime_limit": "CLI Git verification is reproducible; this turn executed the same pure graph/mutation functions against actual GitHub JSON and independently fetched blobs."
+  }
 }
