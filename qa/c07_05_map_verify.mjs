@@ -39,14 +39,18 @@ function hostileMutations(m,inv,des,req,model,prior,actualPins){
 
 const ref=process.argv[2] ?? 'HEAD';
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8',maxBuffer:16*1024*1024});
-const commit=git('rev-parse','--verify',ref+'^{commit}').trim();
+const commit=git('rev-parse','--verify','--end-of-options',ref+'^{commit}').trim();
 if(!/^[0-9a-f]{40}$/.test(commit))throw Error('Invalid commit');
 const load=path=>JSON.parse(git('show',commit+':'+path));
 const m=load('docs/c07/C07_05_MAPA_COMPONENTES.json');
+const approved='0c5e22c2733c0823645702ecc7888bfa65977f36';
+if(m.I02_candidate!==approved)throw Error('Unexpected audited source baseline');
 const actualPins={};
 for(const [id,pin] of Object.entries(m.source_pins)){
  if(!/^(backend|frontend|database|docs|qa|\.github)\/[A-Za-z0-9_./-]+$/.test(pin.path)||pin.path.split('/').includes('..'))throw Error('Invalid pin path');
+ const baseline=git('rev-parse',approved+':'+pin.path).trim();
  actualPins[id]=git('rev-parse',commit+':'+pin.path).trim();
+ if(baseline!==pin.blob||actualPins[id]!==baseline)throw Error('Audited blob drift: '+pin.path);
 }
 const args=[m,load('docs/c07/C07_03_I08_INVENTARIO_IDENTIDAD.json'),load('docs/c07/C07_02_DISENO_CONTROLES.json'),load('docs/c07/C07_01_MATRIZ_REQUISITOS.json'),load('docs/c07/C07_02_MODELO_AMENAZAS_INCIDENTES.json'),load('docs/c07/C07_04_I01_MATRIZ_PRUEBAS.json'),actualPins];
 verifyMap(...args);
