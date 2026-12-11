@@ -1,0 +1,68 @@
+name: CRECISOL C07-06 I02 offline static analysis
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'qa/c07_06_sast.mjs'
+      - 'docs/c07/C07_06_I02_SAST.md'
+      - '.github/workflows/c07-06-sast.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'qa/c07_06_sast.mjs'
+      - 'docs/c07/C07_06_I02_SAST.md'
+      - '.github/workflows/c07-06-sast.yml'
+permissions:
+  contents: read
+jobs:
+  sast:
+    name: B | Offline pinned SAST, complete target manifest and triage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scope and source preservation
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline=92314719776a9d8478fc41da421b605b8783147a
+          test "$(git merge-base "$baseline" HEAD)" = "$baseline"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$GITHUB_BASE_REF" = dev
+            test "$(git rev-parse HEAD^1)" = "$(git rev-parse origin/dev)"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            test "$GITHUB_REF" = refs/heads/dev
+            test "$(git rev-parse HEAD^2)" != "$(git rev-parse HEAD^1)"
+          else
+            exit 1
+          fi
+          printf 'A\t.github/workflows/c07-06-sast.yml\nA\tdocs/c07/C07_06_I02_SAST.md\nA\tqa/c07_06_sast.mjs\n' > "$RUNNER_TEMP/i02-expected"
+          git diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/i02-delta"
+          cmp "$RUNNER_TEMP/i02-expected" "$RUNNER_TEMP/i02-delta"
+          git diff --quiet "$baseline" HEAD -- frontend/src backend/src database/migrations database/operations
+          git diff --cached --quiet
+          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i02-before"
+          python3 qa/master_source_guard.py --self-test
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24.15.0'
+      - name: Actual scanner on committed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check qa/c07_06_sast.mjs
+          node qa/c07_06_sast.mjs --run | tee "$RUNNER_TEMP/i02-sast.log"
+          grep -Fx 'PASS C07-06 I02 static scan: all selected tracked targets, no untriaged candidates; language and rule limits apply' "$RUNNER_TEMP/i02-sast.log"
+      - name: Verify tracked bytes and index unchanged
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --cached --quiet
+          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i02-after"
+          cmp "$RUNNER_TEMP/i02-before" "$RUNNER_TEMP/i02-after"
+          git diff --exit-code
+          echo 'PASS C07-06 I02 tracked sources invariant'
