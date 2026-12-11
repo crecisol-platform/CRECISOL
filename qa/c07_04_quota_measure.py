@@ -52,7 +52,7 @@ def exact_delete(source, realm, cutoff, tenant=None):
     return 'EXPLAIN FORMAT=JSON ' + statement
 
 
-def plan_summary(plan, realm):
+def plan_summary(plan, realm, dense_platform=False, require_expiry=False):
     table = 'c05_identity_attempt_quota' if realm == 'tenant' else 'c05_platform_attempt_quota'
     expiry = 'ix_c07_tenant_quota_expiry' if realm == 'tenant' else 'ix_c07_platform_quota_expiry'
     nodes = []
@@ -69,11 +69,47 @@ def plan_summary(plan, realm):
     need(len(nodes) == 1, 'main table plan missing or ambiguous')
     node = nodes[0]
     key, access = node.get('key'), node.get('access_type')
-    need(key in (expiry, 'PRIMARY') and access in ('range', 'ref', 'eq_ref', 'index', 'const'), 'unindexed maintenance plan')
+    indexed = key in (expiry, 'PRIMARY') and access in ('range', 'ref', 'eq_ref', 'index', 'const')
+    # The optimizer may prefer a scan when 80% of a small, dedicated fixture
+    # table is eligible. Never call that indexed; tenant and selective cases
+    # remain strict, and dense acceptance also requires measured latency.
+    dense_scan = realm == 'platform' and dense_platform is True and not require_expiry and access == 'ALL' and key in (None, '')
+    need(indexed or dense_scan, f'unacceptable maintenance plan: realm={realm} key={key} access={access}')
+    if require_expiry:
+        need(key == expiry and access in ('range', 'ref', 'eq_ref', 'const'), f'selective range does not use expiry index: {realm} {key} {access}')
     possible = node.get('possible_keys') or []
     # Record actual selected key, not merely available index. The final size
     # and latency are independent gates; a chosen PRIMARY is not reported as expiry.
-    return key, access, expiry in possible or key == expiry
+    return key or 'NONE', access, expiry in possible or key == expiry
+
+
+def dense_platform_fixture(raw, cutoff, size):
+    need(size in (1000,10000), 'unexpected dense fixture size')
+    platform = [line.split('\t') for line in raw.splitlines() if line.startswith('P\t')]
+    need(len(platform)==size and all(len(row)==4 for row in platform), 'unexpected platform snapshot size')
+    return sum(int(row[2])<cutoff for row in platform)*5==size*4
+
+
+def optimizer_self_test():
+    scan={'table_name':'c05_platform_attempt_quota','access_type':'ALL'}
+    tenant_scan={'table_name':'c05_identity_attempt_quota','access_type':'ALL'}
+    need(plan_summary(scan,'platform',dense_platform=True)==('NONE','ALL',False),'dense scan mislabeled')
+    sparse={'table_name':'c05_platform_attempt_quota','key':'ix_c07_platform_quota_expiry','access_type':'range'}
+    need(plan_summary(sparse,'platform',require_expiry=True)==('ix_c07_platform_quota_expiry','range',True),'sparse plan rejected')
+    sample='\n'.join(f'P\t{i:064X}\t{1 if i<800 else 9}\t1' for i in range(1000))
+    need(dense_platform_fixture(sample,5,1000) and not dense_platform_fixture(sample,1,1000),'density oracle')
+    invalid=[lambda:plan_summary(scan,'platform'),lambda:plan_summary(tenant_scan,'tenant',dense_platform=True),
+             lambda:plan_summary(scan,'platform',dense_platform=True,require_expiry=True),
+             lambda:plan_summary({'table_name':'c05_platform_attempt_quota','key':'PRIMARY','access_type':'index'},'platform',require_expiry=True),
+             lambda:plan_summary({'table_name':'c05_platform_attempt_quota','key':'unreviewed','access_type':'range'},'platform',dense_platform=True),
+             lambda:dense_platform_fixture(sample,5,10000)]
+    for reject in invalid:
+        try:
+            reject()
+        except RuntimeError:
+            continue
+        raise RuntimeError('optimizer negative accepted')
+    print('PASS C07-04 I06 optimizer: 6 invalid plans or densities rejected; dense scan explicitly distinguished; selective expiry required')
 
 
 def metrics(raw):
@@ -191,6 +227,7 @@ def self_test():
     for size in (1000, 10000):
         need(seed_sql(size, 5000).count(f'n<{size}') == 2, 'wrong exact scale')
     print(f'PASS C07-04 I06 preflight: {len(tests)} hostile cases rejected; percentile, scale and transaction oracle; no MySQL')
+    optimizer_self_test()
 
 
 def run():
@@ -243,6 +280,10 @@ GRANT 'c07_quota_local_maintenance' TO 'c07_i06_maintenance'@'localhost';
 SET DEFAULT ROLE 'c07_quota_local_maintenance' TO 'c07_i06_maintenance'@'localhost';""")
         need(sql("SELECT @@skip_networking;").strip()=='1','MySQL network listener unexpectedly active')
         need(sql("SELECT account_locked FROM mysql.user WHERE User='c07_quota_maintenance_definer' AND Host='localhost';").strip()=='Y','definer not locked')
+        index_rows=sql("""SELECT INDEX_NAME,SEQ_IN_INDEX,COLUMN_NAME FROM information_schema.statistics
+WHERE TABLE_SCHEMA='crecisol_c05' AND ((TABLE_NAME='c05_identity_attempt_quota' AND INDEX_NAME='ix_c07_tenant_quota_expiry') OR (TABLE_NAME='c05_platform_attempt_quota' AND INDEX_NAME='ix_c07_platform_quota_expiry')) ORDER BY INDEX_NAME,SEQ_IN_INDEX;""").splitlines()
+        need(index_rows==['ix_c07_platform_quota_expiry\t1\twindow_utc','ix_c07_platform_quota_expiry\t2\tbucket_hmac','ix_c07_tenant_quota_expiry\t1\ttenant_id','ix_c07_tenant_quota_expiry\t2\twindow_utc','ix_c07_tenant_quota_expiry\t3\tbucket_hmac'],'actual expiry index columns differ')
+        print('PASS C07-04 I06 actual expiry index structures')
         def snapshot():
             return sql(SNAPSHOT)
         completed = 0
@@ -260,7 +301,16 @@ SET DEFAULT ROLE 'c07_quota_local_maintenance' TO 'c07_i06_maintenance'@'localho
                 check_deletion(observed,expected)
                 need(snapshot()==before,'oracle rollback failed')
                 plan = json.loads(sql(exact_delete(operation,realm,cutoff,tenant)))
-                key,access,expiry = plan_summary(plan,realm)
+                dense = realm=='platform' and dense_platform_fixture(before,cutoff,size)
+                key,access,expiry = plan_summary(plan,realm,dense_platform=dense)
+                if size==10000:
+                    sparse_cutoff=cutoff-98
+                    records=[line.split('\t') for line in before.splitlines()]
+                    candidates=sum((r[0]=='P' and int(r[2])<sparse_cutoff) if realm=='platform' else (r[0]=='T' and r[1]==tenant and int(r[3])<sparse_cutoff) for r in records)
+                    need(0<candidates<=size//10,'selective probe is not sparse')
+                    sparse_plan=json.loads(sql(exact_delete(operation,realm,sparse_cutoff,tenant)))
+                    sk,sa,_=plan_summary(sparse_plan,realm,require_expiry=True)
+                    print(f'PASS C07-04 I06 sparse EXPLAIN scope={label} candidates={candidates} key={sk} access={sa}')
                 p50,p95,max_us = metrics(sql(batch_sql(realm,cutoff,tenant),'c07_i06_maintenance'))
                 need(snapshot()==before,'rollback failed or another scope changed')
                 print(f'PASS C07-04 I06 quota size={size} scope={label} samples={SAMPLES} p50_ms={p50/1000:.3f} p95_ms={p95/1000:.3f} max_ms={max_us/1000:.3f} key={key} access={access} expiry_candidate={expiry}; exact affected rows and rollback')
