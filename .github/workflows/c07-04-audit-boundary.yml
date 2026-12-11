@@ -52,6 +52,28 @@ jobs:
           test "$(git rev-parse HEAD:database/operations/c05_local_runtime_role.sql)" = bb85dad54016d739a63d0fbec35dc6358f14d773
           python3 qa/master_source_guard.py --self-test
           echo 'PASS C07-04 I02 exact five additions; historical product, QA and schema unchanged'
+      - name: A | Pin checkout baseline before builds and QA
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only the pinned historical mixed-EOL blob may differ under Git's clean filter.
+          python3 - <<'PY'
+          import pathlib, subprocess
+          path = 'docs/c05/C05_SUPERVISION_LOCAL_PERSISTENTE.md'
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+          assert git('rev-parse', 'HEAD:' + path).strip() == b'e2b6284f891986c092aeacaeb9db9b2630be28c3', 'historical blob pin mismatch'
+          assert git('diff', '--cached', '--name-only', '-z') == b'', 'initial staged modifications'
+          assert git('diff', '--summary') == b'', 'initial tracked mode/type changes'
+          changed = set(git('diff', '--name-only', '-z').split(b'\0')) - {b''}
+          assert changed <= {path.encode()}, 'unexpected initial tracked modifications'
+          blob = git('cat-file', 'blob', 'HEAD:' + path)
+          assert b'\r\n' in blob and pathlib.Path(path).read_bytes() in (blob, blob.replace(b'\r\n', b'\n')), 'historical document content differs'
+          PY
+          git ls-files -z | xargs -0 sha256sum -- > "$RUNNER_TEMP/c07-04-tracked-before.sha256"
+          git ls-files --stage -z > "$RUNNER_TEMP/c07-04-index-before"
+          git diff --raw -z > "$RUNNER_TEMP/c07-04-diff-before"
+          git ls-files --others --exclude-standard -z > "$RUNNER_TEMP/c07-04-untracked-before"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: '24.15.0'
@@ -81,4 +103,13 @@ jobs:
           node qa/c07_04_audit_runner.mjs | tee "$RUNNER_TEMP/c07-04-audit.log"
           grep -Fx 'PASS C07-04 TEN-009 exact foreign audit boundary complete' "$RUNNER_TEMP/c07-04-audit.log"
           grep -F 'PASS C05 audit focused assertions=' "$RUNNER_TEMP/c07-04-audit.log"
-          test -z "$(git diff --name-only)"
+          git ls-files -z | xargs -0 sha256sum -- > "$RUNNER_TEMP/c07-04-tracked-after.sha256"
+          git ls-files --stage -z > "$RUNNER_TEMP/c07-04-index-after"
+          git diff --raw -z > "$RUNNER_TEMP/c07-04-diff-after"
+          git ls-files --others --exclude-standard -z > "$RUNNER_TEMP/c07-04-untracked-after"
+          for part in tracked index diff untracked; do
+            suffix=''; if [ "$part" = tracked ]; then suffix=.sha256; fi
+            cmp -- "$RUNNER_TEMP/c07-04-$part-before$suffix" "$RUNNER_TEMP/c07-04-$part-after$suffix"
+          done
+          git diff --cached --quiet
+          echo 'PASS C07-04 unchanged tracked bytes, index and worktree paths'
