@@ -58,6 +58,11 @@ function packageKey(id,version){
  return id.toLowerCase()+"/"+version.toLowerCase();
 }
 
+function validateAssetsIdentity(assets,matches,project){
+ need([3,4].includes(assets.version),"unsupported assets schema "+String(assets.version));
+ need(matches(assets.project?.restore?.projectPath)&&(!assets.project?.restore?.projectUniqueName||matches(assets.project.restore.projectUniqueName))&&assets.targets&&typeof assets.targets==="object"&&!Array.isArray(assets.targets),"assets missing or foreign: "+project);
+}
+
 function validateNuget(inventory,vuln,assets,project,root){
  const normalize=s=>typeof s==="string"?s.replace(/\\/g,"/"):"";
  const matches=s=>[project,root+"/"+project].includes(normalize(s));
@@ -66,7 +71,8 @@ function validateNuget(inventory,vuln,assets,project,root){
   return obj.projects[0];
  };
  const actual=proj(inventory),filtered=proj(vuln);
- need(assets.version===3&&matches(assets.project?.restore?.projectPath)&&assets.targets&&typeof assets.targets==="object","assets missing or foreign");
+ // NuGet LockFileFormat.AliasedVersion=4 for SDK >=10.0.300; preserve v3 for older compatible SDKs.
+ validateAssetsIdentity(assets,matches,project);
  const targetNames=Object.keys(assets.targets);
  need(targetNames.length===1&&targetNames[0]==="net10.0","unexpected target graph");
  const resolved=new Set();
@@ -120,6 +126,9 @@ function selfTest(){
  for(const change of [x=>x.projects=[],x=>x.projects[0].path="/wrong.csproj",x=>x.projects[0].frameworks=[],x=>x.projects[0].frameworks[0].topLevelPackages[0].resolvedVersion="9.9.9"]){const x=copy(inventory);change(x);reject(()=>validateNuget(x,vuln,assets,project,root))}
  for(const change of [x=>x.sources=[],x=>x.projects[0].frameworks=[{framework:"net9.0"}],x=>x.projects[0].frameworks=[{framework:"net10.0",topLevelPackages:[{id:"Other",resolvedVersion:"1.0.0",vulnerabilities:[{severity:"high"}]}]}]]){const x=copy(vuln);change(x);reject(()=>validateNuget(inventory,x,assets,project,root))}
  const badAssets=copy(assets);badAssets.targets["net10.0"]["Other/1.0.0"]={type:"package"};reject(()=>validateNuget(inventory,vuln,badAssets,project,root));
+ const aliased=copy(assets);aliased.version=4;need(validateNuget(inventory,vuln,aliased,project,root).packages.length===1,"aliased assets fixture");
+ for(const v of [2,5]){const x=copy(assets);x.version=v;reject(()=>validateNuget(inventory,vuln,x,project,root))}
+ const foreign=copy(aliased);foreign.project.restore.projectUniqueName="/foreign.csproj";reject(()=>validateNuget(inventory,vuln,foreign,project,root));
  return rejected;
 }
 
@@ -172,6 +181,7 @@ function run(){
  console.log('C07-06 npm: nodes='+inv.nodes+' unique='+bom.unique+' SBOM components='+bom.components+' install-script metadata='+inv.installScripts+' findings='+npmFindings+' SBOM SHA256='+hash(sbom));
  const reports=[];let totalFindings=npmFindings;
  for(const project of projects){
+  console.log('C07-06 NuGet checking '+project);
   const manifest=readFileSync(join(root,project),'utf8');
   need(!/<(?:NuGetAuditSuppress|NuGetAuditSources|RestoreSources|RestoreAdditionalProjectSources|RestoreIgnoreFailedSources|NoWarn|WarningsNotAsErrors)\b/i.test(manifest),'review suppression/source override: '+project);
   const absoluteProject=join(root,project);
@@ -180,6 +190,7 @@ function run(){
   const inventory=command('dotnet',['list',absoluteProject,'package','--include-transitive','--format','json','--no-restore'],sdkRoot).out;
   const vuln=command('dotnet',['list',absoluteProject,'package','--vulnerable','--include-transitive','--format','json','--no-restore'],sdkRoot).out;
   const assets=read(join(root,dirname(project),'obj/project.assets.json'));
+  console.log('C07-06 NuGet assets schema='+String(assets.version)+' project='+project);
   const validated=validateNuget(JSON.parse(inventory),JSON.parse(vuln),assets,project,root);
   need(!restore.codes.some(c=>['NU1901','NU1902','NU1903','NU1904'].includes(c))||validated.findings.length>0,'restore advisory missing from report');
   reports.push({project,packages:validated.packages,findings:validated.findings,inventorySha256:hash(inventory),vulnerabilitySha256:hash(vuln)});
@@ -196,7 +207,7 @@ function run(){
 try{
  const rejected=selfTest();
  need(selectNet10('10.0.99 [/sdk]\n10.0.405 [/sdk]\n11.0.100 [/sdk]')==='10.0.405','SDK selection self-test');
- console.log('PASS C07-06 I01 dependency oracle: '+rejected+' hostile reports rejected; three positive controls');
+ console.log('PASS C07-06 I01 dependency oracle: '+rejected+' hostile reports rejected; four positive controls');
  const args=process.argv.slice(2);
  need(args.length===1&&['--self-test','--run'].includes(args[0]),'invalid mode');
  if(args[0]==='--run')run();
