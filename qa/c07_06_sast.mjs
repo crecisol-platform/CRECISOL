@@ -28,6 +28,26 @@ function parseTree(raw){
  return rows.sort((a,b)=>a.path.localeCompare(b.path));
 }
 
+function semanticLanguage(path){
+ if(/\.cs$/i.test(path))return 'csharp';
+ if(/\.(?:js|jsx|mjs|cjs)$/i.test(path))return 'javascript';
+ if(/\.(?:ts|tsx)$/i.test(path))return 'typescript';
+ if(/\.py$/i.test(path))return 'python';
+ if(/\.(?:sh|bash)$/i.test(path))return 'bash';
+ if(/\.ya?ml$/i.test(path))return 'yaml';
+ if(/\.html$/i.test(path))return 'html';
+ if(/\.json$/i.test(path))return 'json';
+ if(/(?:^|\/)(?:Dockerfile|Containerfile)(?:\.[^/]+)?$/i.test(path))return 'dockerfile';
+ return null;
+}
+
+function partition(rows){
+ const semantic=rows.filter(r=>semanticLanguage(r.path)!==null);
+ const genericOnly=rows.filter(r=>semanticLanguage(r.path)===null);
+ if(semantic.length+genericOnly.length!==rows.length||new Set(rows.map(r=>r.path)).size!==rows.length)throw Error("C07-06 SAST NO-GO: invalid target partition");
+ return {semantic,genericOnly};
+}
+
 function normalizeScanPath(path){
  need(typeof path==="string","nontext scan path");
  const p=path.replace(/^\/src\//,"").replace(/^\.\//,"");
@@ -59,6 +79,11 @@ function selfTest(){
  let rejected=0;const copy=x=>JSON.parse(JSON.stringify(x));function reject(fn){try{fn()}catch{rejected++;return}throw Error("hostile SAST fixture accepted")}
  for(const change of [x=>x.version="other",x=>x.errors.push({type:"ParseError"}),x=>x.paths.scanned.pop(),x=>x.paths.scanned.push("outside.cs"),x=>x.results[0].path="outside.cs",x=>x.results[0].start.line=0,x=>x.results[0].check_id="bad\nvalue",x=>x.results[0].extra.severity="UNKNOWN",x=>delete x.results]){const x=copy(report);change(x);reject(()=>validateScan(x,expected,"1.188.0",0))}
  reject(()=>validateScan(report,expected,"1.188.0",2));reject(()=>parseTree(`120000 blob ${sha}\tbackend/src/A.cs\0`));reject(()=>parseTree(`100644 blob ${sha}\tbackend/src/../A.cs\0`));reject(()=>parseTree(tree+`100644 blob ${sha}\tbackend/src/A.cs\0`));
+ const routeCases=[["backend/src/A.cs","csharp"],["frontend/src/app.ts","typescript"],["qa/tool.mjs","javascript"],["qa/tool.cjs","javascript"],["qa/test.py","python"],["qa/test.sh","bash"],[".github/workflows/a.yml","yaml"],["frontend/src/a.html","html"],["frontend/config.json","json"],["backend/Dockerfile","dockerfile"],["database/migrations/x.sql",null],["backend/app.csproj",null],[".npmrc",null],["Makefile",null],["backend/settings.config",null]];
+ need(routeCases.every(([path,want])=>semanticLanguage(path)===want),"language routing");
+ const routes=partition(routeCases.map(([path])=>({path})));need(routes.semantic.length===10&&routes.genericOnly.length===5,"complete partition");
+ reject(()=>partition([{path:'a.cs'},{path:'a.cs'}]));
+ console.log('PASS C07-06 I02 language routing: 15 cases, 10 semantic and 5 generic-only');
  return rejected;
 }
 
@@ -94,8 +119,9 @@ function policy(){
   generic('privileged-container','(?im)^\\s*(?:privileged\\s*:\\s*true|network_mode\\s*:\\s*["\\x27]?host\\b)',['**/*.yml','**/*.yaml'])
  ]};
 }
-function scan(root,src,ruleDir,localPolicy,expected,reportPath,useUpstream){
- const args=['run','--rm','--pull=never','--platform','linux/amd64','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--user',String(process.getuid())+':'+String(process.getgid()),'--pids-limit','256','--memory','4g','--cpus','2','--tmpfs','/tmp:rw,nosuid,nodev,size=768m','-e','HOME=/tmp','-e','SEMGREP_SETTINGS_FILE=/tmp/settings.yml','--mount','type=bind,source='+src+',target=/src,readonly','--mount','type=bind,source='+ruleDir+',target=/rules,readonly','--mount','type=bind,source='+localPolicy+',target=/policy.json,readonly','--workdir','/src','--entrypoint','semgrep',IMAGE,'scan','--metrics=off','--disable-version-check','--disable-nosem','--no-git-ignore','--no-rewrite-rule-ids','--scan-unknown-extensions','--max-target-bytes','0','--jobs','2','--timeout','30','--timeout-threshold','1','--strict','--json','--config','/policy.json'];
+function scan(root,src,ruleDir,localPolicy,expected,reportPath,useUpstream,forceGeneric=false){
+ const args=['run','--rm','--pull=never','--platform','linux/amd64','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--user',String(process.getuid())+':'+String(process.getgid()),'--pids-limit','256','--memory','4g','--cpus','2','--tmpfs','/tmp:rw,nosuid,nodev,size=768m','-e','HOME=/tmp','-e','SEMGREP_SETTINGS_FILE=/tmp/settings.yml','--mount','type=bind,source='+src+',target=/src,readonly','--mount','type=bind,source='+ruleDir+',target=/rules,readonly','--mount','type=bind,source='+localPolicy+',target=/policy.json,readonly','--workdir','/src','--entrypoint','semgrep',IMAGE,'scan','--metrics=off','--disable-version-check','--disable-nosem','--no-git-ignore','--no-rewrite-rule-ids','--max-target-bytes','0','--jobs','2','--timeout','30','--timeout-threshold','1','--strict','--json','--config','/policy.json'];
+ if(forceGeneric)args.push('--scan-unknown-extensions');
  if(useUpstream)for(const lang of LANGS)args.push('--config','/rules/'+lang);
  args.push(...expected.map(r=>r.path));
  const r=spawnSync('docker',args,{cwd:root,encoding:'utf8',timeout:600000,maxBuffer:128*1024*1024});
@@ -105,9 +131,19 @@ function scan(root,src,ruleDir,localPolicy,expected,reportPath,useUpstream){
  console.log('C07-06 scanner receipt status='+r.status+' SHA256='+sha256(r.stdout)+' errors='+String(Array.isArray(report.errors)?report.errors.length:'invalid'));
  if(Array.isArray(report.errors))for(const e of report.errors.slice(0,40)){
   const kind=String(e.type??e.code??'unknown').replace(/[^A-Za-z0-9_. -]/g,'').slice(0,100);
-  console.log('C07-06 scanner error class='+kind);
+  let path='unavailable';try{path=normalizeScanPath(e.path??e.location?.path??e.spans?.[0]?.file)}catch{}
+  console.log('C07-06 scanner error class='+kind+' target='+path);
  }
  return validateScan(report,expected,VERSION,r.status);
+}
+function scanPartition(root,src,rules,localPolicy,genericPolicy,rows,work,label,useUpstream){
+ const parts=partition(rows);
+ console.log('C07-06 target partition '+label+' all='+rows.length+' semantic='+parts.semantic.length+' generic-only='+parts.genericOnly.length);
+ const generic=scan(root,src,rules,genericPolicy,rows,join(work,label+'-generic.json'),false,true);
+ const semantic=parts.semantic.length?scan(root,src,rules,localPolicy,parts.semantic,join(work,label+'-semantic.json'),useUpstream,false):{scanned:0,findings:[]};
+ const combined=new Map();for(const f of [...generic.findings,...semantic.findings])combined.set(JSON.stringify(f),f);
+ console.log('C07-06 partition coverage '+label+' generic='+generic.scanned+'/'+rows.length+' semantic='+semantic.scanned+'/'+parts.semantic.length);
+ return {scanned:generic.scanned,semanticScanned:semantic.scanned,findings:[...combined.values()]};
 }
 function run(){
  const root=call('git',['rev-parse','--show-toplevel'],process.cwd()).trim();
@@ -141,6 +177,7 @@ function run(){
  need(Object.values(counts).every(n=>n>0),'required rule family missing');
  console.log('C07-06 official rules '+RULE_COMMIT+' files='+JSON.stringify(counts)+' SHA256='+sha256(JSON.stringify(ruleManifest)));
  const localPolicy=join(work,'policy.json');writeFileSync(localPolicy,JSON.stringify(policy(),null,2)+'\n');
+ const genericPolicy=join(work,'generic-policy.json');writeFileSync(genericPolicy,JSON.stringify({rules:policy().rules.filter(r=>r.languages.length===1&&r.languages[0]==='generic')},null,2)+'\n');
  call('docker',['pull','--platform','linux/amd64',IMAGE],root,'utf8',300000);
  const version=call('docker',['run','--rm','--pull=never','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--user',String(process.getuid())+':'+String(process.getgid()),'--tmpfs','/tmp:rw,nosuid,nodev,size=64m','-e','HOME=/tmp','-e','SEMGREP_SETTINGS_FILE=/tmp/settings.yml','--entrypoint','semgrep',IMAGE,'--version'],root).trim();
  need(version===VERSION,'scanner version mismatch');
@@ -155,14 +192,14 @@ function run(){
  };
  for(const [path,data] of Object.entries(samples))writeFileSync(join(fixture,path),data);
  const canaries=Object.keys(samples).map(path=>({path,group:'synthetic-fixture'}));
- const proof=scan(root,fixture,rules,localPolicy,canaries,join(work,'canaries.json'),false);
+ const proof=scanPartition(root,fixture,rules,localPolicy,genericPolicy,canaries,work,'canaries',false);
  const expectedCanaries={'a.ts':'js-dynamic-eval','b.cs':'csharp-process-launch','c.py':'python-dynamic-eval','d.sql':'sql-global-grant','e.yml':'privileged-ci-trigger','f.yml':'privileged-container'};
  for(const [path,id] of Object.entries(expectedCanaries)){
   need(proof.findings.some(r=>r.path===path&&r.rule==='crecisol-c07-'+id)&&proof.findings.some(r=>r.path===path&&r.rule==='crecisol-c07-canary'),'missing scanner canary '+id);
  }
  need(!proof.findings.some(r=>r.path==='clean.ts'),'clean fixture falsely flagged');
  console.log('PASS C07-06 I02 scanner controls: 6 detection fixtures and one clean fixture; no code executed');
- const result=scan(root,src,rules,localPolicy,rows,join(work,'actual.json'),true);
+ const result=scanPartition(root,src,rules,localPolicy,genericPolicy,rows,work,'actual',true);
  for(const row of result.findings)console.log('C07-06 SAST candidate '+JSON.stringify(row));
  console.log('C07-06 SAST coverage scanned='+result.scanned+' expected='+rows.length+' candidates='+result.findings.length);
  need(result.findings.length===0,'untriaged static candidates; review each by rule and path');
