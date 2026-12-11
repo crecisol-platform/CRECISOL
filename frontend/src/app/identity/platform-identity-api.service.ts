@@ -27,6 +27,7 @@ export class PlatformIdentityApiService {
   private activityRequestRevision = 0;
   private mfaRequest: (() => boolean) | undefined;
   private rotationRequest: (() => boolean) | undefined;
+  private logoutInFlight = false;
   readonly state = signal<'anonymous' | 'challenge' | 'authenticated'>('anonymous');
   readonly restoring = signal(true);
   // In-memory, unprivileged notice for revoked/expired operator sessions only.
@@ -102,7 +103,7 @@ export class PlatformIdentityApiService {
       this.csrf = result.csrfToken;
       this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); this.state.set('authenticated');
     } catch { if (revision === this.sessionRevision) this.clear(); }
-    finally { this.restoring.set(false); }
+    finally { if (!this.logoutInFlight) this.restoring.set(false); }
   }
   private armChallengeTimeout(): void {
     if (this.challengeTimer !== undefined) clearTimeout(this.challengeTimer);
@@ -112,6 +113,7 @@ export class PlatformIdentityApiService {
     }, 2 * 60_000);
   }
   async login(mailbox: string, password: string): Promise<void> {
+    if (this.logoutInFlight) throw new Error('identity_unavailable');
     this.clear();
     const revision = this.sessionRevision;
     const result = await this.post<{ challenge: string }>('login', { mailbox, password });
@@ -174,17 +176,23 @@ export class PlatformIdentityApiService {
     }, 30 * 60_000);
   }
   async logout(): Promise<void> {
+    if (this.logoutInFlight) throw new Error('identity_unavailable');
     // Tear down private state before waiting on an untrusted network response.
+    this.logoutInFlight = true;
     const csrf = this.csrf;
     this.restoring.set(true);
-    this.clear();
     try {
-      await firstValueFrom(this.http.post<void>('/api/v1/platform-identity/logout', {}, {
-        headers: csrf ? { 'X-Crecisol-Browser': '1', 'X-Crecisol-CSRF': csrf } : { 'X-Crecisol-Browser': '1' },
-        keepalive: true
-      }).pipe(timeout({ first: 8000 })));
-    } catch { /* Local privacy teardown is already complete. */ }
-    finally { this.restoring.set(false); }
+      this.clear();
+      try {
+        await firstValueFrom(this.http.post<void>('/api/v1/platform-identity/logout', {}, {
+          headers: csrf ? { 'X-Crecisol-Browser': '1', 'X-Crecisol-CSRF': csrf } : { 'X-Crecisol-Browser': '1' },
+          keepalive: true
+        }).pipe(timeout({ first: 8000 })));
+      } catch { /* Local privacy teardown is already complete. */ }
+    } finally {
+      this.logoutInFlight = false;
+      this.restoring.set(false);
+    }
   }
   async loadProfile(): Promise<void> {
     const current = this.captureContext(), request = ++this.profileRequestRevision;

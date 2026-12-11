@@ -341,3 +341,91 @@ for(const realm of ['tenant','platform'] as const){
     await expect.poll(f.snapshot).toEqual({...f.anonymous,state:'authenticated',hasCsrf:true});
   });
 }
+
+/** I33: teardown owns the restoring indicator until its original logout settles. */
+type I33Identity=Identity&{logout():Promise<void>;restore():Promise<void>};
+function i33Action(page:Page,realm:Realm,selector:string,op:'logout'|'restore'|'passkey'){
+  return page.evaluate(async({realm,selector,op})=>{
+    const c=(window as unknown as DebugWindow).ng.getComponent(document.querySelector(selector)!);
+    const s=(realm==='tenant'?c.identity:c.platform) as I33Identity;
+    try{
+      if(op==='logout')await s.logout();
+      if(op==='restore')await s.restore();
+      if(op==='passkey')await s.loginPasskey();
+      return true;
+    }catch{return false;}
+  },{realm,selector,op});
+}
+for(const realm of ['tenant','platform'] as const){
+  for(const failed of [false,true]){
+    test('I33 '+realm+' teardown rejects duplicated logout and login '+failed,async({page})=>{
+      const f=await open(page,realm);await f.login('first');await f.verify();
+      let calls=0,options=0,release!:()=>void;const held=new Promise<void>(r=>release=r);
+      await page.route('**'+f.prefix+'logout',async r=>{
+        if(++calls>1)return r.fulfill({status:403,json:{}});
+        expect(r.request().headers()['x-crecisol-csrf']).toBe('a'.repeat(64));
+        await held;return r.fulfill({status:failed?503:200,json:{}});
+      });
+      if(realm==='tenant')await page.route('**'+f.prefix+'passkeys/options',r=>{options++;return r.fulfill({status:403,json:{}});});
+      const pending=i33Action(page,realm,f.selector,'logout');
+      try{
+        await expect.poll(()=>calls).toBe(1);
+        await expect.poll(f.snapshot).toEqual({...f.anonymous,restoring:true});
+        expect(await i33Action(page,realm,f.selector,'logout')).toBe(false);
+        expect(calls).toBe(1);
+        expect(await settled(f.login('second'))).toBe(false);
+        expect(f.counts().loginCount).toBe(1);
+        if(realm==='tenant'){
+          expect(await i33Action(page,realm,f.selector,'passkey')).toBe(false);
+          expect(options).toBe(0);
+        }
+        await expect.poll(f.snapshot).toEqual({...f.anonymous,restoring:true});
+      }finally{release();}
+      expect(await pending).toBe(true);
+      await expect.poll(f.snapshot).toEqual(f.anonymous);
+      await f.login('second');
+      await expect.poll(f.snapshot).toEqual({...f.anonymous,state:'challenge',challenge:'second'});
+    });
+  }
+  // Invoke private restore on the real service to deterministically stage an old
+  // receipt while a logout has a CSRF proof; normal restore runs at construction.
+  for(const restoreFails of [false,true])for(const restoreFirst of [false,true]){
+    test('I33 '+realm+' obsolete restore cannot unlock teardown '+restoreFails+' '+restoreFirst,async({page})=>{
+      const f=await open(page,realm);await f.login('first');await f.verify();
+      let restoreSeen=false,logoutSeen=false,releaseRestore!:()=>void,releaseLogout!:()=>void;
+      const restoreWait=new Promise<void>(r=>releaseRestore=r),logoutWait=new Promise<void>(r=>releaseLogout=r);
+      await page.route('**'+f.prefix+(realm==='tenant'?'browser/restore':'restore'),async r=>{
+        restoreSeen=true;await restoreWait;
+        return restoreFails?r.fulfill({status:403,json:{}}):r.fulfill({json:receipt()});
+      });
+      await page.route('**'+f.prefix+'logout',async r=>{logoutSeen=true;await logoutWait;return r.fulfill({json:{}});});
+      const old=i33Action(page,realm,f.selector,'restore');let closing:Promise<boolean>|undefined;
+      try{
+        await expect.poll(()=>restoreSeen).toBe(true);
+        closing=i33Action(page,realm,f.selector,'logout');
+        await expect.poll(()=>logoutSeen).toBe(true);
+        await expect.poll(f.snapshot).toEqual({...f.anonymous,restoring:true});
+        if(restoreFirst){
+          releaseRestore();expect(await old).toBe(true);
+          await expect.poll(f.snapshot).toEqual({...f.anonymous,restoring:true});
+          releaseLogout();expect(await closing).toBe(true);
+          await expect.poll(f.snapshot).toEqual(f.anonymous);
+        }else{
+          releaseLogout();expect(await closing).toBe(true);
+          await expect.poll(f.snapshot).toEqual(f.anonymous);
+          await f.login('second');releaseRestore();expect(await old).toBe(true);
+          await expect.poll(f.snapshot).toEqual({...f.anonymous,state:'challenge',challenge:'second'});
+        }
+      }finally{releaseRestore();releaseLogout();await Promise.allSettled(closing?[old,closing]:[old]);}
+    });
+  }
+  test('I33 '+realm+' anonymous teardown preserves transport policy and releases guard',async({page})=>{
+    const f=await open(page,realm);let calls=0;
+    await page.route('**'+f.prefix+'logout',r=>{calls++;return r.fulfill({json:{}});});
+    expect(await i33Action(page,realm,f.selector,'logout')).toBe(true);
+    expect(calls).toBe(realm==='tenant'?0:1);
+    await expect.poll(f.snapshot).toEqual(f.anonymous);
+    await f.login('first');
+    await expect.poll(f.snapshot).toEqual({...f.anonymous,state:'challenge',challenge:'first'});
+  });
+}

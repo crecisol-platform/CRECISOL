@@ -75,6 +75,7 @@ export class IdentityApiService {
   private activityRequestRevision = 0;
   private mfaRequest: (() => boolean) | undefined;
   private rotationRequest: (() => boolean) | undefined;
+  private logoutInFlight = false;
   private passkeyRegistrationRequest: (() => boolean) | undefined;
 
   readonly state = this.stateValue.asReadonly();
@@ -126,7 +127,7 @@ export class IdentityApiService {
       this.delegationContextValue.update(v => v + 1);
       this.stateValue.set('authenticated');
     } catch { if (revision === this.sessionRevision) this.clear(); }
-    finally { this.restoring.set(false); }
+    finally { if (!this.logoutInFlight) this.restoring.set(false); }
   }
   readonly enrollmentRequired = signal(false);
   readonly enrollmentSecret = signal('');
@@ -400,6 +401,7 @@ export class IdentityApiService {
   }
 
   async beginLogin(mailbox: string, password: string): Promise<void> {
+    if (this.logoutInFlight) throw new Error('identity_unavailable');
     // A new authentication attempt discards the preceding local context.
     this.clear();
     const revision = this.sessionRevision;
@@ -452,6 +454,7 @@ export class IdentityApiService {
   }
 
   async loginPasskey(): Promise<void> {
+    if (this.logoutInFlight) throw new Error('identity_unavailable');
     this.clear();
     const revision = this.sessionRevision;
     const options = await this.post<{ challenge: string; publicKey: PublicKeyCredentialRequestOptionsJSON }>('passkeys/options', {}, false);
@@ -916,19 +919,25 @@ export class IdentityApiService {
   }
 
   async logout(): Promise<void> {
+    if (this.logoutInFlight) throw new Error('identity_unavailable');
+    this.logoutInFlight = true;
     const token = this.csrfValue;
     this.restoring.set(true);
-    this.clear();
-    if (token) {
-      try {
-        await firstValueFrom(this.http.post<void>(`${API}/logout`, {}, {
-          headers: { 'X-Crecisol-Browser': '1', 'X-Crecisol-CSRF': token }, keepalive: true
-        }).pipe(timeout({ first: 8000 })));
-      } catch {
-        // Local credentials are discarded even if server revocation is unavailable.
+    try {
+      this.clear();
+      if (token) {
+        try {
+          await firstValueFrom(this.http.post<void>(`${API}/logout`, {}, {
+            headers: { 'X-Crecisol-Browser': '1', 'X-Crecisol-CSRF': token }, keepalive: true
+          }).pipe(timeout({ first: 8000 })));
+        } catch {
+          // Local credentials are discarded even if server revocation is unavailable.
+        }
       }
+    } finally {
+      this.logoutInFlight = false;
+      this.restoring.set(false);
     }
-    this.restoring.set(false);
   }
 
   /** New backup codes must remain available in Resumen until explicitly saved,
