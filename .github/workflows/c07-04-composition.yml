@@ -1,0 +1,58 @@
+name: CRECISOL C07-04 I03 actual composition
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'qa/c07_04_composition.py'
+      - 'docs/c07/C07_04_I03_COMPOSICION.md'
+      - '.github/workflows/c07-04-composition.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'qa/c07_04_composition.py'
+      - 'docs/c07/C07_04_I03_COMPOSICION.md'
+      - '.github/workflows/c07-04-composition.yml'
+permissions:
+  contents: read
+jobs:
+  composition:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact authorized delta
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=6f11253e64de344ce943b55262928b88f214f332
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            test "$(git rev-parse origin/dev)" = "$base"
+          else
+            test "$(git rev-parse HEAD^1)" = "$base"
+            test "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'HEAD^2^{tree}')"
+          fi
+          printf 'A\t.github/workflows/c07-04-composition.yml\nA\tdocs/c07/C07_04_I03_COMPOSICION.md\nA\tqa/c07_04_composition.py\n' > "$RUNNER_TEMP/expected-i03"
+          git diff --name-status --no-renames "$base" HEAD > "$RUNNER_TEMP/actual-i03"
+          cmp "$RUNNER_TEMP/expected-i03" "$RUNNER_TEMP/actual-i03"
+          python3 qa/master_source_guard.py --self-test
+          git diff --cached --quiet
+          git diff --raw -z > "$RUNNER_TEMP/i03-baseline-diff"
+          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i03-baseline-bytes"
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build disposable actual composition and verify 37 profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          python3 qa/c07_04_composition.py --run | tee "$RUNNER_TEMP/c07-04-composition.log"
+          grep -Fx 'PASS C07-04 SEC-01 actual composition: 16 registered profiles, 21 exact startup denials; 131 possible product routes; private harness absent; no listener or database operation' "$RUNNER_TEMP/c07-04-composition.log"
+          git diff --cached --quiet
+          git diff --raw -z > "$RUNNER_TEMP/i03-final-diff"
+          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i03-final-bytes"
+          cmp "$RUNNER_TEMP/i03-baseline-diff" "$RUNNER_TEMP/i03-final-diff"
+          cmp "$RUNNER_TEMP/i03-baseline-bytes" "$RUNNER_TEMP/i03-final-bytes"
