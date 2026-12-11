@@ -53,6 +53,7 @@ internal static class LocalMfaPrivateResourceHarness
         var foreignOwner=TenantResourceId.From(Guid.NewGuid());
         var foreignBranch=TenantResourceId.From(Guid.NewGuid());
         var foreignTenant=TenantResourceId.From(Guid.NewGuid());
+        var missing=TenantResourceId.From(Guid.NewGuid());
         var actionRead=TenantRequiredAction.FromServerPolicy("cases.read");
         var actionWrite=TenantRequiredAction.FromServerPolicy("cases.update");
 
@@ -95,9 +96,21 @@ internal static class LocalMfaPrivateResourceHarness
              store.ToString()=="MySqlDisposableMfaPrivateResourceStore[redacted]",
              "Active MFA-bound B session reads exactly one owned B1 case atomically");
 
+        // Prove the actual positive/negative SQL selectors before the HTTP oracle.
+        // Never log row identifiers, references or bearer values.
+        pass(await CountResourceAsync(setup,foreignTenant,ct)==1 &&
+             await CountResourceAsync(setup,missing,ct)==0,
+            "C07-05 TEN-001 MySQL fixture foreign row present and absent selector verified");
+        var unissuedBearer=sessionProtector.GenerateFresh().RevealForTrustedTransport();
+        if (unissuedBearer==mfaBoundBearer)
+            throw new InvalidOperationException("Fixture token collision.");
         var http=await LocalMfaPrivateHttpHarness.StartAsync(reader,resolver,hostB,hostA,ct);
         await http.VerifyAdversarialAsync(mfaBoundBearer,own,foreignOwner,
-            foreignBranch,foreignTenant,pass,ct);
+            foreignBranch,foreignTenant,missing,unissuedBearer,pass,ct);
+        pass(await CountResourceAsync(setup,foreignTenant,ct)==1 &&
+             await CountResourceAsync(setup,missing,ct)==0 &&
+             await http.AllowedAsync(mfaBoundBearer,hostB,own,ct),
+            "C07-05 TEN-001 MySQL fixture selectors and authorized read remain intact");
 
         pass(await DeniedAsync(reader,mfaBoundBearer,hostB,foreignOwner,ct),
             "Owner-only grant cannot read a different actor's case in same B branch");
@@ -171,6 +184,18 @@ internal static class LocalMfaPrivateResourceHarness
              await http.AllowedAsync(mfaBoundBearer,hostB,own,ct),
             "Protected SQL and HTTP read remain available after negative tampering tests");
         return new Context(reader,own,http);
+    }
+
+    private static async Task<long> CountResourceAsync(
+        MySqlConnection db,TenantResourceId resource,CancellationToken ct)
+    {
+        await using var cmd=new MySqlCommand(
+            "SELECT COUNT(*) FROM c05_05_private_resources WHERE resource_id=@resource",db);
+        AddId(cmd,"@resource",resource.Value);
+        var result=await cmd.ExecuteScalarAsync(ct);
+        if (result is null || result is DBNull)
+            throw new InvalidOperationException("Missing fixture resource count.");
+        return Convert.ToInt64(result,System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static async Task<bool> DeniedAsync(
