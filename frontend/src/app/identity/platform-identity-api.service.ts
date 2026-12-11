@@ -28,6 +28,7 @@ export class PlatformIdentityApiService {
   private mfaRequest: (() => boolean) | undefined;
   private rotationRequest: (() => boolean) | undefined;
   private logoutInFlight = false;
+  private credentialConfirmationOwner: (() => boolean) | undefined;
   readonly state = signal<'anonymous' | 'challenge' | 'authenticated'>('anonymous');
   readonly restoring = signal(true);
   // In-memory, unprivileged notice for revoked/expired operator sessions only.
@@ -311,6 +312,7 @@ export class PlatformIdentityApiService {
       this.resetActivityRequest();
       this.clearCaseResults();
       this.discardFactorSetup(); this.discardRecoverySetup();
+      this.credentialConfirmationOwner = undefined;
       this.hideBackups();
       ++this.profileRequestRevision; this.profile.set(null); this.photo.set(''); this.profileLoaded.set(false);
       ++this.sessionPolicyRequestRevision; this.sessionPolicy.set(null);
@@ -355,10 +357,16 @@ export class PlatformIdentityApiService {
   }
   async confirmFactor(code: string): Promise<void> {
     const current = this.captureContext(), revision = this.factorQrRevision, challenge = this.factorChallenge;
-    if (!challenge || this.state() !== 'authenticated' || !this.csrf) throw new Error('identity_unavailable');
-    const result = await this.post<{ recoveryCodes: string[] }>('factor/confirm', { challenge, code });
-    if (!current() || revision !== this.factorQrRevision || challenge !== this.factorChallenge) return;
-    this.clear(); this.showBackups(result.recoveryCodes);
+    if (!challenge || this.state() !== 'authenticated' || !this.csrf || this.logoutInFlight || this.credentialConfirmationOwner)
+      throw new Error('identity_unavailable');
+    this.credentialConfirmationOwner = current;
+    try {
+      const result = await this.post<{ recoveryCodes: string[] }>('factor/confirm', { challenge, code });
+      if (!current() || this.credentialConfirmationOwner !== current || revision !== this.factorQrRevision || challenge !== this.factorChallenge) return;
+      this.clear(); this.showBackups(result.recoveryCodes);
+    } finally {
+      if (this.credentialConfirmationOwner === current) this.credentialConfirmationOwner = undefined;
+    }
   }
   async requestRecovery(mailbox: string): Promise<boolean> {
     // Starting another assisted recovery discards any previous local preparation.
@@ -390,10 +398,15 @@ export class PlatformIdentityApiService {
   }
   async confirmRecovery(code: string): Promise<void> {
     const current = this.captureContext(), revision = this.recoveryQrRevision, caseId = this.recoveryCase, token = this.recoveryChallenge;
-    if (!caseId || !token) throw new Error('identity_unavailable');
-    const result = await this.post<{ recoveryCodes: string[] }>('operator-recovery/enroll', { caseId, token, code });
-    if (!current() || revision !== this.recoveryQrRevision || caseId !== this.recoveryCase || token !== this.recoveryChallenge) return;
-    this.clear(); this.showBackups(result.recoveryCodes);
+    if (!caseId || !token || this.logoutInFlight || this.credentialConfirmationOwner) throw new Error('identity_unavailable');
+    this.credentialConfirmationOwner = current;
+    try {
+      const result = await this.post<{ recoveryCodes: string[] }>('operator-recovery/enroll', { caseId, token, code });
+      if (!current() || this.credentialConfirmationOwner !== current || revision !== this.recoveryQrRevision || caseId !== this.recoveryCase || token !== this.recoveryChallenge) return;
+      this.clear(); this.showBackups(result.recoveryCodes);
+    } finally {
+      if (this.credentialConfirmationOwner === current) this.credentialConfirmationOwner = undefined;
+    }
   }
   async reportIncident(token: string): Promise<void> {
     const revision = this.sessionRevision, csrf = this.csrf;
@@ -450,6 +463,7 @@ export class PlatformIdentityApiService {
     ++this.sessionRevision;
     this.mfaRequest = undefined;
     this.rotationRequest = undefined;
+    this.credentialConfirmationOwner = undefined;
     this.resetActivityRequest();
     this.clearCaseResults();
     ++this.sessionsRequestRevision;

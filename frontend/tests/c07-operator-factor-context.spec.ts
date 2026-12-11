@@ -198,3 +198,102 @@ for(const mode of ['accepted','dismissed-success','dismissed-error'] as const)te
     await expect.poll(async()=>(await f.snapshot())?.ref).toBe('');
   }
 });
+
+/** I34: one shared confirmation owner for operator factor replacement and account recovery. */
+for(const kind of ['factor','recovery'] as const){
+  const other:Kind=kind==='factor'?'recovery':'factor';
+  for(const failure of [false,true]){
+    test('I34 '+kind+' rejects duplicate and competing confirmation '+failure,async({page})=>{
+      const f=await setup(page);
+      expect(await f.invoke(kind)).toBe(true);expect(await f.invoke(other)).toBe(true);
+      let calls=0,competing=0,release!:()=>void;const held=new Promise<void>(r=>release=r);
+      await page.route('**'+prefix+ops[kind].confirm,async r=>{
+        if(++calls===1){await held;if(failure)return r.fulfill({status:403,json:{}});}
+        return r.fulfill({json:backup});
+      });
+      await page.route('**'+prefix+ops[other].confirm,r=>{competing++;return r.fulfill({status:403,json:{}});});
+      const pending=f.invoke(kind,true);
+      try{
+        await expect.poll(()=>calls).toBe(1);
+        expect(await f.invoke(kind,true)).toBe(false);
+        expect(await f.invoke(other,true)).toBe(false);
+        expect(calls).toBe(1);expect(competing).toBe(0);
+      }finally{release();}
+      expect(await pending).toBe(!failure);
+      if(failure){
+        await expect.poll(async()=>(await f.snapshot())?.codes).toEqual([]);
+        expect(await f.invoke(kind,true)).toBe(true);expect(calls).toBe(2);
+      }
+      await expect.poll(async()=>{const s=await f.snapshot();return {state:s?.state,codes:s?.codes};})
+        .toEqual({state:'anonymous',codes:backup.recoveryCodes});
+    });
+  }
+  for(const mode of ['discard','rotation','new-login'] as const)for(const failure of [false,true]){
+    test('I34 '+kind+' old confirmation ownership '+mode+' '+failure,async({page})=>{
+      const f=await setup(page);expect(await f.invoke(kind)).toBe(true);
+      let calls=0,releaseOld!:()=>void,releaseNew!:()=>void;
+      const oldWait=new Promise<void>(r=>releaseOld=r),newWait=new Promise<void>(r=>releaseNew=r);
+      await page.route('**'+prefix+ops[kind].confirm,async r=>{
+        const n=++calls;
+        if(n===1){await oldWait;return failure?r.fulfill({status:403,json:{}}):r.fulfill({json:{recoveryCodes:['obsolete-synthetic']}});}
+        if(n===2){await newWait;return r.fulfill({json:backup});}
+        return r.fulfill({status:403,json:{}});
+      });
+      const old=f.invoke(kind,true);let fresh:Promise<boolean>|undefined;
+      try{
+        await expect.poll(()=>calls).toBe(1);
+        await f.replace(kind,mode);expect(await f.invoke(kind)).toBe(true);
+        await expect.poll(async()=>selected(await f.snapshot(),kind)).toEqual([NEXT,true]);
+        if(mode==='discard'){
+          // Cancellation revokes display authority, not the in-flight HTTP.
+          expect(await f.invoke(kind,true)).toBe(false);expect(calls).toBe(1);
+          releaseOld();expect(await old).toBe(!failure);
+          await expect.poll(async()=>(await f.snapshot())?.codes).toEqual([]);
+          await expect.poll(async()=>selected(await f.snapshot(),kind)).toEqual([NEXT,true]);
+          fresh=f.invoke(kind,true);await expect.poll(()=>calls).toBe(2);
+        }else{
+          fresh=f.invoke(kind,true);await expect.poll(()=>calls).toBe(2);
+          releaseOld();expect(await old).toBe(!failure);
+          await expect.poll(async()=>{const s=await f.snapshot();return {state:s?.state,codes:s?.codes};}).toEqual({state:'authenticated',codes:[]});
+          expect(await f.invoke(kind,true)).toBe(false);expect(calls).toBe(2);
+        }
+        releaseNew();expect(await fresh).toBe(true);
+      }finally{releaseOld();releaseNew();await Promise.allSettled(fresh?[old,fresh]:[old]);}
+      await expect.poll(async()=>{const s=await f.snapshot();return {state:s?.state,codes:s?.codes};})
+        .toEqual({state:'anonymous',codes:backup.recoveryCodes});
+    });
+  }
+}
+test('I34 anonymous recovery denial releases confirmation owner',async({page})=>{
+  const f=await setup(page,true);expect(await f.invoke('recovery')).toBe(true);
+  let calls=0;
+  await page.route('**'+prefix+ops.recovery.confirm,r=>++calls===1?r.fulfill({status:403,json:{}}):r.fulfill({json:backup}));
+  expect(await f.invoke('recovery',true)).toBe(false);
+  await expect.poll(async()=>(await f.snapshot())?.codes).toEqual([]);
+  expect(await f.invoke('recovery',true)).toBe(true);expect(calls).toBe(2);
+  await expect.poll(async()=>{const s=await f.snapshot();return {state:s?.state,codes:s?.codes};})
+    .toEqual({state:'anonymous',codes:backup.recoveryCodes});
+});
+test('I34 recovery confirmation cannot start during logout',async({page})=>{
+  const f=await setup(page);let closing=false,calls=0,release!:()=>void;
+  const held=new Promise<void>(r=>release=r);
+  await page.route('**'+prefix+'logout',async r=>{closing=true;await held;return r.fulfill({json:{}});});
+  await page.route('**'+prefix+ops.recovery.confirm,r=>{calls++;return r.fulfill({json:backup});});
+  const pending=page.evaluate(async()=>{
+    const s=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-platform-identity-panel')!).platform as Service&{logout():Promise<void>};
+    await s.logout();
+  });
+  try{
+    await expect.poll(()=>closing).toBe(true);
+    // White-box setup only: prove the final confirmation guard independently
+    // of the disabled UI, without issuing a recovery preparation HTTP.
+    await page.evaluate(()=>{
+      const s=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-platform-identity-panel')!).platform as Service&{recoveryCase:string;recoveryChallenge:string};
+      s.recoveryCase='synthetic-case';s.recoveryChallenge='synthetic-challenge';
+    });
+    expect(await f.invoke('recovery',true)).toBe(false);expect(calls).toBe(0);
+  }finally{release();await pending;}
+  await f.replace('recovery','discard');
+  expect(await f.invoke('recovery')).toBe(true);
+  expect(await f.invoke('recovery',true)).toBe(true);expect(calls).toBe(1);
+});
