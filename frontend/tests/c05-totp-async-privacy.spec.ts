@@ -100,6 +100,7 @@ test('B/D | factor replacement cannot reveal a QR after logout', async ({ page }
   await page.evaluate(() => {
     const panel = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-platform-identity-panel')!);
     panel.platform.state.set('authenticated'); // Synthetic state only; API still mocked.
+    panel.platform.csrf = 'a'.repeat(64); // Synthetic credential for local authenticated guard.
     (window as unknown as { c05MfaTask?: Promise<void> }).c05MfaTask =
       panel.platform.replaceFactor('synthetic-password', '123456');
   });
@@ -209,6 +210,7 @@ test('B | operator confirmation cancelled during HTTP does not reveal backup cod
   })).toBe(false);
   await page.evaluate(() => {
     const panel = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-platform-identity-panel')!);
+    panel.platform.state.set('authenticated'); panel.platform.csrf = 'a'.repeat(64); // Synthetic context only.
     panel.platform.factorChallenge = 'synthetic-factor';
     (window as unknown as { c05Task?: Promise<void> }).c05Task = panel.platform.confirmFactor('123456');
   });

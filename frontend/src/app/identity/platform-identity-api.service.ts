@@ -51,6 +51,7 @@ export class PlatformIdentityApiService {
   // Revision gates prevent a cancelled/expired async QR from restoring a secret.
   private factorQrRevision = 0;
   private recoveryQrRevision = 0;
+  private recoveryRequestRevision = 0;
   private backupTimeout: ReturnType<typeof setTimeout> | undefined;
   private factorTimeout: ReturnType<typeof setTimeout> | undefined;
   private recoveryTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -289,6 +290,8 @@ export class PlatformIdentityApiService {
     catch (error) { this.clear(); throw error; }
     this.resetActivityRequest();
     this.clearCaseResults();
+    this.discardFactorSetup(); this.discardRecoverySetup();
+    ++this.recoveryRequestRevision; this.recoveryReference.set('');
     ++this.sessionPolicyRequestRevision; this.sessionPolicy.set(null);
     ++this.abuseRequestRevision; this.abuse.set([]); this.abuseLoaded.set(false);
     this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); await this.loadSessions();
@@ -315,43 +318,47 @@ export class PlatformIdentityApiService {
     if (current()) this.clear();
   }
   async replaceFactor(currentPassword: string, code: string): Promise<void> {
-    const revision = ++this.factorQrRevision;
+    if (this.state() !== 'authenticated' || !this.csrf) throw new Error('identity_unavailable');
+    this.discardFactorSetup();
+    const current = this.captureContext(), revision = this.factorQrRevision;
+    const owns = () => current() && revision === this.factorQrRevision;
     const result = await this.post<{ challenge: string; secret: string; uri: string }>('factor/replace', { currentPassword, code });
-    if (revision !== this.factorQrRevision || this.state() !== 'authenticated') return;
+    if (!owns()) return;
     const qr = await createTotpQr(result.secret, result.uri);
-    if (revision !== this.factorQrRevision || this.state() !== 'authenticated') return;
+    if (!owns()) return;
     this.factorChallenge = result.challenge; this.factorSecret.set(result.secret); this.factorQr.set(qr);
-    if (this.factorTimeout) clearTimeout(this.factorTimeout);
-    this.factorTimeout = setTimeout(() => { this.discardFactorSetup(); }, 5 * 60_000);
+    this.factorTimeout = setTimeout(() => { if (owns()) this.discardFactorSetup(); }, 5 * 60_000);
   }
   async confirmFactor(code: string): Promise<void> {
-    const revision = this.factorQrRevision, challenge = this.factorChallenge;
-    if (!challenge) throw new Error('identity_unavailable');
+    const current = this.captureContext(), revision = this.factorQrRevision, challenge = this.factorChallenge;
+    if (!challenge || this.state() !== 'authenticated' || !this.csrf) throw new Error('identity_unavailable');
     const result = await this.post<{ recoveryCodes: string[] }>('factor/confirm', { challenge, code });
-    if (revision !== this.factorQrRevision || challenge !== this.factorChallenge) return;
+    if (!current() || revision !== this.factorQrRevision || challenge !== this.factorChallenge) return;
     this.clear(); this.showBackups(result.recoveryCodes);
   }
   async requestRecovery(mailbox: string): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext(), request = ++this.recoveryRequestRevision;
+    this.recoveryReference.set('');
     const result = await this.post<{ reference: string }>('operator-recovery/request', { mailbox, automaticMethodsUnavailable: 'true' });
-    if (revision === this.sessionRevision) this.recoveryReference.set(result.reference);
+    if (current() && request === this.recoveryRequestRevision) this.recoveryReference.set(result.reference);
   }
   async completeRecovery(caseId: string, shareA: string, shareB: string, newPassword: string): Promise<void> {
-    const revision = ++this.recoveryQrRevision;
+    this.discardRecoverySetup();
+    const current = this.captureContext(), revision = this.recoveryQrRevision;
+    const owns = () => current() && revision === this.recoveryQrRevision;
     const result = await this.post<{ challenge: string; secret: string; uri: string }>('operator-recovery/complete', { caseId, shareA, shareB, newPassword });
-    if (revision !== this.recoveryQrRevision) return;
+    if (!owns()) return;
     const qr = await createTotpQr(result.secret, result.uri);
-    if (revision !== this.recoveryQrRevision) return;
+    if (!owns()) return;
     this.recoveryCase = caseId; this.recoveryChallenge = result.challenge;
     this.operatorRecoverySeed.set(result.secret); this.operatorRecoveryQr.set(qr);
-    if (this.recoveryTimeout) clearTimeout(this.recoveryTimeout);
-    this.recoveryTimeout = setTimeout(() => { this.discardRecoverySetup(); }, 5 * 60_000);
+    this.recoveryTimeout = setTimeout(() => { if (owns()) this.discardRecoverySetup(); }, 5 * 60_000);
   }
   async confirmRecovery(code: string): Promise<void> {
-    const revision = this.recoveryQrRevision, caseId = this.recoveryCase, token = this.recoveryChallenge;
+    const current = this.captureContext(), revision = this.recoveryQrRevision, caseId = this.recoveryCase, token = this.recoveryChallenge;
     if (!caseId || !token) throw new Error('identity_unavailable');
     const result = await this.post<{ recoveryCodes: string[] }>('operator-recovery/enroll', { caseId, token, code });
-    if (revision !== this.recoveryQrRevision || token !== this.recoveryChallenge) return;
+    if (!current() || revision !== this.recoveryQrRevision || caseId !== this.recoveryCase || token !== this.recoveryChallenge) return;
     this.clear(); this.showBackups(result.recoveryCodes);
   }
   async reportIncident(token: string): Promise<void> {
@@ -415,6 +422,7 @@ export class PlatformIdentityApiService {
     this.abuseLoaded.set(false); this.profileLoaded.set(false);
     ++this.factorQrRevision;
     ++this.recoveryQrRevision;
+    ++this.recoveryRequestRevision;
     for (const timer of [this.backupTimeout, this.factorTimeout, this.recoveryTimeout]) if (timer) clearTimeout(timer);
     this.backupTimeout = undefined; this.factorTimeout = undefined; this.recoveryTimeout = undefined;
     this.csrf = ''; this.challenge = ''; this.state.set('anonymous'); this.profile.set(null); this.photo.set(''); this.abuse.set([]);
@@ -428,7 +436,13 @@ export class PlatformIdentityApiService {
     this.sessionWindow.clear();
   }
   private showBackups(codes: readonly string[]): void {
+    if (this.backupTimeout !== undefined) clearTimeout(this.backupTimeout);
+    const current = this.captureContext();
     this.recoveryCodes.set(codes);
-    this.backupTimeout = setTimeout(() => this.recoveryCodes.set([]), 5 * 60_000);
+    this.backupTimeout = setTimeout(() => {
+      if (current() && this.recoveryCodes() === codes) {
+        this.backupTimeout = undefined; this.recoveryCodes.set([]);
+      }
+    }, 5 * 60_000);
   }
 }

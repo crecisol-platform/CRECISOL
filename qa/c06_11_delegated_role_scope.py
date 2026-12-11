@@ -56,6 +56,61 @@ POST_INTEGRATION_ADDED=frozenset(["database/migrations/054_c06_privacy_independe
 PATHS=PATHS | POST_INTEGRATION_ADDED
 POST_INTEGRATION_PATHS=frozenset(["qa/c06_11_delegated_role_scope.py",".github/workflows/c06-11-delegated-role-policy.yml","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md","database/tests/c06_11_root_mfa_proof_fixture.sh","frontend/src/app/identity/privacy-notice-client.model.ts","frontend/src/app/pages/privacy-requests.component.ts","frontend/src/app/pages/privacy-requests.component.html","frontend/tests/c06-privacy-requests.spec.ts","backend/src/Crecisol.Domain/Authorization/C06PrivacyResolutionPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/PrivacyResolutionContracts.cs","backend/src/Crecisol.Domain/Authorization/C06ScopedRoleDelegationPolicy.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/Program.cs","database/tests/c06_11_privacy_resolution_sources_fixture.sh","database/migrations/054_c06_privacy_independent_authority.sql","database/migrations/054_c06_privacy_independent_authority.down.sql","backend/src/Crecisol.Domain/Authorization/C06OwnerAdministrationPolicy.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.OwnerRoles.cs","backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegatedRead.cs","backend/src/Crecisol.Api/Contracts/C06OwnerAdminHttpContract.cs","backend/src/Crecisol.Api/Contracts/C06DelegationHttpContract.cs","backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs","backend/tests/Crecisol.C06Delegation.ContractsTests/OwnerAdministrationContracts.cs","backend/tests/Crecisol.C06Delegation.FlowTests/Program.cs","backend/tests/Crecisol.C06Delegation.FlowTests/OwnerRoleFlowFixture.cs","frontend/src/app/identity/delegation-client.model.ts","frontend/src/app/identity/identity-api.service.ts","frontend/src/app/pages/owner-role-editor.component.ts","frontend/src/app/pages/owner-role-editor.component.html","frontend/tests/c06-delegation-editor.spec.ts","database/tests/c06_11_delegated_role_mysql.sh","database/tests/c06_11_owner_role_flow_fixture.sh","docs/c06/C06_11_CATALOGO_ADMIN_PROPIETARIO_V1.json","database/migrations/055_c06_custom_role_registry.sql","database/migrations/055_c06_custom_role_registry.down.sql","database/migrations/056_c06_custom_role_confirmation.sql","database/migrations/056_c06_custom_role_confirmation.down.sql","docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json","backend/src/Crecisol.Domain/Authorization/C06ProfileRectificationPolicy.cs","backend/src/Crecisol.Infrastructure/Authorization/C06ProfileRectificationReplacementEnvelope.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationReplacementSources.cs","backend/src/Crecisol.Infrastructure/Authorization/MySqlC06ProfileRectificationWriter.cs","backend/tests/Crecisol.C06Delegation.FlowTests/ProfileRectificationFlowFixture.cs","database/tests/c06_11_profile_rectification_flow_fixture.sh","database/tests/c06_11_privacy_notice_fixture.sh","database/migrations/057_c06_profile_rectification_preferences.sql","database/migrations/057_c06_profile_rectification_preferences.down.sql"])
 
+def privileged_client_context(client, name, successor):
+    # Historical candidates retain their original textual predicate. The
+    # reviewed successor must prove the complete shared guard, not a comment
+    # or the presence of a single comparison anywhere in the client.
+    if not successor:
+        return "context!==this.delegationContext()" in client
+    routes={"delegationPost":"'delegation/'+operation",
+            "privacyDecisionPost":"'privacy/'+scope+'/'+operation"}
+    if name not in routes:
+        return False
+    def body(marker):
+        if client.count(marker)!=1:
+            return ""
+        tail=client.split(marker,1)[1]
+        if "\n  }" not in tail or "{" not in tail:
+            return ""
+        return "".join(tail.split("\n  }",1)[0].split("{",1)[1].split())
+    guard=body("\n  private captureContext(): () => boolean ")
+    expected_guard="".join("""{
+        const revision = this.sessionRevision, context = this.delegationContext();
+        const csrf = this.csrfValue, state = this.state(), challenge = this.challengeValue;
+        return () => revision === this.sessionRevision && context === this.delegationContext() &&
+          csrf === this.csrfValue && state === this.state() && challenge === this.challengeValue;
+    """.split())[1:]
+    expected_body=("constcurrent=this.captureContext();"
+        "if(this.state()!=='authenticated')thrownewError('identity_unavailable');"
+        "constresponse=awaitthis.post<unknown>("+routes[name]+",body);"
+        "if(!current()||this.state()!=='authenticated')thrownewError('identity_unavailable');"
+        "returnresponse;")
+    return guard==expected_guard and body("\n  private async "+name+"(")==expected_body
+
+
+def verify_successor_context_mutations(client):
+    # Keep the negative oracle on the two exact methods tested by C06-11.
+    markers=("revision === this.sessionRevision","context === this.delegationContext()",
+             "csrf === this.csrfValue","state === this.state()","challenge === this.challengeValue")
+    guard_start=client.index("\n  private captureContext(): () => boolean {")
+    guard_end=client.index("\n  }",guard_start)+4
+    guard=client[guard_start:guard_end]
+    for name in ("delegationPost","privacyDecisionPost"):
+        need(privileged_client_context(client,name,True),"successor context guard "+name)
+        for marker in markers:
+            need(guard.count(marker)==1,"unique context invariant "+marker)
+            changed=client[:guard_start]+guard.replace(marker,"true",1)+client[guard_end:]
+            need(not privileged_client_context(changed,name,True),"missing context comparison accepted "+name+" "+marker)
+        start=client.index("\n  private async "+name+"(")
+        end=client.index("\n  }",start)+4
+        method=client[start:end]
+        for marker in ("const current=this.captureContext();","!current()","this.state()!=='authenticated'"):
+            need(marker in method,"unique reviewed guard site "+name)
+            changed=client[:start]+method.replace(marker,"false",1)+client[end:]
+            need(not privileged_client_context(changed,name,True),"missing method guard accepted "+name+" "+marker)
+    print("PASS C06-11: 16 successor context guard mutations rejected")
+
+
 def require_exact(paths):
     if "docs/c07/C07_03_I19_CUOTAS_Y_DEPENDENCIA.md" in paths:
         from c07_03_i19_scope import require_current_paths
@@ -774,8 +829,11 @@ def main():
         need(invariant in editor,"missing editor protection "+invariant)
     for forbidden in ("localStorage","sessionStorage","indexedDB","innerHTML"):
         need(forbidden not in editor and forbidden not in template,"editor persists or injects private values")
+    successor_context=(ROOT/"docs/c07/C07_03_I19_CUOTAS_Y_DEPENDENCIA.md").is_file()
     need('@if (available())' in template and 'autocomplete="one-time-code"' in template and
-         "context!==this.delegationContext()" in client,"editor capability or session gate missing")
+         privileged_client_context(client,"delegationPost",successor_context),"editor capability or session gate missing")
+    if successor_context:
+        verify_successor_context_mutations(client)
     need(git("rev-parse","ade79ca72b353824fe46ee98782b2390111446ac:docs/c06/C06_11_CATALOGO_DELEGACION_V2.json")==git("rev-parse","HEAD:docs/c06/C06_11_CATALOGO_DELEGACION_V2.json"),"v2 HTTP overlay changed")
     catalog=(ROOT/"backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.DelegationCatalog.cs").read_text(encoding="utf-8")
     for invariant in ("c.tenant_id=@t AND c.actor_membership_id=@m","LIMIT 9 FOR SHARE","batch<DelegationCandidateBatchLimit",
@@ -2974,9 +3032,10 @@ def main():
     for invariant in ("privacyDecisionPost(scope:", "privacyDecisionPost('notice','catalog',{cursor})",
                       "privacyDecisionPost('notice','inspect',{requestId})",
                       "privacyDecisionPost('notice','prepare',intent)",
-                      "privacyDecisionPost('notice','confirm',{...intent,challenge,code})",
-                      "context!==this.delegationContext()"):
+                      "privacyDecisionPost('notice','confirm',{...intent,challenge,code})"):
         need(invariant in resolver_api,"resolver session/transport guard missing "+invariant)
+    need(privileged_client_context(resolver_api,"privacyDecisionPost",successor_context),
+         "resolver session/transport guard missing")
     for invariant in ("this.workflowMode===this.mode()","privacyNoticeCatalog('start')",
                       "privacyNoticeInspect(row.requestId)","noticePublicationIntent(selected)",
                       "privacyNoticePrepare(intent)","privacyNoticeConfirm(intent,row.outcome,proof.challenge,code)",
