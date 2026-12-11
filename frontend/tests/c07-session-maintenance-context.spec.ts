@@ -315,3 +315,110 @@ for(const timing of ['before-read','during-photo'] as const){
     })).toBe(true);
   });
 }
+
+/** I32: one session rotation owns the entire request and subsequent session-list refresh. */
+const i32Receipt=(token:string)=>({csrfToken:token.repeat(64),expiresAtUtc:new Date(Date.now()+30*60_000).toISOString(),idleMinutes:30});
+function i32Rotate(page:Page,realm:Realm,selector:string){
+  return page.evaluate(async({realm,selector})=>{
+    const c=(window as unknown as DebugWindow).ng.getComponent(document.querySelector(selector)!);
+    try{await (realm==='tenant'?c.identity:c.platform).rotateSession();return true;}catch{return false;}
+  },{realm,selector});
+}
+function i32Csrf(page:Page,realm:Realm,selector:string){
+  return page.evaluate(({realm,selector})=>{
+    const c=(window as unknown as DebugWindow).ng.getComponent(document.querySelector(selector)!);
+    const s=(realm==='tenant'?c.identity:c.platform) as Service&{csrfValue?:string|null;csrf?:string};
+    return (realm==='tenant'?s.csrfValue:s.csrf)||'';
+  },{realm,selector});
+}
+for(const realm of ['tenant','platform'] as const){
+  for(const mode of ['anonymous','challenge'] as const){
+    test('I32 '+realm+' rotation rejected without authenticated context '+mode,async({page})=>{
+      const f=await setup(page,realm);await f.replace('logout');
+      if(mode==='challenge')await page.evaluate(async({realm,selector})=>{
+        const c=(window as unknown as DebugWindow).ng.getComponent(document.querySelector(selector)!);
+        if(realm==='tenant')await c.identity.beginLogin('synthetic@example.test','test-only');
+        else await c.platform.login('synthetic@example.test','test-only');
+      },{realm,selector:f.selector});
+      let calls=0;await page.route('**'+f.prefix+'sessions/rotate',r=>{calls++;return r.fulfill({status:403,json:{}});});
+      expect(await i32Rotate(page,realm,f.selector)).toBe(false);expect(calls).toBe(0);
+      await expect.poll(async()=>(await f.snapshot())?.state).toBe(mode);
+    });
+  }
+  test('I32 '+realm+' rotation single owner through list refresh',async({page})=>{
+    const f=await setup(page,realm);
+    const sent:string[]=[],lists:string[]=[];let releaseRotate!:()=>void,releaseList!:()=>void;
+    const rotateWait=new Promise<void>(r=>releaseRotate=r),listWait=new Promise<void>(r=>releaseList=r);
+    await page.route('**'+f.prefix+'sessions/rotate',async r=>{
+      sent.push(r.request().headers()['x-crecisol-csrf']||'');
+      if(sent.length===1){await rotateWait;return r.fulfill({json:i32Receipt('b')});}
+      return r.fulfill({status:403,json:{}});
+    });
+    await page.route('**'+f.prefix+'sessions',async r=>{
+      lists.push(r.request().headers()['x-crecisol-csrf']||'');
+      if(lists.length===1)await listWait;
+      return r.fulfill({json:{sessions:[]}});
+    });
+    const first=i32Rotate(page,realm,f.selector);
+    try{
+      await expect.poll(()=>sent).toEqual(['a'.repeat(64)]);
+      expect(await i32Rotate(page,realm,f.selector)).toBe(false);expect(sent).toHaveLength(1);
+      releaseRotate();await expect.poll(()=>lists).toEqual(['b'.repeat(64)]);
+      expect(await i32Rotate(page,realm,f.selector)).toBe(false);expect(sent).toHaveLength(1);
+    }finally{releaseRotate();releaseList();}
+    expect(await first).toBe(true);
+    // A failed server request is expected here; it must reach transport after release.
+    expect(await i32Rotate(page,realm,f.selector)).toBe(false);expect(sent).toEqual(['a'.repeat(64),'b'.repeat(64)]);
+  });
+  for(const failure of ['denied','malformed','reload'] as const){
+    test('I32 '+realm+' rotation releases owner after '+failure,async({page})=>{
+      const f=await setup(page,realm);let calls=0,lists=0;
+      await page.route('**'+f.prefix+'sessions/rotate',r=>{
+        if(++calls===1){
+          if(failure==='denied')return r.fulfill({status:403,json:{}});
+          if(failure==='malformed')return r.fulfill({json:{...i32Receipt('b'),csrfToken:'invalid'}});
+        }
+        return r.fulfill({json:i32Receipt(calls===1?'b':'d')});
+      });
+      await page.route('**'+f.prefix+'sessions',r=>{
+        if(++lists===1&&failure==='reload')return r.fulfill({status:403,json:{}});
+        return r.fulfill({json:{sessions:[]}});
+      });
+      expect(await i32Rotate(page,realm,f.selector)).toBe(false);
+      expect(calls).toBe(1);
+      await expect.poll(async()=>(await f.snapshot())?.state).toBe(failure==='malformed'?'anonymous':'authenticated');
+      if(failure==='malformed')await f.replace('new-login');
+      expect(await i32Rotate(page,realm,f.selector)).toBe(true);expect(calls).toBe(2);
+      await expect.poll(()=>i32Csrf(page,realm,f.selector)).toBe('d'.repeat(64));
+    });
+  }
+  for(const boundary of ['rotation','reload'] as const)for(const oldFails of [false,true]){
+    test('I32 '+realm+' obsolete '+boundary+' cannot release new rotation '+oldFails,async({page})=>{
+      const f=await setup(page,realm);const sent:string[]=[],lists:string[]=[];
+      let seen=false,releaseOld!:()=>void,releaseNew!:()=>void;
+      const oldWait=new Promise<void>(r=>releaseOld=r),newWait=new Promise<void>(r=>releaseNew=r);
+      await page.route('**'+f.prefix+'sessions/rotate',async r=>{
+        sent.push(r.request().headers()['x-crecisol-csrf']||'');const n=sent.length;
+        if(n===1){if(boundary==='rotation'){seen=true;await oldWait;if(oldFails)return r.fulfill({status:403,json:{}});}return r.fulfill({json:i32Receipt('b')});}
+        if(n===2){await newWait;return r.fulfill({json:i32Receipt('d')});}
+        return r.fulfill({status:403,json:{}});
+      });
+      await page.route('**'+f.prefix+'sessions',async r=>{
+        const csrf=r.request().headers()['x-crecisol-csrf']||'';lists.push(csrf);
+        if(boundary==='reload'&&csrf==='b'.repeat(64)){seen=true;await oldWait;if(oldFails)return r.fulfill({status:403,json:{}});}
+        return r.fulfill({json:{sessions:[]}});
+      });
+      const old=i32Rotate(page,realm,f.selector);let fresh:Promise<boolean>|undefined;
+      try{
+        await expect.poll(()=>seen).toBe(true);await f.replace('new-login');
+        fresh=i32Rotate(page,realm,f.selector);await expect.poll(()=>sent).toEqual(['a'.repeat(64),'c'.repeat(64)]);
+        releaseOld();expect(await old).toBe(!oldFails);
+        await expect.poll(()=>i32Csrf(page,realm,f.selector)).toBe('c'.repeat(64));
+        expect(await i32Rotate(page,realm,f.selector)).toBe(false);expect(sent).toHaveLength(2);
+        releaseNew();expect(await fresh).toBe(true);
+      }finally{releaseOld();releaseNew();await Promise.allSettled(fresh?[old,fresh]:[old]);}
+      await expect.poll(()=>i32Csrf(page,realm,f.selector)).toBe('d'.repeat(64));
+      expect(lists).toEqual(boundary==='reload'?['b'.repeat(64),'d'.repeat(64)]:['d'.repeat(64)]);
+    });
+  }
+}

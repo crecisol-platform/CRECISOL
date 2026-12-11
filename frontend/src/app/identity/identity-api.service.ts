@@ -74,6 +74,7 @@ export class IdentityApiService {
   private activityInFlight = false;
   private activityRequestRevision = 0;
   private mfaRequest: (() => boolean) | undefined;
+  private rotationRequest: (() => boolean) | undefined;
   private passkeyRegistrationRequest: (() => boolean) | undefined;
 
   readonly state = this.stateValue.asReadonly();
@@ -530,27 +531,34 @@ export class IdentityApiService {
 
   async rotateSession(): Promise<void> {
     const current = this.captureContext();
-    const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('sessions/rotate', {});
-    if (!current() || this.state() !== 'authenticated') return;
-    try { this.sessionWindow.establishReceipt(result); }
-    catch (error) { this.clear(); throw error; }
-    const restricted = this.photoRestrictionKnown();
-    this.resetActivityRequest();
-    this.clearReferenceResults();
-    this.clearSecurityCollections();
-    this.hideRecoveryCodes();
-    ++this.profilePhotoEpoch; this.profile.set(null); this.photo.set('');
-    this.passkeyRegistrationRequest = undefined;
-    this.csrfValue = result.csrfToken;
-    ++this.pendingRequestRevision;
-    this.pendingMemberships.set([]); this.pendingNextCursor.set(null);
-    this.pendingLoaded.set(false); this.pendingDenied.set(false);
-    this.delegationContextValue.update(v => v + 1);
-    // A rotation retains the verified restriction for this same principal.
-    this.photoRestrictionContext.set(restricted ? this.delegationContext() : null);
-    this.idleMinutes.set(result.idleMinutes);
-    this.activityLastSent = Date.now();
-    await this.refreshSessions();
+    if (this.state() !== 'authenticated' || !this.csrfValue || this.rotationRequest)
+      throw new Error('identity_unavailable');
+    this.rotationRequest = current;
+    try {
+      const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('sessions/rotate', {});
+      if (!current() || this.rotationRequest !== current || this.state() !== 'authenticated') return;
+      try { this.sessionWindow.establishReceipt(result); }
+      catch (error) { this.clear(); throw error; }
+      const restricted = this.photoRestrictionKnown();
+      this.resetActivityRequest();
+      this.clearReferenceResults();
+      this.clearSecurityCollections();
+      this.hideRecoveryCodes();
+      ++this.profilePhotoEpoch; this.profile.set(null); this.photo.set('');
+      this.passkeyRegistrationRequest = undefined;
+      this.csrfValue = result.csrfToken;
+      ++this.pendingRequestRevision;
+      this.pendingMemberships.set([]); this.pendingNextCursor.set(null);
+      this.pendingLoaded.set(false); this.pendingDenied.set(false);
+      this.delegationContextValue.update(v => v + 1);
+      // A rotation retains the verified restriction for this same principal.
+      this.photoRestrictionContext.set(restricted ? this.delegationContext() : null);
+      this.idleMinutes.set(result.idleMinutes);
+      this.activityLastSent = Date.now();
+      await this.refreshSessions();
+    } finally {
+      if (this.rotationRequest === current) this.rotationRequest = undefined;
+    }
   }
 
   async revokeSession(sessionId: string): Promise<void> {
@@ -946,6 +954,7 @@ export class IdentityApiService {
     this.sessionEndedNotice.set(false);
     ++this.sessionRevision;
     this.mfaRequest = undefined;
+    this.rotationRequest = undefined;
     this.passkeyRegistrationRequest = undefined;
     this.resetActivityRequest();
     this.delegationContextValue.update(v => v + 1);

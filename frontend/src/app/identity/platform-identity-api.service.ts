@@ -26,6 +26,7 @@ export class PlatformIdentityApiService {
   private activityInFlight = false;
   private activityRequestRevision = 0;
   private mfaRequest: (() => boolean) | undefined;
+  private rotationRequest: (() => boolean) | undefined;
   readonly state = signal<'anonymous' | 'challenge' | 'authenticated'>('anonymous');
   readonly restoring = signal(true);
   // In-memory, unprivileged notice for revoked/expired operator sessions only.
@@ -291,18 +292,25 @@ export class PlatformIdentityApiService {
   }
   async rotateSession(): Promise<void> {
     const current = this.captureContext();
-    const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('sessions/rotate', {});
-    if (!current() || this.state() !== 'authenticated') return;
-    try { this.sessionWindow.establishReceipt(result); }
-    catch (error) { this.clear(); throw error; }
-    this.resetActivityRequest();
-    this.clearCaseResults();
-    this.discardFactorSetup(); this.discardRecoverySetup();
-    this.hideBackups();
-    ++this.profileRequestRevision; this.profile.set(null); this.photo.set(''); this.profileLoaded.set(false);
-    ++this.sessionPolicyRequestRevision; this.sessionPolicy.set(null);
-    ++this.abuseRequestRevision; this.abuse.set([]); this.abuseLoaded.set(false);
-    this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); await this.loadSessions();
+    if (this.state() !== 'authenticated' || !this.csrf || this.rotationRequest)
+      throw new Error('identity_unavailable');
+    this.rotationRequest = current;
+    try {
+      const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('sessions/rotate', {});
+      if (!current() || this.rotationRequest !== current || this.state() !== 'authenticated') return;
+      try { this.sessionWindow.establishReceipt(result); }
+      catch (error) { this.clear(); throw error; }
+      this.resetActivityRequest();
+      this.clearCaseResults();
+      this.discardFactorSetup(); this.discardRecoverySetup();
+      this.hideBackups();
+      ++this.profileRequestRevision; this.profile.set(null); this.photo.set(''); this.profileLoaded.set(false);
+      ++this.sessionPolicyRequestRevision; this.sessionPolicy.set(null);
+      ++this.abuseRequestRevision; this.abuse.set([]); this.abuseLoaded.set(false);
+      this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); await this.loadSessions();
+    } finally {
+      if (this.rotationRequest === current) this.rotationRequest = undefined;
+    }
   }
   async revokeSession(sessionId: string): Promise<void> {
     const current = this.captureContext();
@@ -433,6 +441,7 @@ export class PlatformIdentityApiService {
     this.sessionEndedNotice.set(false);
     ++this.sessionRevision;
     this.mfaRequest = undefined;
+    this.rotationRequest = undefined;
     this.resetActivityRequest();
     this.clearCaseResults();
     ++this.sessionsRequestRevision;
