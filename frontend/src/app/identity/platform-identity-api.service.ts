@@ -25,6 +25,7 @@ export class PlatformIdentityApiService {
   private activityLastSent = 0;
   private activityInFlight = false;
   private activityRequestRevision = 0;
+  private mfaRequest: (() => boolean) | undefined;
   readonly state = signal<'anonymous' | 'challenge' | 'authenticated'>('anonymous');
   readonly restoring = signal(true);
   // In-memory, unprivileged notice for revoked/expired operator sessions only.
@@ -118,15 +119,20 @@ export class PlatformIdentityApiService {
     this.armChallengeTimeout();
   }
   async mfa(code: string): Promise<void> {
-    const revision = this.sessionRevision, challenge = this.challenge;
-    if (!challenge || this.state() !== 'challenge') throw new Error('identity_unavailable');
-    const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('mfa', { challenge, code });
-    if (revision !== this.sessionRevision || challenge !== this.challenge) return;
-    try { this.sessionWindow.establishReceipt(result); }
-    catch (error) { this.clear(); throw error; }
-    if (this.challengeTimer !== undefined) clearTimeout(this.challengeTimer);
-    this.challengeTimer = undefined;
-    this.challenge = ''; this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); this.state.set('authenticated');
+    const current = this.captureContext(), challenge = this.challenge;
+    if (!challenge || this.state() !== 'challenge' || this.mfaRequest) throw new Error('identity_unavailable');
+    this.mfaRequest = current;
+    try {
+      const result = await this.post<{ csrfToken: string; expiresAtUtc: string; idleMinutes: number }>('mfa', { challenge, code });
+      if (!current() || this.mfaRequest !== current) return;
+      try { this.sessionWindow.establishReceipt(result); }
+      catch (error) { this.clear(); throw error; }
+      if (this.challengeTimer !== undefined) clearTimeout(this.challengeTimer);
+      this.challengeTimer = undefined;
+      this.challenge = ''; this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); this.state.set('authenticated');
+    } finally {
+      if (this.mfaRequest === current) this.mfaRequest = undefined;
+    }
   }
   private clearCaseResults(): void {
     ++this.caseRequestRevision;
@@ -423,6 +429,7 @@ export class PlatformIdentityApiService {
     this.challengeTimer = undefined;
     this.sessionEndedNotice.set(false);
     ++this.sessionRevision;
+    this.mfaRequest = undefined;
     this.resetActivityRequest();
     this.clearCaseResults();
     ++this.sessionsRequestRevision;

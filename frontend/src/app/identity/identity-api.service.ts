@@ -73,6 +73,8 @@ export class IdentityApiService {
   private activityLastSent = 0;
   private activityInFlight = false;
   private activityRequestRevision = 0;
+  private mfaRequest: (() => boolean) | undefined;
+  private passkeyRegistrationRequest: (() => boolean) | undefined;
 
   readonly state = this.stateValue.asReadonly();
   readonly restoring = signal(true);
@@ -416,12 +418,16 @@ export class IdentityApiService {
   }
 
   async verifyMfa(code: string): Promise<void> {
-    const revision = this.sessionRevision;
-    const challenge = this.challengeValue;
-    if (!challenge || this.state() !== 'challenge') throw new Error('identity_unavailable');
-    const result = await this.post<MfaReceipt>('mfa/verify', { challenge, code }, false);
-    if (revision !== this.sessionRevision || challenge !== this.challengeValue) return;
-    this.acceptSession(result);
+    const current = this.captureContext(), challenge = this.challengeValue;
+    if (!challenge || this.state() !== 'challenge' || this.mfaRequest) throw new Error('identity_unavailable');
+    this.mfaRequest = current;
+    try {
+      const result = await this.post<MfaReceipt>('mfa/verify', { challenge, code }, false);
+      if (!current() || this.mfaRequest !== current) return;
+      this.acceptSession(result);
+    } finally {
+      if (this.mfaRequest === current) this.mfaRequest = undefined;
+    }
   }
 
   private acceptSession(result: MfaReceipt): void {
@@ -462,15 +468,22 @@ export class IdentityApiService {
 
   async registerPasskey(code: string): Promise<void> {
     const current = this.captureContext();
-    if (this.state() !== 'authenticated' || !this.csrfValue) throw new Error('identity_unavailable');
-    const options = await this.post<{ challenge: string; publicKey: PublicKeyCredentialCreationOptionsJSON }>('passkeys/register-options', { code });
-    if (!current()) throw new Error('identity_unavailable');
-    const credential = await navigator.credentials.create({
-      publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options.publicKey)
-    }) as PublicKeyCredential | null;
-    if (!current() || !credential) throw new Error('identity_unavailable');
-    await this.post('passkeys/register', { challenge: options.challenge, response: JSON.stringify(credential.toJSON()) });
-    if (current()) await this.refreshPasskeys();
+    if (this.state() !== 'authenticated' || !this.csrfValue || this.passkeyRegistrationRequest?.())
+      throw new Error('identity_unavailable');
+    this.passkeyRegistrationRequest = current;
+    const owns = () => current() && this.passkeyRegistrationRequest === current;
+    try {
+      const options = await this.post<{ challenge: string; publicKey: PublicKeyCredentialCreationOptionsJSON }>('passkeys/register-options', { code });
+      if (!owns() || !options || typeof options.challenge !== 'string' || !options.challenge) throw new Error('identity_unavailable');
+      const credential = await navigator.credentials.create({
+        publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options.publicKey)
+      }) as PublicKeyCredential | null;
+      if (!owns() || !credential) throw new Error('identity_unavailable');
+      await this.post('passkeys/register', { challenge: options.challenge, response: JSON.stringify(credential.toJSON()) });
+      if (owns()) await this.refreshPasskeys();
+    } finally {
+      if (this.passkeyRegistrationRequest === current) this.passkeyRegistrationRequest = undefined;
+    }
   }
 
   async refreshPasskeys(): Promise<void> {
@@ -523,6 +536,7 @@ export class IdentityApiService {
     this.resetActivityRequest();
     this.clearReferenceResults();
     this.clearSecurityCollections();
+    this.passkeyRegistrationRequest = undefined;
     this.csrfValue = result.csrfToken;
     ++this.pendingRequestRevision;
     this.pendingMemberships.set([]); this.pendingNextCursor.set(null);
@@ -926,6 +940,8 @@ export class IdentityApiService {
   clear(): void {
     this.sessionEndedNotice.set(false);
     ++this.sessionRevision;
+    this.mfaRequest = undefined;
+    this.passkeyRegistrationRequest = undefined;
     this.resetActivityRequest();
     this.delegationContextValue.update(v => v + 1);
     ++this.pendingRequestRevision;
