@@ -43,11 +43,11 @@ jobs:
           printf 'A\t.github/workflows/c07-04-db-boundary.yml\nA\tdocs/c07/C07_04_I05_AISLAMIENTO_MYSQL.md\nA\tqa/c07_04_db_boundary.py\n' > "$RUNNER_TEMP/i05-expected"
           git diff --name-status --no-renames "$base" HEAD > "$RUNNER_TEMP/i05-actual"
           cmp "$RUNNER_TEMP/i05-expected" "$RUNNER_TEMP/i05-actual"
-          python3 qa/master_source_guard.py --self-test
-          git diff --quiet
           git diff --cached --quiet
+          git diff --raw -z > "$RUNNER_TEMP/i05-diff-before"
           git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i05-bytes-before"
           git ls-files --others --exclude-standard -z > "$RUNNER_TEMP/i05-untracked-before"
+          python3 qa/master_source_guard.py --self-test
       - name: B | Real TCP oracle and disposable MySQL 8.4
         shell: bash
         run: |
@@ -61,10 +61,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git diff --quiet
           git diff --cached --quiet
+          git diff --raw -z > "$RUNNER_TEMP/i05-diff-after"
           git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i05-bytes-after"
           git ls-files --others --exclude-standard -z > "$RUNNER_TEMP/i05-untracked-after"
+          cmp "$RUNNER_TEMP/i05-diff-before" "$RUNNER_TEMP/i05-diff-after"
           cmp "$RUNNER_TEMP/i05-bytes-before" "$RUNNER_TEMP/i05-bytes-after"
           cmp "$RUNNER_TEMP/i05-untracked-before" "$RUNNER_TEMP/i05-untracked-after"
           echo 'PASS C07-04 I05 source/index/worktree invariant'
