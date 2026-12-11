@@ -16,6 +16,20 @@ const brand = {revision:2,name:'CRECISOL',slogan:'Tu negocio, a tu manera.',desc
 const json = (status,value) => ({status,json:value,headers:{'cache-control':'no-store, private'}});
 const denied = () => json(401,{});
 const empty = body => body !== null && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length===0;
+// These POSTs only read capability catalogs. Keep them denied: the fixture
+// grants neither administrative capabilities nor private request access.
+const adminProbes=['owner/roles/catalog','owner/ceilings/catalog','delegation/catalog','privacy/review/catalog','privacy/notice/catalog','privacy/profile-access/catalog','privacy/profile-rectification/catalog','privacy/profile-photo-minimization/catalog','privacy/profile-photo-restriction/catalog','privacy/identity-membership-access/catalog'];
+const profileProbe='privacy/requests/list';
+function expectedProbes(c) {
+  return c.mode==='tenant'?(c.view==='perfil'?[profileProbe]:c.view==='administracion'?adminProbes:[]):[];
+}
+function isProbe(c,method,path,headers,body) {
+  const prefix='/api/v1/identity/';
+  if(method!=='POST'||!path.startsWith(prefix)||headers['x-crecisol-browser']!=='1'||headers['x-crecisol-csrf']!==csrf.tenant)return false;
+  const op=path.slice(prefix.length);
+  if(!expectedProbes(c).includes(op))return false;
+  return op==='owner/roles/catalog'?empty(body):body!==null&&typeof body==='object'&&!Array.isArray(body)&&Object.keys(body).length===1&&body.cursor==='start';
+}
 function reply(mode,method,path,headers,body,now=Date.now()) {
   if(method==='GET' && path==='/api/v1/public/branding/platform' && !headers.authorization && !headers['x-tenant-id']) return json(200,brand);
   const match=/^\/api\/v1\/(identity|platform-identity)\/(.+)$/.exec(path);
@@ -52,10 +66,20 @@ function selfTest() {
   for(const [mode,method,path,headers,body] of [
     ['tenant','POST',q+'restore',h,{}],['operator','POST',p+'browser/restore',h,{}],['guest','POST',p+'browser/restore',h,{}],['tenant','POST',p+'profile/read',o,{}],['tenant','POST',p+'profile/read',t,{tenantId:'synthetic'}],['tenant','POST',p+'password/change',t,{}],['operator','POST',q+'session-policy/update',o,{}],['tenant','GET',p+'sessions',t,{}],['guest','POST',p+'login',h,{mailbox,password}]
   ]) assert.equal(reply(mode,method,path,headers,body).status,401);
+  for(const c of [{mode:'tenant',view:'perfil'},{mode:'tenant',view:'administracion'}]) for(const op of expectedProbes(c)) {
+    const body=op==='owner/roles/catalog'?{}:{cursor:'start'};
+    assert.equal(isProbe(c,'POST',p+op,t,body),true);
+    assert.equal(reply('tenant','POST',p+op,t,body).status,401);
+    assert.equal(isProbe(c,'POST',p+op,o,body),false);
+    assert.equal(isProbe(c,'POST',p+op,t,{...body,tenantId:'synthetic'}),false);
+    assert.equal(isProbe(c,'POST',p+op.replace(/(catalog|list)$/,'confirm'),t,body),false);
+    assert.equal(isProbe({...c,view:'resumen'},'POST',p+op,t,body),false);
+  }
+  assert.equal(isProbe({mode:'guest',view:'perfil'},'POST',p+profileProbe,t,{cursor:'start'}),false);
   const m={heading:1,width:0,focus:true}; gate(m,[],false);
   for(const bad of [{...m,heading:0},{...m,width:3},{...m,focus:false}]) assert.throws(()=>gate(bad,[],false));
   assert.throws(()=>gate(m,[{id:'synthetic-axe',impact:'serious'}],false));assert.throws(()=>gate(m,[],true));
-  console.log('PASS C07-04 UX preflight: 20 unique screens; 9 denied fixture requests; 5 hostile measurement mutations rejected; no Chromium');
+  console.log('PASS C07-04 UX preflight: 20 unique screens; 9 denied fixture requests; 11 read probes denied; 45 invalid probe classifications rejected; 5 hostile measurement mutations rejected; no Chromium');
 }
 async function run() {
   const {chromium,expect}=await import('@playwright/test');
@@ -83,15 +107,18 @@ async function run() {
     for(const width of [390,1280]) for(const c of cases) {
       const label=[width,c.mode,c.view,c.section].filter(Boolean).join('/');
       const context=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block',reducedMotion:'reduce'});
-      const errors=[],external=[],mutations=[];
+      const errors=[],external=[],mutations=[],probes=[];
       try {
         await context.route('**/*',async route=>{
           const req=route.request(),url=new URL(req.url());
           if(url.origin!==origin){external.push(url.protocol);return route.abort();}
           if(!url.pathname.startsWith('/api/'))return route.continue();
           const path=url.pathname,op=path.replace(/^\/api\/v1\/(identity|platform-identity)\//,'');
-          if(req.method()==='POST'&&!['browser/restore','restore','login','profile/read','sessions','sessions/keepalive','session-policy','abuse-summary','passkeys','security/events','memberships/pending'].includes(op)) mutations.push(op);
           let body=null;try{body=req.postDataJSON();}catch{}
+          if(!url.search&&isProbe(c,req.method(),path,req.headers(),body)) {
+            probes.push(op);return route.fulfill(denied());
+          }
+          if(url.search||req.method()==='POST'&&!['browser/restore','restore','login','profile/read','sessions','sessions/keepalive','session-policy','abuse-summary','passkeys','security/events','memberships/pending'].includes(op)) mutations.push(op);
           return route.fulfill(reply(c.mode,req.method(),path,req.headers(),body));
         });
         const page=await context.newPage();page.on('pageerror',e=>errors.push(e.name));
@@ -123,13 +150,17 @@ async function run() {
           await page.getByRole('button',{name:'Actualizar datos',exact:true}).click();await expect(page.getByLabel('Nombre de mi perfil')).toHaveText('Perfil sintético cuenta');
         }
         if(c.mode==='tenant'&&c.view==='resumen') {
-          await page.getByRole('button',{name:'Actualizar dispositivos',exact:true}).click();await expect(page.locator('.identity-device-card').getByText('Chromium',{exact:true})).toBeVisible();
+          await page.getByRole('button',{name:'Actualizar dispositivos',exact:true}).click();await expect(page.locator('.identity-device-card .identity-device-title strong')).toHaveText('Chromium');await expect(page.locator('.identity-device-card .identity-device-title strong')).toBeVisible();
         }
         if(c.mode==='operator'&&c.section==='Perfil') {
           await page.getByRole('button',{name:'Consultar perfil de operador',exact:true}).click();await expect(page.getByText('Perfil sintético operador',{exact:true}).first()).toBeVisible();
         }
         if(c.mode==='operator'&&c.section==='Sesiones') {
           await page.getByRole('button',{name:'Consultar sesiones de operador',exact:true}).click();await expect(page.locator('cs-platform-operator-sessions').getByText(/Chromium/).first()).toBeVisible();
+        }
+        await expect.poll(()=>[...new Set(probes)].sort()).toEqual([...expectedProbes(c)].sort());
+        if(c.mode==='tenant'&&['perfil','administracion'].includes(c.view)) {
+          await expect(page.locator('.privacy-shell,.review-shell,.delegation-shell')).toHaveCount(0);
         }
         await page.evaluate(()=>document.fonts.ready);
         const url=page.url(), skip=page.getByRole('link',{name:'Ir al contenido principal',exact:true});
@@ -143,7 +174,7 @@ async function run() {
         assert.deepEqual(await page.evaluate(()=>window.c07UxCsp),[],'legitimate CSP violations');
         assert.deepEqual(external,[],'unexpected external request');assert.deepEqual(errors,[],'page errors');assert.deepEqual(mutations,[],'unexpected mutation request');
         passed++;console.log('PASS C07-04 UX '+label+' axe serious/critical=0 reflow='+metrics.width+' keyboard/realm/privacy/CSP');
-      } catch(error) {failures.push(label);console.error('FAIL C07-04 UX '+label+' '+String(error.message).split('\n')[0]);}
+      } catch(error) {failures.push(label);console.error('FAIL C07-04 UX '+label+' '+String(error.message).split('\n').slice(0,5).join(' '));}
       finally{await context.close();}
     }
     assert.deepEqual(failures,[],'failed screen profiles');assert.equal(passed,40);
