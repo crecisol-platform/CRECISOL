@@ -30,17 +30,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # I01 correction: initial squash must equal the exact approved PR tree.
           base=dfb8b22093346df49e63fc362b274c62c0caf7bf
+          approved=adf2f03f38986fbc2185ccc7661e9424e9fecdfb
+          integrated=4d91ec0f74a893a1647310a7625d49caaf426aed
+          test "$(git rev-parse "$integrated^1")" = "$base"
+          test "$(git rev-parse "$integrated^{tree}")" = "$(git rev-parse "$approved^{tree}")"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             test "$GITHUB_BASE_REF" = dev
-            test "$(git rev-parse origin/dev)" = "$base"
+            test "$(git rev-parse origin/dev)" = "$integrated"
+            test "$(git rev-parse HEAD^1)" = "$integrated"
           elif [ "$GITHUB_EVENT_NAME" = push ]; then
             test "$GITHUB_REF" = refs/heads/dev
-            test "$(git rev-parse HEAD^1)" = "$base"
+            test "$(git rev-parse HEAD^1)" = "$integrated"
             test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
           else
             exit 1
           fi
+          test "$(git diff --name-status --no-renames "$integrated" HEAD)" = "$(printf 'M\t.github/workflows/c07-05-trace.yml')"
+          echo 'PASS C07-05 I01 exact approved squash tree and CI-only correction'
           git diff --cached --quiet
           git diff --raw -z > "$RUNNER_TEMP/c07-05-diff-before"
           git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/c07-05-bytes-before"
