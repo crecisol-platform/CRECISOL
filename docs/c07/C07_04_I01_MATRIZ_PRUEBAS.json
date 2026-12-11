@@ -1,0 +1,792 @@
+{
+  "phase": "C07-04",
+  "base": "049c68cadfb7f51daede96dc6ea4f0bc2d167224",
+  "technical": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+  "certified": false,
+  "description": "Matriz inicial, evidencias reutilizadas y nuevas pruebas pendientes; no acta de cierre.",
+  "requirements": [
+    {
+      "id": "C07-REQ-001",
+      "controls": [
+        "SEC-01",
+        "SEC-13"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-REQ-002",
+      "controls": [
+        "SEC-02",
+        "SEC-13"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-REQ-003",
+      "controls": [
+        "SEC-03",
+        "SEC-04"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-REQ-004",
+      "controls": [
+        "SEC-04"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-REQ-005",
+      "controls": [
+        "SEC-09"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-REQ-006",
+      "controls": [
+        "SEC-05",
+        "SEC-09"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-REQ-007",
+      "controls": [
+        "SEC-10"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-REQ-008",
+      "controls": [
+        "SEC-11"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-REQ-009",
+      "controls": [
+        "SEC-06",
+        "SEC-07"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-REQ-010",
+      "controls": [
+        "SEC-08"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-P0-001",
+      "controls": [
+        "SEC-03",
+        "SEC-12"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-P0-002",
+      "controls": [
+        "SEC-03"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-P0-003",
+      "controls": [
+        "SEC-10"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-P0-004",
+      "controls": [
+        "SEC-10"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-P0-005",
+      "controls": [
+        "SEC-04",
+        "SEC-11"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-P0-006",
+      "controls": [
+        "SEC-09"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-P0-007",
+      "controls": [
+        "SEC-11"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-P0-008",
+      "controls": [
+        "SEC-09"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-X-001",
+      "controls": [
+        "SEC-01",
+        "SEC-13"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-X-002",
+      "controls": [
+        "SEC-08"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-X-003",
+      "controls": [
+        "SEC-04",
+        "SEC-05",
+        "SEC-11"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-X-004",
+      "controls": [
+        "SEC-06",
+        "SEC-08"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-X-005",
+      "controls": [
+        "SEC-02",
+        "SEC-04",
+        "SEC-13"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-X-006",
+      "controls": [
+        "SEC-03",
+        "SEC-04",
+        "SEC-06",
+        "SEC-13"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    },
+    {
+      "id": "C07-X-007",
+      "controls": [
+        "SEC-12"
+      ],
+      "status": "PARTIAL_LOCAL",
+      "limit": "Trazado a los controles y sus límites explícitos; no se aprueba íntegramente por una referencia histórica."
+    }
+  ],
+  "transversal": [
+    {
+      "id": "TEN-001",
+      "status": "REUSED_LOCAL",
+      "evidence": [
+        "tenant_read",
+        "tenant_negative",
+        "integrated"
+      ],
+      "limit": "Denegación BOLA/IDOR con control positivo de propietario; superficie identidad existente, no expedientes futuros."
+    },
+    {
+      "id": "TEN-002",
+      "status": "REUSED_LOCAL",
+      "evidence": [
+        "tenant_mutation",
+        "tenant_sessions"
+      ],
+      "limit": "Estado/revisión de solicitante B y sesiones objetivo permanecen; no extender a mutaciones futuras."
+    },
+    {
+      "id": "TEN-008",
+      "status": "REUSED_LOCAL",
+      "evidence": [
+        "audit_read",
+        "audit_export"
+      ],
+      "limit": "Historial B y selector/filtros/exportación denegados; exportaciones reales de negocio no activadas."
+    },
+    {
+      "id": "TEN-009",
+      "status": "PARTIAL_LOCAL",
+      "evidence": [
+        "audit_write",
+        "custody"
+      ],
+      "limit": "API verifica conteo B y fixture verifica inmutabilidad; falta comparación exacta de contenido de bitácora B en API."
+    },
+    {
+      "id": "TEN-010",
+      "status": "REUSED_LOCAL",
+      "evidence": [
+        "audit_metadata",
+        "audit_export"
+      ],
+      "limit": "Metadata de monitor plataforma denegada a tenant y superficies de descarga cerradas; no medios futuros."
+    },
+    {
+      "id": "TEN-021",
+      "status": "REUSED_FIXTURE",
+      "evidence": [
+        "runbooks",
+        "restore",
+        "dependent"
+      ],
+      "limit": "Datos sintéticos en ensayos aislados; no afirmar un exportador real ni acceso a clientes."
+    },
+    {
+      "id": "TEN-032",
+      "status": "PENDING_LOCAL",
+      "evidence": [
+        "dedicated_denial"
+      ],
+      "limit": "La falla de permisos de producto no prueba conexión DEDICATED. Ejecutar contrato de placement y ataque C04; conexión real no implementada."
+    },
+    {
+      "id": "COM-T01",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T02",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T03",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T04",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T05",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T06",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T07",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T08",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T09",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T10",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T11",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T12",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T13",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T14",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T15",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T16",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T17",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "COM-T18",
+      "status": "DEPENDENT_PENDING",
+      "evidence": [],
+      "limit": "Conservar criterio original del Maestro y ejecutar en módulo comercial correspondiente; fixture no equivale a aceptación."
+    },
+    {
+      "id": "D-00",
+      "status": "PARTIAL_LOCAL",
+      "evidence": [
+        "tenant_negative",
+        "integrated"
+      ],
+      "limit": "Contexto backend y ámbitos activos ensayados; no autoridad de operaciones futuras."
+    },
+    {
+      "id": "D-01",
+      "status": "PENDING_LOCAL",
+      "evidence": [],
+      "limit": "Contrato SHARED/DEDICATED por backend; ejecutar placement; no conexión productiva."
+    },
+    {
+      "id": "D-02",
+      "status": "PARTIAL_LOCAL",
+      "evidence": [
+        "audit_metadata",
+        "tenant_negative",
+        "integrated"
+      ],
+      "limit": "Operador y datos privados segregados en superficies existentes; no acceso global implícito ni módulos nuevos."
+    }
+  ],
+  "controls": [
+    {
+      "id": "SEC-01",
+      "status": "PARTIAL_LOCAL",
+      "evidence": [
+        "inventory"
+      ],
+      "limit": "Inventario histórico ejecutado de identidad; reconciliación integral por módulo y riesgo pendiente."
+    },
+    {
+      "id": "SEC-02",
+      "status": "PARTIAL_LOCAL",
+      "evidence": [
+        "history",
+        "deps"
+      ],
+      "limit": "Escaneo focalizado y dependencias probados; no SAST exhaustivo ni imágenes."
+    },
+    {
+      "id": "SEC-03",
+      "status": "PARTIAL_LOCAL",
+      "evidence": [
+        "tenant_read",
+        "tenant_negative",
+        "tenant_mutation",
+        "tenant_sessions",
+        "integrated"
+      ],
+      "limit": "Producto activo probado; autoridad normativa de incidentes y conexión DEDICATED no activadas; contratos de aislamiento se reejecutan en este lote."
+    },
+    {
+      "id": "SEC-04",
+      "status": "PARTIAL_LOCAL",
+      "evidence": [
+        "transport",
+        "integrated"
+      ],
+      "limit": "Campaña nueva de 687 vectores y 1792 celdas pendiente .NET real; no ruta nueva ni SSRF de clientes futuros."
+    },
+    {
+      "id": "SEC-05",
+      "status": "REUSED_LOCAL",
+      "evidence": [
+        "quota"
+      ],
+      "limit": "Cuotas de producto en MySQL real desechable; sin SLA ni prueba de carga productiva."
+    },
+    {
+      "id": "SEC-06",
+      "status": "PARTIAL_LOCAL",
+      "evidence": [
+        "custody",
+        "audit_write"
+      ],
+      "limit": "Cadena cifrada de fixture y conteo B en API; verificar invariancia exacta de filas B, no solo cardinalidad."
+    },
+    {
+      "id": "SEC-07",
+      "status": "REUSED_FIXTURE",
+      "evidence": [
+        "runbooks"
+      ],
+      "limit": "Cinco runbooks ejecutados con MySQL real y autoridad sintética; operación real no autorizada."
+    },
+    {
+      "id": "SEC-08",
+      "status": "PARTIAL_LOCAL",
+      "evidence": [
+        "integrated"
+      ],
+      "limit": "Regresiones reales de identidad; inspección de todas las pantallas y derechos generales C06 siguen pendientes."
+    },
+    {
+      "id": "SEC-09",
+      "status": "REUSED_FIXTURE",
+      "evidence": [
+        "restore",
+        "sha1"
+      ],
+      "limit": "Restauración y rekey aislados; C24/C35 infraestructura, backups externos y recuperación productiva pendientes."
+    },
+    {
+      "id": "SEC-10",
+      "status": "REUSED_FIXTURE",
+      "evidence": [
+        "dependent"
+      ],
+      "limit": "Contrato comercial aislado; pago/QR/PSP y reembolso real diferidos a módulos autorizados."
+    },
+    {
+      "id": "SEC-11",
+      "status": "REUSED_FIXTURE",
+      "evidence": [
+        "dependent"
+      ],
+      "limit": "Contrato de archivos aislado; scanner/CDN/almacenamiento reales diferidos."
+    },
+    {
+      "id": "SEC-12",
+      "status": "REUSED_FIXTURE",
+      "evidence": [
+        "dependent"
+      ],
+      "limit": "Contrato de expedientes aislado; UC concretos no activados."
+    },
+    {
+      "id": "SEC-13",
+      "status": "PARTIAL_LOCAL",
+      "evidence": [
+        "integrated",
+        "quota"
+      ],
+      "limit": "Regresiones reutilizadas por SHA; falta cerrar ensayos locales restantes, auditorías integrales y criterio comprador."
+    }
+  ],
+  "use_cases": [
+    {
+      "id": "UC-019",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-020",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-021",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-022",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-023",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-024",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-025",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-026",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-027",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-028",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-029",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-030",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-031",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-032",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-033",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-034",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    },
+    {
+      "id": "UC-035",
+      "status": "DEPENDENT_PENDING",
+      "limit": "Vincular al contrato canónico y módulo autorizado; SEC-12/11/06 tienen fixture, no ejecución del UC."
+    }
+  ],
+  "evidence": {
+    "inventory": {
+      "run": 48626232202,
+      "job": 149437584214,
+      "sha": "0a7629ea42e2da455538e4e69bfb283215f18a9d",
+      "marker": "PASS C07-03 I08: 72 actual ASP.NET registration profiles, 6781 route assertions",
+      "level": "HISTORICAL_RUNTIME"
+    },
+    "history": {
+      "run": 48626232202,
+      "job": 149437584148,
+      "sha": "0a7629ea42e2da455538e4e69bfb283215f18a9d",
+      "marker": "PASS I18 reachable object scan: no configured high-confidence shape findings",
+      "level": "HISTORICAL_FOCUSED_SCAN"
+    },
+    "deps": {
+      "run": 48785241341,
+      "job": 149983791204,
+      "sha": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+      "marker": "PASS I18 advisory details: 0 findings reconciled to lockfile",
+      "level": "CURRENT_FOCUSED_SCAN"
+    },
+    "tenant_read": {
+      "run": 48785241348,
+      "job": 149983790919,
+      "sha": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+      "marker": "PASS C06-10 actual owner retains correct private access",
+      "level": "CURRENT_PRODUCT"
+    },
+    "tenant_negative": {
+      "run": 48785241348,
+      "job": 149983790919,
+      "sha": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+      "marker": "PASS C06-10 tenant-wide approver cannot read member-owned private case",
+      "level": "CURRENT_PRODUCT"
+    },
+    "tenant_mutation": {
+      "run": 48785241348,
+      "job": 149983790919,
+      "sha": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+      "marker": "PASS C06-10 foreign pending applicant state and revision unchanged",
+      "level": "CURRENT_PRODUCT"
+    },
+    "tenant_sessions": {
+      "run": 48785241348,
+      "job": 149983790919,
+      "sha": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+      "marker": "PASS C06-10 both targeted real fixture rows remain active",
+      "level": "CURRENT_PRODUCT"
+    },
+    "audit_read": {
+      "run": 48785241348,
+      "job": 149983790919,
+      "sha": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+      "marker": "PASS TEN-008: tenant A session cannot read security history in tenant B",
+      "level": "CURRENT_PRODUCT"
+    },
+    "audit_write": {
+      "run": 48785241348,
+      "job": 149983790919,
+      "sha": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+      "marker": "PASS TEN-009: forged audit scope leaves tenant B history unchanged",
+      "level": "CURRENT_PRODUCT_COUNT_ONLY"
+    },
+    "audit_export": {
+      "run": 48785241348,
+      "job": 149983790919,
+      "sha": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+      "marker": "PASS C06-09 audit rejects caller-controlled scope or export",
+      "level": "CURRENT_PRODUCT"
+    },
+    "audit_metadata": {
+      "run": 48785241348,
+      "job": 149983790919,
+      "sha": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+      "marker": "PASS TEN-010: a tenant session cannot read platform audit-monitor metadata",
+      "level": "CURRENT_PRODUCT"
+    },
+    "quota": {
+      "run": 48785241341,
+      "job": 149983791584,
+      "sha": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+      "marker": "PASS C07 I19 runtime: 45 assertions",
+      "level": "CURRENT_PRODUCT"
+    },
+    "custody": {
+      "run": 48301546794,
+      "job": 148294854501,
+      "sha": "e4985732d4195ed546587ebe1111f701f4e8a72f",
+      "marker": "PASS C07 I15: 76 real MySQL and cryptographic assertions",
+      "level": "HISTORICAL_FIXTURE"
+    },
+    "runbooks": {
+      "run": 48210795069,
+      "job": 147986198145,
+      "sha": "e1c5e2c084a23ea07c1e9c8d05db6a6891ac54ce",
+      "marker": "PASS C07-03 I09: 276 .NET/MySQL assertions",
+      "level": "HISTORICAL_FIXTURE"
+    },
+    "restore": {
+      "run": 48122305127,
+      "job": 147675896731,
+      "sha": "fe578b2bda74f4371ee5e22a1cd78f0295864f5a",
+      "marker": "PASS C07-03 I05: 40 real .NET/MySQL fixture checks",
+      "level": "HISTORICAL_FIXTURE"
+    },
+    "dependent": {
+      "run": 48151533119,
+      "job": 147779655186,
+      "sha": "520a8a2807c849628395596ffdd1a0f064c4a3aa",
+      "marker": "PASS C07-03 I07: 94 real .NET/MySQL checks",
+      "level": "HISTORICAL_FIXTURE"
+    },
+    "integrated": {
+      "run": 48785241348,
+      "job": 149983790919,
+      "sha": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+      "marker": "PASS C05 operational integrated assertions=934",
+      "level": "CURRENT_PRODUCT"
+    },
+    "sha1": {
+      "run": 48785241405,
+      "job": 149983791475,
+      "sha": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+      "marker": "PASS C05 SHA1 rekey on MySQL8.4: three operators, thirty unique backups, replay denied",
+      "level": "CURRENT_DISPOSABLE_MYSQL"
+    },
+    "dedicated_denial": {
+      "run": 48785241348,
+      "job": 149983790919,
+      "sha": "c28b1d66ae8daf47e70a2d300e94ccc003bbc17c",
+      "marker": "PASS database permission failure denies login",
+      "level": "CURRENT_PRODUCT_NOT_DEDICATED"
+    },
+    "transport": {
+      "run": 48142939112,
+      "job": 147749201685,
+      "sha": "808583797bb25d67cfdab6677b43519d687d3d34",
+      "marker": "PASS C07-03 I06:",
+      "level": "HISTORICAL_CONTRACT"
+    }
+  },
+  "source_pins": {
+    "docs/c07/C07_01_MATRIZ_REQUISITOS.json": "1ca5bd5bd3c8372e0dfd1b7f34f84512e6f0f006",
+    "docs/c07/C07_02_DISENO_CONTROLES.json": "cab760d38b3147fcc86e8cbd20f02176096ff151",
+    "docs/c07/C07_02_MODELO_AMENAZAS_INCIDENTES.json": "d1370cb4b581869d2abe62d33fdf38e3d8d2215f",
+    "docs/CRECISOL_DOCUMENTO_MAESTRO_UNICO.docx": "fe7aaab60b603f1844e18666e2f99c0ea97e86e9",
+    "docs/CRECISOL_DOCUMENTO_MAESTRO_UNICO.pdf": "93c8412b2450e85a882b622e7a012477c61c2359",
+    "docs/c06/C06_11_DEPENDENCIAS_NORMATIVAS_V1.json": "0477a74ad88280fc0e9b6b8d20ecd26347239f1f",
+    "backend/src/Crecisol.Api/Security/C07SecurityTransport.cs": "4db6599b13158b7afd78ea2b7000f78ca0ee3553",
+    "backend/src/Crecisol.Application/Tenancy/ResolveCurrentTenantStorage.cs": "0a08a1cce25f591edd5cdf9544956ccb8139408c",
+    "backend/src/Crecisol.Application/Tenancy/ApplyScopedTenantArtifact.cs": "ca3d6d700bc7de35d06982b9e86e894e24dc5105",
+    "backend/tests/Crecisol.TenantStorage.ContractsTests/Program.cs": "43db24fe5cd8fb3c1108b660a0a93339b7db4088",
+    "backend/tests/Crecisol.TenantOffensive.ContractsTests/Program.cs": "afe9b200039b4e03035fd8fa85efd32533a7b50d",
+    "qa/c05_operational_flow_e2e.mjs": "24eb1adfe376f458a03fac2148b266f596c2ec18",
+    "qa/c05_tenant_audit_checks.mjs": "a75ac44e6b1e7cbd915c213ce977b29e57afdd00",
+    "qa/c06_08_query_checks.mjs": "02f5860b0805fe476ca18f13e5940545b7452006",
+    "qa/c06_09_delivery_checks.mjs": "d69785368b479ef46cc4b59ee77ee0ded7788947",
+    "qa/c06_10_offensive_checks.mjs": "38ecbb8ddd8fdd2004cf0d3f3f631a3a26504f20",
+    "backend/tests/Crecisol.C07DependentSecurity.MySqlTests/Program.cs": "1acce68f54ea5422f11240a09cb308f0f3132de4",
+    "qa/c07_03_i15_custody/Program.cs": "18ce426df6a90ea89498848b359a4a899b019046",
+    "backend/tests/Crecisol.C07Runbook.MySqlTests/Program.cs": "97865d01963d88989971313391455558dbae3d24",
+    "backend/tests/Crecisol.C07Recovery.MySqlTests/Program.cs": "f4f6f6944e96df2073d3ef0648f794c3cf3147e3",
+    "qa/c07_03_i19_runtime/Program.cs": "9225bdbfacf28119f9bface61ba8914d3270210d",
+    "frontend/package-lock.json": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+  }
+}
