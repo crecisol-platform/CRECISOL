@@ -429,3 +429,116 @@ for(const realm of ['tenant','platform'] as const){
     await expect.poll(f.snapshot).toEqual({...f.anonymous,state:'challenge',challenge:'first'});
   });
 }
+
+/** I35: actual tenant service; backend single-seed contract with synthetic HTTP. */
+type I35Identity=Identity&{enrollMfa():Promise<void>;enrollmentSecret():string;enrollmentQr():string};
+const i35Seed='JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+const i35Next='GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+const i35Receipt=(secret:string)=>({secret,uri:'otpauth://totp/CRECISOL%3Acuenta-01234567?secret='+secret+'&issuer=CRECISOL&algorithm=SHA1&digits=6&period=30'});
+const i35Enroll=(page:Page)=>page.evaluate(async()=>{
+  const s=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity as I35Identity;
+  try{await s.enrollMfa();return true;}catch{return false;}
+});
+const i35View=(page:Page)=>page.evaluate(()=>{
+  const s=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity as I35Identity;
+  return {seed:s.enrollmentSecret(),qr:s.enrollmentQr().startsWith('data:image/png;base64,')};
+});
+const i35Empty={seed:'',qr:false};
+const i35Challenge=(page:Page,prefix:string)=>page.route('**'+prefix+'login',r=>r.fulfill({json:{stepUpRequired:true,challenge:'same-synthetic',enrollmentRequired:true}}));
+test('I35 tenant one seed and mutually exclusive verification',async({page})=>{
+  const f=await open(page,'tenant');await i35Challenge(page,f.prefix);await f.login('first');
+  let enrolls=0,verifies=0,releaseEnroll!:()=>void,releaseVerify!:()=>void;
+  const enrollmentWait=new Promise<void>(r=>releaseEnroll=r),verificationWait=new Promise<void>(r=>releaseVerify=r);
+  await page.route('**'+f.prefix+'mfa/enroll',async r=>{
+    if(++enrolls!==1)return r.fulfill({status:403,json:{}});
+    await enrollmentWait;return r.fulfill({json:i35Receipt(i35Seed)});
+  });
+  await page.route('**'+f.prefix+'mfa/verify',async r=>{
+    verifies++;await verificationWait;return r.fulfill({json:receipt()});
+  });
+  expect(await settled(f.verify())).toBe(false);expect(verifies).toBe(0);
+  const pending=i35Enroll(page);
+  let verification:Promise<boolean>|undefined;
+  try{
+    await expect.poll(()=>enrolls).toBe(1);
+    expect(await i35Enroll(page)).toBe(false);
+    expect(await settled(f.verify())).toBe(false);expect(enrolls).toBe(1);expect(verifies).toBe(0);
+    releaseEnroll();expect(await pending).toBe(true);
+    await expect.poll(()=>i35View(page)).toEqual({seed:i35Seed,qr:true});
+    expect(await i35Enroll(page)).toBe(true);expect(enrolls).toBe(1);
+    await expect.poll(()=>i35View(page)).toEqual({seed:i35Seed,qr:true});
+    verification=settled(f.verify());await expect.poll(()=>verifies).toBe(1);
+    expect(await i35Enroll(page)).toBe(false);expect(enrolls).toBe(1);
+    releaseVerify();expect(await verification).toBe(true);
+  }finally{releaseEnroll();releaseVerify();await Promise.allSettled(verification?[pending,verification]:[pending]);}
+  await expect.poll(f.snapshot).toEqual({...f.anonymous,state:'authenticated',hasCsrf:true});
+  await expect.poll(()=>i35View(page)).toEqual(i35Empty);
+});
+for(const failure of ['http','qr'] as const){
+  test('I35 tenant retry after failed enrollment '+failure,async({page})=>{
+    const f=await open(page,'tenant');await i35Challenge(page,f.prefix);await f.login('first');
+    let enrolls=0,verifies=0;
+    await page.route('**'+f.prefix+'mfa/enroll',r=>{
+      if(++enrolls===1)return failure==='http'?r.fulfill({status:403,json:{}}):r.fulfill({json:{secret:'invalid',uri:'invalid'}});
+      return r.fulfill({json:i35Receipt(i35Seed)});
+    });
+    await page.route('**'+f.prefix+'mfa/verify',r=>++verifies===1?r.fulfill({status:403,json:{}}):r.fulfill({json:receipt()}));
+    expect(await i35Enroll(page)).toBe(false);
+    await expect.poll(()=>i35View(page)).toEqual(i35Empty);
+    expect(await settled(f.verify())).toBe(false);expect(verifies).toBe(0);
+    expect(await i35Enroll(page)).toBe(true);expect(enrolls).toBe(2);
+    expect(await settled(f.verify())).toBe(false);expect(verifies).toBe(1);
+    await expect.poll(()=>i35View(page)).toEqual({seed:i35Seed,qr:true});
+    expect(await settled(f.verify())).toBe(true);expect(verifies).toBe(2);
+    await expect.poll(()=>i35View(page)).toEqual(i35Empty);
+    await expect.poll(f.snapshot).toEqual({...f.anonymous,state:'authenticated',hasCsrf:true});
+  });
+}
+for(const failure of [false,true]){
+  test('I35 tenant old enrollment cannot release replacement challenge '+failure,async({page})=>{
+    const f=await open(page,'tenant');await i35Challenge(page,f.prefix);await f.login('first');
+    let enrolls=0,verifies=0,releaseOld!:()=>void,releaseNew!:()=>void;
+    const oldWait=new Promise<void>(r=>releaseOld=r),newWait=new Promise<void>(r=>releaseNew=r);
+    await page.route('**'+f.prefix+'mfa/enroll',async r=>{
+      const n=++enrolls;
+      if(n===1){await oldWait;return failure?r.fulfill({status:403,json:{}}):r.fulfill({json:i35Receipt(i35Seed)});}
+      if(n===2){await newWait;return r.fulfill({json:i35Receipt(i35Next)});}
+      return r.fulfill({status:403,json:{}});
+    });
+    await page.route('**'+f.prefix+'mfa/verify',r=>{verifies++;return r.fulfill({json:receipt()});});
+    const old=i35Enroll(page);let fresh:Promise<boolean>|undefined;
+    try{
+      await expect.poll(()=>enrolls).toBe(1);await f.login('second');
+      fresh=i35Enroll(page);await expect.poll(()=>enrolls).toBe(2);
+      releaseOld();expect(await old).toBe(!failure);
+      await expect.poll(()=>i35View(page)).toEqual(i35Empty);
+      expect(await i35Enroll(page)).toBe(false);expect(await settled(f.verify())).toBe(false);
+      expect(enrolls).toBe(2);expect(verifies).toBe(0);
+      releaseNew();expect(await fresh).toBe(true);
+    }finally{releaseOld();releaseNew();await Promise.allSettled(fresh?[old,fresh]:[old]);}
+    await expect.poll(()=>i35View(page)).toEqual({seed:i35Next,qr:true});
+  });
+  test('I35 tenant old verification cannot release replacement enrollment '+failure,async({page})=>{
+    const f=await open(page,'tenant');await f.login('first');
+    let enrolls=0,verifies=0,releaseVerify!:()=>void,releaseEnroll!:()=>void;
+    const oldWait=new Promise<void>(r=>releaseVerify=r),newWait=new Promise<void>(r=>releaseEnroll=r);
+    await page.route('**'+f.prefix+'mfa/verify',async r=>{
+      verifies++;await oldWait;return failure?r.fulfill({status:403,json:{}}):r.fulfill({json:receipt()});
+    });
+    await page.route('**'+f.prefix+'mfa/enroll',async r=>{
+      if(++enrolls!==1)return r.fulfill({status:403,json:{}});
+      await newWait;return r.fulfill({json:i35Receipt(i35Next)});
+    });
+    const old=settled(f.verify());let fresh:Promise<boolean>|undefined;
+    try{
+      await expect.poll(()=>verifies).toBe(1);await i35Challenge(page,f.prefix);await f.login('second');
+      fresh=i35Enroll(page);await expect.poll(()=>enrolls).toBe(1);
+      releaseVerify();expect(await old).toBe(!failure);
+      await expect.poll(f.snapshot).toEqual({...f.anonymous,state:'challenge',challenge:'same-synthetic'});
+      expect(await i35Enroll(page)).toBe(false);expect(await settled(f.verify())).toBe(false);
+      expect(enrolls).toBe(1);expect(verifies).toBe(1);
+      releaseEnroll();expect(await fresh).toBe(true);
+    }finally{releaseVerify();releaseEnroll();await Promise.allSettled(fresh?[old,fresh]:[old]);}
+    await expect.poll(()=>i35View(page)).toEqual({seed:i35Next,qr:true});
+  });
+}

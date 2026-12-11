@@ -118,24 +118,19 @@ test('B/D | factor replacement cannot reveal a QR after logout', async ({ page }
 });
 
 
-test('B/D | two tenant enroll requests cannot publish an older QR out of order', async ({ page }) => {
+test('B/D | tenant enrollment owns the single seed issued by its challenge', async ({ page }) => {
   await page.route('**/api/v1/identity/browser/restore', route => route.fulfill({ status: 401, body: '{}' }));
   await page.route('**/api/v1/identity/login', route => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ stepUpRequired: true, challenge: 'synthetic-c05-dual', enrollmentRequired: true })
   }));
-  const newerSeed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
-  const newerUri = uri.replace(SEED, newerSeed);
   let calls = 0, startFirst!: () => void, releaseFirst!: () => void;
   const firstSeen = new Promise<void>(resolve => { startFirst = resolve; });
   const firstHeld = new Promise<void>(resolve => { releaseFirst = resolve; });
   await page.route('**/api/v1/identity/mfa/enroll', async route => {
-    if (++calls === 1) {
-      startFirst(); await firstHeld;
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ secret: SEED, uri }) });
-    } else {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ secret: newerSeed, uri: newerUri }) });
-    }
+    if (++calls !== 1) return route.fulfill({ status: 401, body: '{}' });
+    startFirst(); await firstHeld;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ secret: SEED, uri }) });
   });
   await page.goto('/cuenta');
   await expect(page.locator('cs-identity-portal')).toHaveCount(1);
@@ -146,24 +141,30 @@ test('B/D | two tenant enroll requests cannot publish an older QR out of order',
   await page.evaluate(async () => {
     const portal = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!);
     await portal.identity.beginLogin('synthetic@example.test', 'test-only-password');
-    (window as unknown as { c05Tasks?: Promise<void>[] }).c05Tasks = [portal.identity.enrollMfa()];
+    (window as unknown as { c05MfaTask?: Promise<void> }).c05MfaTask = portal.identity.enrollMfa();
   });
-  await firstSeen;
-  await page.evaluate(() => {
-    const portal = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!);
-    (window as unknown as { c05Tasks?: Promise<void>[] }).c05Tasks!.push(portal.identity.enrollMfa());
-  });
-  await expect.poll(() => page.evaluate(() => {
-    const portal = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!);
-    return portal.identity.enrollmentSecret();
-  })).toBe(newerSeed);
-  releaseFirst();
-  await page.evaluate(async () => { await Promise.all((window as unknown as { c05Tasks?: Promise<void>[] }).c05Tasks!); });
-  expect(await page.evaluate(() => {
+  try {
+    await firstSeen;
+    expect(await page.evaluate(async () => {
+      const portal = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!);
+      try { await portal.identity.enrollMfa(); return true; } catch { return false; }
+    })).toBe(false);
+    expect(calls).toBe(1);
+  } finally { releaseFirst(); }
+  await page.evaluate(async () => { await (window as unknown as { c05MfaTask?: Promise<void> }).c05MfaTask; });
+  const view = () => page.evaluate(() => {
     const portal = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!);
     return { secret: portal.identity.enrollmentSecret(), hasQr: portal.identity.enrollmentQr().startsWith('data:image/png;base64,') };
-  })).toEqual({ secret: newerSeed, hasQr: true });
+  });
+  expect(await view()).toEqual({ secret: SEED, hasQr: true });
+  await page.evaluate(async () => {
+    const portal = (window as unknown as AngularDebug).ng.getComponent(document.querySelector('cs-identity-portal')!);
+    await portal.identity.enrollMfa();
+  });
+  expect(calls).toBe(1);
+  expect(await view()).toEqual({ secret: SEED, hasQr: true });
 });
+
 
 test('B | tenant restoration cannot reauthenticate after local clear', async ({ page }) => {
   let start!: () => void, resume!: () => void;

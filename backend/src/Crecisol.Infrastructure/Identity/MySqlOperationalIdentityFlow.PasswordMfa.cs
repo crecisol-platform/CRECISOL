@@ -102,11 +102,14 @@ public sealed partial class MySqlOperationalIdentityFlow
             finally { CryptographicOperations.ZeroMemory(seed); }
         }
         await u.Run("UPDATE c05_identity_challenge SET attempts=attempts+1 WHERE tenant_id=@t AND token_hmac=@h", ("t", tenant), ("h", hash));
+        var replacing = challenge["replace_factor_id"] is not DBNull;
+        // A replacement challenge must prove the newly enrolled pending factor,
+        // never fall back to its old active TOTP or backup codes.
+        if (replacing && challenge["factor_id"] is DBNull) return new(false);
         var factor = challenge["factor_id"] is DBNull
             ? await u.One("SELECT * FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_kind=1 AND factor_state=1 AND revoked_at_utc IS NULL FOR UPDATE", ("a", actor))
             : await u.One("SELECT * FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_id=@f AND factor_state=0 FOR UPDATE",
                 ("a", actor), ("f", Bytes(challenge, "factor_id")));
-        var replacing = challenge["replace_factor_id"] is not DBNull;
         if (challenge["factor_id"] is not DBNull)
         {
             var active = await u.One("SELECT factor_id FROM c05_identity_mfa_factor WHERE account_id=@a AND factor_kind=1 AND factor_state=1 AND revoked_at_utc IS NULL FOR UPDATE", ("a", actor));

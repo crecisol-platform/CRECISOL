@@ -424,7 +424,9 @@ export class IdentityApiService {
 
   async verifyMfa(code: string): Promise<void> {
     const current = this.captureContext(), challenge = this.challengeValue;
-    if (!challenge || this.state() !== 'challenge' || this.mfaRequest) throw new Error('identity_unavailable');
+    if (!challenge || this.state() !== 'challenge' || this.mfaRequest ||
+        (this.enrollmentRequired() && (!this.enrollmentSecret() || !this.enrollmentQr())))
+      throw new Error('identity_unavailable');
     this.mfaRequest = current;
     try {
       const result = await this.post<MfaReceipt>('mfa/verify', { challenge, code }, false);
@@ -506,23 +508,28 @@ export class IdentityApiService {
   }
 
   async enrollMfa(): Promise<void> {
-    const challenge = this.challengeValue;
-    if (!challenge || !this.enrollmentRequired() || this.stateValue() !== 'challenge')
+    const current = this.captureContext(), challenge = this.challengeValue;
+    if (!challenge || !this.enrollmentRequired() || this.stateValue() !== 'challenge' || this.mfaRequest)
       throw new Error('identity_unavailable');
+    // The backend issues only one seed per challenge. Retain an already
+    // authorized seed instead of clearing it and requesting another one.
+    if (this.enrollmentSecret() && this.enrollmentQr()) return;
     const revision = ++this.enrollmentRevision;
+    this.mfaRequest = current;
+    const owns = () => current() && this.mfaRequest === current && revision === this.enrollmentRevision &&
+      this.enrollmentRequired() && this.stateValue() === 'challenge';
     this.enrollmentSecret.set('');
     this.enrollmentQr.set('');
-    const result = await this.post<{ secret: string; uri: string }>('mfa/enroll', { challenge }, false);
-    // A session timeout or logout can invalidate enrollment while the HTTP
-    // request or local QR encoder is still running. Never re-display a stale
-    // seed after a new session/challenge has replaced this one.
-    if (revision !== this.enrollmentRevision || this.challengeValue !== challenge ||
-        !this.enrollmentRequired() || this.stateValue() !== 'challenge') return;
-    const qr = await createTotpQr(result.secret, result.uri);
-    if (revision !== this.enrollmentRevision || this.challengeValue !== challenge ||
-        !this.enrollmentRequired() || this.stateValue() !== 'challenge') return;
-    this.enrollmentSecret.set(result.secret);
-    this.enrollmentQr.set(qr);
+    try {
+      const result = await this.post<{ secret: string; uri: string }>('mfa/enroll', { challenge }, false);
+      if (!owns()) return;
+      const qr = await createTotpQr(result.secret, result.uri);
+      if (!owns()) return;
+      this.enrollmentSecret.set(result.secret);
+      this.enrollmentQr.set(qr);
+    } finally {
+      if (this.mfaRequest === current) this.mfaRequest = undefined;
+    }
   }
 
   async refreshSessions(): Promise<void> {
