@@ -142,7 +142,8 @@ function run(){
  const projects=tracked.filter(p=>/\.csproj$/i.test(p)).sort();
  need(projects.length>0&&projects.every(p=>/^(backend|qa)\/[A-Za-z0-9_.\/-]+\.csproj$/.test(p)),'unexpected .NET project scope');
  const configs=tracked.filter(p=>/(?:^|\/)(?:nuget\.config|\.npmrc|Directory\.Build\.(?:props|targets)|Directory\.Packages\.props)$/i.test(p));
- need(configs.length===0,'additional registry/build configuration requires review');
+ need(configs.length===1&&configs[0]==='frontend/.npmrc','additional registry/build configuration requires review: '+configs.join(','));
+ need(command('git',['rev-parse','HEAD:frontend/.npmrc'],root).out.trim()==='6c1eae3b0aa7a64db260fcead15cb9c26a859b10'&&readFileSync(join(root,'frontend/.npmrc'),'utf8')==='engine-strict=true\nsave-exact=true\nfund=false\n','npm configuration drift');
  const node=process.version,npm=command('npm',['--version'],root).out.trim(),net=command('dotnet',['--version'],root).out.trim();
  need(/^v24\./.test(node)&&/^10\./.test(net),'unexpected runtime');
  console.log('C07-06 inventory SHA='+sha+' Node='+node+' npm='+npm+' dotnet='+net+' projects='+projects.length);
