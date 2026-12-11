@@ -34,14 +34,19 @@ OWNED=1
 docker run -d --name "$NAME" -p 127.0.0.1:3310:3306 \
  -v "$VOL:/var/lib/mysql" -e "MYSQL_ROOT_PASSWORD=$PASS" \
  -e MYSQL_DATABASE=crecisol_c05 "$IMAGE" >/dev/null
-db() { docker exec -i -e "MYSQL_PWD=$PASS" "$NAME" mysql -uroot -N -B -D crecisol_c05 -e "$1"; }
-apply() { docker exec -i -e "MYSQL_PWD=$PASS" "$NAME" mysql -uroot -D crecisol_c05 < "$1"; }
+# Socket readiness can match the entrypoint's temporary --skip-networking
+# server. Require the final authenticated TCP listener for every test query.
+db() { MYSQL_PWD="$PASS" docker exec -i -e MYSQL_PWD "$NAME" mysql --protocol=TCP -h127.0.0.1 --connect-timeout=2 -uroot -N -B -D crecisol_c05 -e "$1"; }
+apply() { MYSQL_PWD="$PASS" docker exec -i -e MYSQL_PWD "$NAME" mysql --protocol=TCP -h127.0.0.1 --connect-timeout=2 -uroot -D crecisol_c05 < "$1"; }
 ready=0
 for _ in $(seq 1 120); do
- if db 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
- sleep 1
+  if probe="$(db 'SELECT 1' 2>/dev/null)" && [ "$probe" = '1' ]; then ready=1; break; fi
+  sleep 1
 done
-test "$ready" -eq 1
+if [ "$ready" -ne 1 ]; then
+  echo 'FAIL: final MySQL TCP listener did not become ready' >&2
+  exit 1
+fi
 names=(
  001_c05_identity_operational 002_c05_registration_proof_outbox
  003_c05_pending_account_completion 004_c05_local_proof_delivery
