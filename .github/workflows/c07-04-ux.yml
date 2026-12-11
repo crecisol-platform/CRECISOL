@@ -1,0 +1,79 @@
+name: CRECISOL C07-04 I04 compiled UX acceptance
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'frontend/security-tests/c07-04-ux.mjs'
+      - 'docs/c07/C07_04_I04_ACEPTACION_UX.md'
+      - '.github/workflows/c07-04-ux.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'frontend/security-tests/c07-04-ux.mjs'
+      - 'docs/c07/C07_04_I04_ACEPTACION_UX.md'
+      - '.github/workflows/c07-04-ux.yml'
+permissions:
+  contents: read
+jobs:
+  ux:
+    name: A/B/C | Exact scope, compiled Angular, Chromium and axe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: A | Exact additions, master and unchanged reviewed frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=14d564360675592177170f92843d4ba14a6532a4
+          test "$(git merge-base "$base" HEAD)" = "$base"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$GITHUB_BASE_REF" = dev
+            test "$(git rev-parse origin/dev)" = "$base"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            test "$GITHUB_REF" = refs/heads/dev
+            test "$(git rev-parse HEAD^1)" = "$base"
+            test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
+          else
+            exit 1
+          fi
+          printf 'A\t.github/workflows/c07-04-ux.yml\nA\tdocs/c07/C07_04_I04_ACEPTACION_UX.md\nA\tfrontend/security-tests/c07-04-ux.mjs\n' > "$RUNNER_TEMP/i04-expected"
+          git diff --name-status --no-renames "$base" HEAD > "$RUNNER_TEMP/i04-actual"
+          cmp "$RUNNER_TEMP/i04-expected" "$RUNNER_TEMP/i04-actual"
+          python3 qa/master_source_guard.py --self-test
+          git diff --cached --quiet
+          git diff --raw -z > "$RUNNER_TEMP/i04-diff-before"
+          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i04-bytes-before"
+          git ls-files --others --exclude-standard -z > "$RUNNER_TEMP/i04-untracked-before"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24.15.0'
+          package-manager-cache: false
+      - name: B | Synthetic fixture denial and measurement mutation preflight
+        run: |
+          node --check frontend/security-tests/c07-04-ux.mjs
+          node frontend/security-tests/c07-04-ux.mjs --self-test
+      - name: C | Build actual Angular and install existing browser dependency
+        run: |
+          npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+          npm run check:types --prefix frontend
+          npm run build --prefix frontend
+          cd frontend
+          npx --no-install playwright install --with-deps chromium
+      - name: C | Real screen profiles, axe and source preservation
+        shell: bash
+        run: |
+          set -euo pipefail
+          node frontend/security-tests/c07-04-ux.mjs --run | tee "$RUNNER_TEMP/i04-ux.log"
+          grep -Fx 'PASS C07-04 SEC-08: 40 compiled Angular screen profiles; Chromium 390/1280; axe, reflow, keyboard, realm, privacy and CSP; synthetic HTTP only' "$RUNNER_TEMP/i04-ux.log"
+          test "$(grep -c '^PASS C07-04 UX [0-9]' "$RUNNER_TEMP/i04-ux.log")" = 40
+          git diff --cached --quiet
+          git diff --raw -z > "$RUNNER_TEMP/i04-diff-after"
+          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i04-bytes-after"
+          git ls-files --others --exclude-standard -z > "$RUNNER_TEMP/i04-untracked-after"
+          cmp "$RUNNER_TEMP/i04-diff-before" "$RUNNER_TEMP/i04-diff-after"
+          cmp "$RUNNER_TEMP/i04-bytes-before" "$RUNNER_TEMP/i04-bytes-after"
+          cmp "$RUNNER_TEMP/i04-untracked-before" "$RUNNER_TEMP/i04-untracked-after"
