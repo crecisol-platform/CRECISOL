@@ -63,7 +63,7 @@ permissions:
 jobs:
   neutral-http-mysql:
     name: C05 real neutral registration HTTP to disposable MySQL8.4
-    if: github.event_name == 'push' || startsWith(github.head_ref, 'feature/c05-identity-') || github.head_ref == 'feature/c07-05-i02-exact-mfa-get'
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'feature/c05-identity-')
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
