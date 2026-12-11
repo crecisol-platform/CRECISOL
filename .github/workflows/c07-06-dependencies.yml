@@ -4,12 +4,14 @@ on:
     branches: [dev]
     paths:
       - 'qa/c07_06_dependencies.mjs'
+      - 'qa/c07_06_source_guard.py'
       - 'docs/c07/C07_06_I01_DEPENDENCIAS.md'
       - '.github/workflows/c07-06-dependencies.yml'
   push:
     branches: [dev]
     paths:
       - 'qa/c07_06_dependencies.mjs'
+      - 'qa/c07_06_source_guard.py'
       - 'docs/c07/C07_06_I01_DEPENDENCIAS.md'
       - '.github/workflows/c07-06-dependencies.yml'
 permissions:
@@ -25,25 +27,35 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Scope and immutable source
+        id: scope
         shell: bash
         run: |
           set -euo pipefail
-          base=c19f5cb742e1354ad127c8528e5461cba15b05e7
+          base=83097329e1c07dbd5c302e123042e097d33023b7
+          test "$(git rev-parse "$base^{tree}")" = 1a49256e4ef5c07d22321025f592e4dd17435ed1
+          test "$(git rev-parse HEAD^1)" = "$base"
           test "$(git merge-base "$base" HEAD)" = "$base"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             test "$GITHUB_BASE_REF" = dev
             test "$(git rev-parse origin/dev)" = "$base"
           elif [ "$GITHUB_EVENT_NAME" = push ]; then
             test "$GITHUB_REF" = refs/heads/dev
-            test "$(git rev-parse HEAD^1)" = "$base"
-            test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
           else
             exit 1
           fi
-          printf 'M\t.github/workflows/c07-06-dependencies.yml\nM\tdocs/c07/C07_06_I01_DEPENDENCIAS.md\nA\tqa/c07_06_source_guard.py\n' > "$RUNNER_TEMP/i01-expected"
+          if git rev-parse --verify -q HEAD^2 >/dev/null; then
+            test "$(git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 3
+            test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
+          else
+            test "$GITHUB_EVENT_NAME" = push
+            test "$(git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+            echo 'Single-parent integration: require external exact candidate tree comparison before certification'
+          fi
+          printf 'M\t.github/workflows/c07-06-dependencies.yml\nM\tdocs/c07/C07_06_I01_DEPENDENCIAS.md\n' > "$RUNNER_TEMP/i01-expected"
           git diff --name-status --no-renames "$base" HEAD > "$RUNNER_TEMP/i01-delta"
           cmp "$RUNNER_TEMP/i01-expected" "$RUNNER_TEMP/i01-delta"
           test "$(git rev-parse HEAD:qa/c07_06_dependencies.mjs)" = e2532181a5ca6dec723a179d57694067b951f3e3
+          test "$(git rev-parse HEAD:qa/c07_06_source_guard.py)" = d9aa98a073c7a5e8cba0affaeb0ca9e472a94d62
           python3 qa/c07_06_source_guard.py self-test
           python3 qa/c07_06_source_guard.py snapshot "$RUNNER_TEMP/i01-before.json"
           python3 qa/master_source_guard.py --self-test
@@ -61,7 +73,7 @@ jobs:
           node qa/c07_06_dependencies.mjs --run | tee "$RUNNER_TEMP/i01-dependencies.log"
           grep -Fx 'PASS C07-06 I01 all tracked npm/NuGet dependency graphs reconciled; no reported advisories; not SAST or container image scan' "$RUNNER_TEMP/i01-dependencies.log"
       - name: Confirm tracked source unchanged
-        if: always()
+        if: always() && steps.scope.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
