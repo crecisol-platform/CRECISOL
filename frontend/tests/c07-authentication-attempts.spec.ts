@@ -542,3 +542,106 @@ for(const failure of [false,true]){
     await expect.poll(()=>i35View(page)).toEqual({seed:i35Next,qr:true});
   });
 }
+
+/** I36: real tenant service; strict replacement receipt and single-owner HTTP. */
+type I36Identity=I35Identity&{
+  replaceFactor(password:string,code:string):Promise<void>;
+  enrollmentRequired():boolean;
+  rotateSession():Promise<void>;
+};
+const i36Receipt={stepUpRequired:true,challenge:'synthetic-replacement',enrollmentRequired:true};
+const i36Replace=(page:Page)=>page.evaluate(async()=>{
+  const s=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity as I36Identity;
+  try{await s.replaceFactor('test-only','123456');return true;}catch{return false;}
+});
+const i36Required=(page:Page)=>page.evaluate(()=>{
+  const s=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity as I36Identity;
+  return s.enrollmentRequired();
+});
+const i36Rotate=(page:Page)=>page.evaluate(async()=>{
+  const s=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity as I36Identity;
+  await s.rotateSession();
+});
+for(const mode of ['anonymous','challenge','logout'] as const){
+  test('I36 tenant replacement without live context '+mode,async({page})=>{
+    const f=await open(page,'tenant');let calls=0,closing=false,release!:()=>void;
+    const held=new Promise<void>(r=>release=r);
+    await page.route('**'+f.prefix+'factor/replace',r=>{calls++;return r.fulfill({json:i36Receipt});});
+    if(mode==='challenge')await f.login('first');
+    let logout:Promise<boolean>|undefined;
+    if(mode==='logout'){
+      await f.login('first');await f.verify();
+      await page.route('**'+f.prefix+'logout',async r=>{closing=true;await held;return r.fulfill({json:{}});});
+      logout=i33Action(page,'tenant',f.selector,'logout');
+    }
+    try{
+      if(mode==='logout')await expect.poll(()=>closing).toBe(true);
+      expect(await i36Replace(page)).toBe(false);expect(calls).toBe(0);
+    }finally{release();if(logout)await logout;}
+    await expect.poll(f.snapshot).toEqual(mode==='challenge'?{...f.anonymous,state:'challenge',challenge:'first'}:f.anonymous);
+  });
+}
+for(const failure of [false,true]){
+  test('I36 tenant replacement single owner and retry '+failure,async({page})=>{
+    const f=await open(page,'tenant');await f.login('first');await f.verify();
+    let calls=0,release!:()=>void;const held=new Promise<void>(r=>release=r);
+    await page.route('**'+f.prefix+'factor/replace',async r=>{
+      if(++calls===1){await held;if(failure)return r.fulfill({status:403,json:{}});}
+      return r.fulfill({json:i36Receipt});
+    });
+    const pending=i36Replace(page);
+    try{
+      await expect.poll(()=>calls).toBe(1);
+      expect(await i36Replace(page)).toBe(false);expect(calls).toBe(1);
+    }finally{release();}
+    expect(await pending).toBe(!failure);
+    if(failure){
+      await expect.poll(f.snapshot).toEqual({...f.anonymous,state:'authenticated',hasCsrf:true});
+      expect(await i36Replace(page)).toBe(true);expect(calls).toBe(2);
+    }
+    await expect.poll(f.snapshot).toEqual({...f.anonymous,state:'challenge',challenge:i36Receipt.challenge});
+    expect(await i36Required(page)).toBe(true);
+    await expect.poll(()=>i35View(page)).toEqual(i35Empty);
+  });
+}
+const i36Malformed:unknown[]=[null,{}, {...i36Receipt,challenge:''},{...i36Receipt,challenge:42},
+  {...i36Receipt,enrollmentRequired:false},{...i36Receipt,enrollmentRequired:'true'},
+  {...i36Receipt,stepUpRequired:false},{...i36Receipt,sessionToken:'synthetic-invalid'}];
+for(const [index,bad] of i36Malformed.entries()){
+  test('I36 tenant malformed replacement receipt '+index,async({page})=>{
+    const f=await open(page,'tenant');await f.login('first');await f.verify();let calls=0;
+    await page.route('**'+f.prefix+'factor/replace',r=>{calls++;return r.fulfill({json:bad});});
+    expect(await i36Replace(page)).toBe(false);expect(calls).toBe(1);
+    await expect.poll(f.snapshot).toEqual(f.anonymous);
+    expect(await i36Required(page)).toBe(false);
+    await expect.poll(()=>i35View(page)).toEqual(i35Empty);
+  });
+}
+for(const mode of ['login','rotation'] as const)for(const failure of [false,true]){
+  test('I36 tenant old replacement cannot release fresh owner '+mode+' '+failure,async({page})=>{
+    const f=await open(page,'tenant');await f.login('first');await f.verify();
+    let calls=0,releaseOld!:()=>void,releaseNew!:()=>void;
+    const oldWait=new Promise<void>(r=>releaseOld=r),newWait=new Promise<void>(r=>releaseNew=r);
+    await page.route('**'+f.prefix+'factor/replace',async r=>{
+      const n=++calls;
+      if(n===1){await oldWait;return failure?r.fulfill({status:403,json:{}}):r.fulfill({json:{...i36Receipt,challenge:'obsolete'}});}
+      if(n===2)await newWait;
+      return r.fulfill({json:i36Receipt});
+    });
+    await page.route('**'+f.prefix+'sessions/rotate',r=>r.fulfill({json:{...receipt(),csrfToken:'b'.repeat(64)}}));
+    const old=i36Replace(page);let fresh:Promise<boolean>|undefined;
+    try{
+      await expect.poll(()=>calls).toBe(1);
+      if(mode==='rotation')await i36Rotate(page);else{await f.login('second');await f.verify();}
+      fresh=i36Replace(page);await expect.poll(()=>calls).toBe(2);
+      releaseOld();expect(await old).toBe(!failure);
+      await expect.poll(f.snapshot).toEqual({...f.anonymous,state:'authenticated',hasCsrf:true});
+      expect(await i36Required(page)).toBe(false);
+      expect(await i36Replace(page)).toBe(false);expect(calls).toBe(2);
+      releaseNew();expect(await fresh).toBe(true);
+    }finally{releaseOld();releaseNew();await Promise.allSettled(fresh?[old,fresh]:[old]);}
+    await expect.poll(f.snapshot).toEqual({...f.anonymous,state:'challenge',challenge:i36Receipt.challenge});
+    expect(await i36Required(page)).toBe(true);
+    await expect.poll(()=>i35View(page)).toEqual(i35Empty);
+  });
+}

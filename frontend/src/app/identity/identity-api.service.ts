@@ -522,9 +522,9 @@ export class IdentityApiService {
     this.enrollmentQr.set('');
     try {
       const result = await this.post<{ secret: string; uri: string }>('mfa/enroll', { challenge }, false);
-      if (!owns()) return;
+      if (!owns() || this.challengeValue !== challenge) return;
       const qr = await createTotpQr(result.secret, result.uri);
-      if (!owns()) return;
+      if (!owns() || this.challengeValue !== challenge) return;
       this.enrollmentSecret.set(result.secret);
       this.enrollmentQr.set(qr);
     } finally {
@@ -595,14 +595,23 @@ export class IdentityApiService {
 
   async replaceFactor(currentPassword: string, code: string): Promise<void> {
     const current = this.captureContext();
-    const result = await this.post<LoginReceipt>('factor/replace', { currentPassword, code });
-    if (!current()) return;
-    this.clear();
-    if (!result.challenge || !result.enrollmentRequired) throw new Error('identity_unavailable');
-    this.challengeValue = result.challenge;
-    this.enrollmentRequired.set(true);
-    this.stateValue.set('challenge');
-    this.armChallengeTimeout();
+    if (this.state() !== 'authenticated' || !this.csrfValue || this.logoutInFlight || this.mfaRequest?.())
+      throw new Error('identity_unavailable');
+    this.mfaRequest = current;
+    try {
+      const result = await this.post<LoginReceipt>('factor/replace', { currentPassword, code });
+      if (!current() || this.mfaRequest !== current) return;
+      this.clear();
+      if (!result || result.stepUpRequired !== true || typeof result.challenge !== 'string' ||
+          !result.challenge || result.enrollmentRequired !== true || result.sessionToken)
+        throw new Error('identity_unavailable');
+      this.challengeValue = result.challenge;
+      this.enrollmentRequired.set(true);
+      this.stateValue.set('challenge');
+      this.armChallengeTimeout();
+    } finally {
+      if (this.mfaRequest === current) this.mfaRequest = undefined;
+    }
   }
 
   async requestMailbox(mailbox: string, code: string): Promise<void> {
