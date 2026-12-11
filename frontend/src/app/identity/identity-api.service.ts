@@ -57,6 +57,9 @@ export class IdentityApiService {
   private profilePhotoEpoch = 0;
   private assistedRequestRevision = 0;
   private privateRequestRevision = 0;
+  private sessionsRequestRevision = 0;
+  private passkeysRequestRevision = 0;
+  private securityEventsRequestRevision = 0;
   private readonly delegationContextValue = signal(0);
   readonly delegationContext = this.delegationContextValue.asReadonly();
   // A later denial or decision invalidates older pending-approval responses.
@@ -262,10 +265,19 @@ export class IdentityApiService {
     if (current()) this.clear();
   }
 
+  private clearSecurityCollections(): void {
+    ++this.sessionsRequestRevision;
+    ++this.passkeysRequestRevision;
+    ++this.securityEventsRequestRevision;
+    this.sessions.set([]);
+    this.passkeys.set([]);
+    this.securityEvents.set([]);
+  }
   async loadSecurityEvents(): Promise<void> {
-    const current = this.captureContext();
+    const current = this.captureContext(), request = ++this.securityEventsRequestRevision;
+    this.securityEvents.set([]);
     const result = await this.post<{ events: Array<{ action: string; outcome: number; atUtc: string }> }>('security/events', {});
-    if (current() && this.state() === 'authenticated') this.securityEvents.set(result.events);
+    if (current() && request === this.securityEventsRequestRevision && this.state() === 'authenticated') this.securityEvents.set(result.events);
   }
 
   async reportIncident(token: string): Promise<void> {
@@ -462,9 +474,10 @@ export class IdentityApiService {
   }
 
   async refreshPasskeys(): Promise<void> {
-    const current = this.captureContext();
+    const current = this.captureContext(), request = ++this.passkeysRequestRevision;
+    this.passkeys.set([]);
     const result = await this.post<{ passkeys: Array<{ id: string; createdAtUtc: string }> }>('passkeys', {});
-    if (current() && this.state() === 'authenticated') this.passkeys.set(result.passkeys);
+    if (current() && request === this.passkeysRequestRevision && this.state() === 'authenticated') this.passkeys.set(result.passkeys);
   }
 
   async revokePasskey(factorId: string, code: string): Promise<void> {
@@ -494,9 +507,10 @@ export class IdentityApiService {
   }
 
   async refreshSessions(): Promise<void> {
-    const current = this.captureContext();
+    const current = this.captureContext(), request = ++this.sessionsRequestRevision;
+    this.sessions.set([]);
     const result = await this.post<{ sessions: Array<{ id: string; expiresAtUtc: string; device: string; factor: string; lastSeenAtUtc: string }> }>('sessions', {});
-    if (current() && this.state() === 'authenticated') this.sessions.set(result.sessions);
+    if (current() && request === this.sessionsRequestRevision && this.state() === 'authenticated') this.sessions.set(result.sessions);
   }
 
   async rotateSession(): Promise<void> {
@@ -508,6 +522,7 @@ export class IdentityApiService {
     const restricted = this.photoRestrictionKnown();
     this.resetActivityRequest();
     this.clearReferenceResults();
+    this.clearSecurityCollections();
     this.csrfValue = result.csrfToken;
     ++this.pendingRequestRevision;
     this.pendingMemberships.set([]); this.pendingNextCursor.set(null);
@@ -927,11 +942,9 @@ export class IdentityApiService {
     this.enrollmentRequired.set(false);
     this.enrollmentSecret.set('');
     this.enrollmentQr.set('');
-    this.sessions.set([]);
+    this.clearSecurityCollections();
     this.clearReferenceResults();
     this.hideRecoveryCodes();
-    this.passkeys.set([]);
-    this.securityEvents.set([]);
     this.pendingMemberships.set([]);
     this.pendingNextCursor.set(null);
     this.pendingLoaded.set(false);

@@ -283,3 +283,111 @@ test('I27 reference displayed in challenge is removed when MFA accepts session',
   await expect.poll(()=>referenceValue(page,'assisted')).toBe('');
   await expect.poll(()=>snapshot(page)).toEqual({state:'authenticated',idle:30,restoring:false});
 });
+
+/** I28: actual tenant service collections, independently owned by the latest request. */
+type CollectionKind='sessions'|'passkeys'|'security/events';
+type CollectionIdentity=Identity&{
+  refreshPasskeys():Promise<void>;loadSecurityEvents():Promise<void>;
+  sessions():ReadonlyArray<{id:string}>;passkeys():ReadonlyArray<{id:string}>;
+  securityEvents():ReadonlyArray<{action:string}>;
+};
+function collectionValue(page:Page,kind:CollectionKind){
+  return page.evaluate(kind=>{
+    const i=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity as CollectionIdentity;
+    return kind==='sessions'?i.sessions().map(x=>x.id):kind==='passkeys'?i.passkeys().map(x=>x.id):i.securityEvents().map(x=>x.action);
+  },kind);
+}
+function requestCollection(page:Page,kind:CollectionKind){
+  return page.evaluate(async kind=>{
+    const i=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity as CollectionIdentity;
+    try{
+      if(kind==='sessions')await i.refreshSessions();
+      else if(kind==='passkeys')await i.refreshPasskeys();
+      else await i.loadSecurityEvents();
+      return true;
+    }catch{return false;}
+  },kind);
+}
+function collectionResponse(kind:CollectionKind,id:string){
+  const now=new Date().toISOString();
+  return kind==='sessions'?{sessions:[{id,device:'Synthetic',factor:'TOTP',lastSeenAtUtc:now,expiresAtUtc:expiry()}]}:
+    kind==='passkeys'?{passkeys:[{id,createdAtUtc:now}]}:{events:[{action:id,outcome:1,atUtc:now}]};
+}
+for(const kind of ['sessions','passkeys','security/events'] as const){
+  for(const oldFails of [false,true])for(const newFails of [false,true])for(const newerFirst of [false,true]){
+    test('I28 list ownership '+kind+' '+oldFails+' '+newFails+' '+newerFirst,async({page})=>{
+      await setup(page,'profile','same');
+      let calls=0,releaseOld!:()=>void,releaseNew!:()=>void;
+      const heldOld=new Promise<void>(r=>releaseOld=r),heldNew=new Promise<void>(r=>releaseNew=r);
+      await page.route('**'+realm+kind,async route=>{
+        const index=++calls;
+        if(index===1){await heldOld;return oldFails?route.fulfill({status:403,json:{}}):route.fulfill({json:collectionResponse(kind,'old')});}
+        if(index===2){await heldNew;return newFails?route.fulfill({status:403,json:{}}):route.fulfill({json:collectionResponse(kind,'new')});}
+        return route.fulfill({status:500,json:{}});
+      });
+      const old=requestCollection(page,kind);
+      let latest:Promise<boolean>|undefined;
+      try{
+        await expect.poll(()=>calls).toBe(1);latest=requestCollection(page,kind);
+        await expect.poll(()=>calls).toBe(2);
+        if(newerFirst){
+          releaseNew();expect(await latest).toBe(!newFails);
+          await expect.poll(()=>collectionValue(page,kind)).toEqual(newFails?[]:['new']);
+          releaseOld();expect(await old).toBe(!oldFails);
+        }else{
+          releaseOld();expect(await old).toBe(!oldFails);
+          await expect.poll(()=>collectionValue(page,kind)).toEqual([]);
+          releaseNew();expect(await latest).toBe(!newFails);
+        }
+      }finally{releaseOld();releaseNew();await Promise.allSettled(latest?[old,latest]:[old]);}
+      await expect.poll(()=>collectionValue(page,kind)).toEqual(newFails?[]:['new']);
+      expect(calls).toBe(2);
+    });
+  }
+  for(const mode of ['rotation','new-login'] as const){
+    test('I28 loaded and delayed list invalidated by '+mode+' '+kind,async({page})=>{
+      await setup(page,'profile','same');
+      let calls=0,release!:()=>void;const held=new Promise<void>(r=>release=r);
+      await page.route('**'+realm+kind,async route=>{
+        const index=++calls;
+        if(index===1)return route.fulfill({json:collectionResponse(kind,'loaded')});
+        if(index===2){await held;return route.fulfill({json:collectionResponse(kind,'obsolete')});}
+        return route.fulfill({json:collectionResponse(kind,'rotated')});
+      });
+      expect(await requestCollection(page,kind)).toBe(true);
+      await expect.poll(()=>collectionValue(page,kind)).toEqual(['loaded']);
+      const pending=requestCollection(page,kind);
+      try{
+        await expect.poll(()=>calls).toBe(2);
+        await expect.poll(()=>collectionValue(page,kind)).toEqual([]);
+        await replaceContext(page,mode);
+      }finally{release();}
+      expect(await pending).toBe(true);
+      await expect.poll(()=>collectionValue(page,kind)).toEqual(kind==='sessions'&&mode==='rotation'?['rotated']:[]);
+    });
+    test('I28 published list cleared by '+mode+' '+kind,async({page})=>{
+      await setup(page,'profile','same');
+      let calls=0;
+      await page.route('**'+realm+kind,route=>route.fulfill({json:collectionResponse(kind,++calls===1?'loaded':'rotated')}));
+      expect(await requestCollection(page,kind)).toBe(true);
+      await expect.poll(()=>collectionValue(page,kind)).toEqual(['loaded']);
+      await replaceContext(page,mode);
+      await expect.poll(()=>collectionValue(page,kind)).toEqual(kind==='sessions'&&mode==='rotation'?['rotated']:[]);
+    });
+  }
+}
+test('I28 collection generations are independent',async({page})=>{
+  await setup(page,'profile','same');
+  const kinds=['sessions','passkeys','security/events'] as const;
+  const releases:(()=>void)[]=[],seen=[false,false,false];
+  for(let i=0;i<kinds.length;i++){
+    const kind=kinds[i],held=new Promise<void>(r=>releases[i]=r);
+    await page.route('**'+realm+kind,async route=>{seen[i]=true;await held;return route.fulfill({json:collectionResponse(kind,'item-'+i)});});
+  }
+  const tasks=kinds.map(k=>requestCollection(page,k));
+  try{
+    await expect.poll(()=>seen.every(Boolean)).toBe(true);
+    for(const i of [2,0,1]){releases[i]();expect(await tasks[i]).toBe(true);}
+    for(let i=0;i<kinds.length;i++)await expect.poll(()=>collectionValue(page,kinds[i])).toEqual(['item-'+i]);
+  }finally{for(const release of releases)release();await Promise.allSettled(tasks);}
+});
