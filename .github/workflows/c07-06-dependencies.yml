@@ -28,7 +28,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base=92314719776a9d8478fc41da421b605b8783147a
+          base=c19f5cb742e1354ad127c8528e5461cba15b05e7
           test "$(git merge-base "$base" HEAD)" = "$base"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             test "$GITHUB_BASE_REF" = dev
@@ -40,11 +40,12 @@ jobs:
           else
             exit 1
           fi
-          printf 'A\t.github/workflows/c07-06-dependencies.yml\nA\tdocs/c07/C07_06_I01_DEPENDENCIAS.md\nA\tqa/c07_06_dependencies.mjs\n' > "$RUNNER_TEMP/i01-expected"
+          printf 'M\t.github/workflows/c07-06-dependencies.yml\nM\tdocs/c07/C07_06_I01_DEPENDENCIAS.md\nA\tqa/c07_06_source_guard.py\n' > "$RUNNER_TEMP/i01-expected"
           git diff --name-status --no-renames "$base" HEAD > "$RUNNER_TEMP/i01-delta"
           cmp "$RUNNER_TEMP/i01-expected" "$RUNNER_TEMP/i01-delta"
-          git diff --cached --quiet
-          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i01-before"
+          test "$(git rev-parse HEAD:qa/c07_06_dependencies.mjs)" = e2532181a5ca6dec723a179d57694067b951f3e3
+          python3 qa/c07_06_source_guard.py self-test
+          python3 qa/c07_06_source_guard.py snapshot "$RUNNER_TEMP/i01-before.json"
           python3 qa/master_source_guard.py --self-test
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
@@ -64,8 +65,4 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git diff --cached --quiet
-          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i01-after"
-          cmp "$RUNNER_TEMP/i01-before" "$RUNNER_TEMP/i01-after"
-          git diff --exit-code
-          echo 'PASS C07-06 I01 tracked sources invariant'
+          python3 qa/c07_06_source_guard.py verify "$RUNNER_TEMP/i01-before.json"
