@@ -55,6 +55,8 @@ export class IdentityApiService {
   // Invalidate responses created under an older session or MFA enrollment.
   private sessionRevision = 0;
   private profilePhotoEpoch = 0;
+  private assistedRequestRevision = 0;
+  private privateRequestRevision = 0;
   private readonly delegationContextValue = signal(0);
   readonly delegationContext = this.delegationContextValue.asReadonly();
   // A later denial or decision invalidates older pending-approval responses.
@@ -111,6 +113,7 @@ export class IdentityApiService {
       }).pipe(timeout({ first: 8000 })));
       if (revision !== this.sessionRevision) return;
       this.sessionWindow.establishReceipt(result);
+      this.clearReferenceResults();
       this.csrfValue = result.csrfToken;
       this.idleMinutes.set(result.idleMinutes);
       this.activityLastSent = Date.now();
@@ -276,10 +279,17 @@ export class IdentityApiService {
         csrf === this.csrfValue && state === this.state() && challenge === this.challengeValue) this.clear();
   }
 
+  private clearReferenceResults(): void {
+    ++this.assistedRequestRevision;
+    ++this.privateRequestRevision;
+    this.assistedReference.set('');
+    this.privateReference.set('');
+  }
   async requestAssisted(mailbox: string): Promise<void> {
-    const revision = this.sessionRevision;
+    const current = this.captureContext(), request = ++this.assistedRequestRevision;
+    this.assistedReference.set('');
     const result = await this.post<{ reference: string }>('assisted/request', { mailbox, automaticMethodsUnavailable: 'true' }, false);
-    if (revision === this.sessionRevision) this.assistedReference.set(result.reference);
+    if (current() && request === this.assistedRequestRevision) this.assistedReference.set(result.reference);
   }
   async completeAssisted(caseId: string, token: string, newPassword: string): Promise<void> {
     const current = this.captureContext();
@@ -408,6 +418,7 @@ export class IdentityApiService {
     this.challengeValue = null;
     if (this.challengeTimer) clearTimeout(this.challengeTimer);
     this.challengeTimer = undefined;
+    this.clearReferenceResults();
     this.csrfValue = result.csrfToken;
     this.showRecoveryCodes(result.recoveryCodes ?? []);
     this.enrollmentSecret.set('');
@@ -496,6 +507,7 @@ export class IdentityApiService {
     catch (error) { this.clear(); throw error; }
     const restricted = this.photoRestrictionKnown();
     this.resetActivityRequest();
+    this.clearReferenceResults();
     this.csrfValue = result.csrfToken;
     ++this.pendingRequestRevision;
     this.pendingMemberships.set([]); this.pendingNextCursor.set(null);
@@ -827,10 +839,10 @@ export class IdentityApiService {
   }
 
   async readPrivate(branchId: string, resourceId: string): Promise<void> {
-    const current = this.captureContext();
+    const current = this.captureContext(), request = ++this.privateRequestRevision;
     this.privateReference.set('');
     const result = await this.post<{ reference: string }>('private/read', { branchId, resourceId });
-    if (current() && this.state() === 'authenticated') this.privateReference.set(result.reference);
+    if (current() && request === this.privateRequestRevision && this.state() === 'authenticated') this.privateReference.set(result.reference);
   }
 
   private async post<T = unknown>(operation: string, body: object, authenticated = true): Promise<T> {
@@ -916,8 +928,7 @@ export class IdentityApiService {
     this.enrollmentSecret.set('');
     this.enrollmentQr.set('');
     this.sessions.set([]);
-    this.privateReference.set('');
-    this.assistedReference.set('');
+    this.clearReferenceResults();
     this.hideRecoveryCodes();
     this.passkeys.set([]);
     this.securityEvents.set([]);

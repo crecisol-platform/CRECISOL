@@ -200,3 +200,86 @@ for(const boundary of ['options','prompt'] as const) {
     });
   }
 }
+
+/** I27: latest reference wins, independently for each operation; actual service, synthetic HTTP. */
+type ReferenceKind='assisted'|'private';
+type ReferenceIdentity=Identity&{
+  requestAssisted(mailbox:string):Promise<void>;readPrivate(branchId:string,resourceId:string):Promise<void>;
+  assistedReference():string;privateReference():string;
+};
+function referenceValue(page:Page,kind:ReferenceKind){
+  return page.evaluate(kind=>{
+    const i=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity as ReferenceIdentity;
+    return kind==='assisted'?i.assistedReference():i.privateReference();
+  },kind);
+}
+function requestReference(page:Page,kind:ReferenceKind,id:string){
+  return page.evaluate(async({kind,id})=>{
+    const i=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity as ReferenceIdentity;
+    try{
+      if(kind==='assisted')await i.requestAssisted(id+'@example.test');
+      else await i.readPrivate('synthetic-branch',id);
+      return true;
+    }catch{return false;}
+  },{kind,id});
+}
+function referenceEndpoint(kind:ReferenceKind){return '**'+realm+(kind==='assisted'?'assisted/request':'private/read');}
+for(const kind of ['assisted','private'] as const){
+  for(const oldFails of [false,true])for(const newFails of [false,true]){
+    test('I27 latest '+kind+' reference '+oldFails+' '+newFails,async({page})=>{
+      await setup(page,'profile','same');
+      let calls=0,release!:()=>void;const held=new Promise<void>(r=>release=r);
+      await page.route(referenceEndpoint(kind),async r=>{
+        if(++calls===1){await held;return oldFails?r.fulfill({status:403,json:{}}):r.fulfill({json:{reference:'old-ref'}});}
+        return newFails?r.fulfill({status:403,json:{}}):r.fulfill({json:{reference:'new-ref'}});
+      });
+      const old=requestReference(page,kind,'old');
+      try{
+        await expect.poll(()=>calls).toBe(1);
+        expect(await requestReference(page,kind,'new')).toBe(!newFails);
+        await expect.poll(()=>referenceValue(page,kind)).toBe(newFails?'':'new-ref');
+      }finally{release();}
+      expect(await old).toBe(!oldFails);
+      await expect.poll(()=>referenceValue(page,kind)).toBe(newFails?'':'new-ref');
+      expect(calls).toBe(2);
+    });
+  }
+  for(const mode of ['rotation','new-login'] as const){
+    test('I27 delayed '+kind+' reference after '+mode,async({page})=>{
+      await setup(page,'profile','same');
+      let seen=false,release!:()=>void;const held=new Promise<void>(r=>release=r);
+      await page.route(referenceEndpoint(kind),async r=>{
+        seen=true;await held;return r.fulfill({json:{reference:'old-ref'}});
+      });
+      const old=requestReference(page,kind,'old');
+      try{await expect.poll(()=>seen).toBe(true);await replaceContext(page,mode);}
+      finally{release();}
+      expect(await old).toBe(true);
+      await expect.poll(()=>referenceValue(page,kind)).toBe('');
+    });
+    test('I27 published '+kind+' reference cleared by '+mode,async({page})=>{
+      await setup(page,'profile','same');
+      await page.route(referenceEndpoint(kind),r=>r.fulfill({json:{reference:'old-ref'}}));
+      expect(await requestReference(page,kind,'old')).toBe(true);
+      await expect.poll(()=>referenceValue(page,kind)).toBe('old-ref');
+      await replaceContext(page,mode);
+      await expect.poll(()=>referenceValue(page,kind)).toBe('');
+    });
+  }
+}
+test('I27 reference displayed in challenge is removed when MFA accepts session',async({page})=>{
+  await setup(page,'profile','same');
+  await page.route(referenceEndpoint('assisted'),r=>r.fulfill({json:{reference:'challenge-ref'}}));
+  await page.evaluate(async()=>{
+    const i=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity;
+    i.clear();await i.beginLogin('synthetic@example.test','test-only');
+  });
+  expect(await requestReference(page,'assisted','challenge')).toBe(true);
+  await expect.poll(()=>referenceValue(page,'assisted')).toBe('challenge-ref');
+  await page.evaluate(async()=>{
+    const i=(window as unknown as DebugWindow).ng.getComponent(document.querySelector('cs-identity-portal')!).identity;
+    await i.verifyMfa('123456');
+  });
+  await expect.poll(()=>referenceValue(page,'assisted')).toBe('');
+  await expect.poll(()=>snapshot(page)).toEqual({state:'authenticated',idle:30,restoring:false});
+});
