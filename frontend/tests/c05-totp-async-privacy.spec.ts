@@ -350,6 +350,7 @@ test('B | late pairing completion cannot reauthenticate a closed tenant session'
     const key = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
     portal.identity.pairingKey = key.privateKey;
     portal.identity.pairingNonce = 'synthetic-nonce';
+    portal.identity.pairingDeadline = { wall: Date.now() + 120_000, monotonic: performance.now() + 120_000 };
     portal.identity.pairing.set({ token: 'synthetic-pair', fingerprint: 'synthetic-fingerprint', qr: 'synthetic-qr' });
     (window as unknown as { c05Task?: Promise<void> }).c05Task = portal.identity.completePairing();
   });

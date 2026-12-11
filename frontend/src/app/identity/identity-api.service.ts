@@ -61,6 +61,9 @@ export class IdentityApiService {
   private pendingRequestRevision = 0;
   private enrollmentRevision = 0;
   private pairingRevision = 0;
+  private pairingDeadline: { wall: number; monotonic: number } | null = null;
+  private pairingTimer: ReturnType<typeof setTimeout> | undefined;
+  private pairingCompleting = false;
   readonly idleMinutes = signal(30);
   private activityLastSent = 0;
   private activityInFlight = false;
@@ -163,39 +166,77 @@ export class IdentityApiService {
     this.terms.set(await this.post<{ version: string; hash: string; text: string }>('terms', {}, false));
   }
 
-  async startPairing(): Promise<void> {
-    const revision = this.sessionRevision;
-    const pairingRevision = ++this.pairingRevision;
-    // A new attempt replaces any previous QR and its in-memory signing key.
-    this.pairingKey = null;
-    this.pairingNonce = '';
-    this.pairing.set(null);
-    const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
-    const hex = (bytes: ArrayBuffer): string => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-    const publicKey = hex(await crypto.subtle.exportKey('spki', keys.publicKey));
-    const signature = hex(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey,
-      new TextEncoder().encode('CRECISOL:C05:PAIR:START')));
-    if (revision !== this.sessionRevision || pairingRevision !== this.pairingRevision) return;
-    const result = await this.post<{ token: string; nonce: string; fingerprint: string }>('pairings/start', { publicKey, signature }, false);
-    if (revision !== this.sessionRevision || pairingRevision !== this.pairingRevision) return;
-    this.pairingKey = keys.privateKey; this.pairingNonce = result.nonce;
-    // CommonJS uses its default export when Angular prebundling is disabled.
-    const { default: QRCode } = await import('qrcode');
-    const qr = await QRCode.toDataURL(`${location.origin}/cuenta#pair=${result.token}.${result.fingerprint}`, { width: 320, errorCorrectionLevel: 'M' });
-    if (revision !== this.sessionRevision || pairingRevision !== this.pairingRevision) return;
-    this.pairing.set({ token: result.token, fingerprint: result.fingerprint, qr });
-  }
-
-  async completePairing(): Promise<void> {
-    const revision = this.sessionRevision;
-    const request = this.pairing();
-    if (!request || !this.pairingKey) throw new Error('identity_unavailable');
-    const signature = Array.from(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, this.pairingKey,
-      new TextEncoder().encode(`CRECISOL:C05:PAIR:${request.token}:${this.pairingNonce}`))), b => b.toString(16).padStart(2, '0')).join('');
-    if (revision !== this.sessionRevision || this.pairing() !== request) return;
-    const result = await this.post<MfaReceipt>('pairings/complete', { token: request.token, signature }, false);
-    if (revision !== this.sessionRevision || this.pairing() !== request) return;
+  private discardPairing(): void {
+    ++this.pairingRevision;
+    if (this.pairingTimer !== undefined) clearTimeout(this.pairingTimer);
+    this.pairingTimer = undefined; this.pairingDeadline = null; this.pairingCompleting = false;
     this.pairingKey = null; this.pairingNonce = ''; this.pairing.set(null);
+  }
+  private pairingCurrent(current: () => boolean, revision: number): boolean {
+    if (!current() || revision !== this.pairingRevision) return false;
+    const deadline = this.pairingDeadline;
+    if (!deadline || Date.now() >= deadline.wall || performance.now() >= deadline.monotonic) {
+      this.discardPairing(); return false;
+    }
+    return true;
+  }
+  async startPairing(): Promise<void> {
+    if (this.state() !== 'anonymous' || this.restoring()) throw new Error('identity_unavailable');
+    // Pairing is an authentication attempt, not an extension of an old one.
+    this.clear();
+    const current = this.captureContext(), revision = this.pairingRevision;
+    // A conservative local bound starts before the server creates the request.
+    // The server independently decides its actual expiry and authorization.
+    this.pairingDeadline = { wall: Date.now() + 120_000, monotonic: performance.now() + 120_000 };
+    this.pairingTimer = setTimeout(() => {
+      if (current() && revision === this.pairingRevision) this.discardPairing();
+    }, 120_000);
+    const owns = () => this.pairingCurrent(current, revision);
+    try {
+      const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+      if (!owns()) return;
+      const hex = (bytes: ArrayBuffer): string => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+      const publicKey = hex(await crypto.subtle.exportKey('spki', keys.publicKey));
+      if (!owns()) return;
+      const signature = hex(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey,
+        new TextEncoder().encode('CRECISOL:C05:PAIR:START')));
+      if (!owns()) return;
+      const result = await this.post<{ token: string; nonce: string; fingerprint: string }>('pairings/start', { publicKey, signature }, false);
+      if (!owns()) return;
+      const { default: QRCode } = await import('qrcode');
+      if (!owns()) return;
+      const qr = await QRCode.toDataURL(`${location.origin}/cuenta#pair=${result.token}.${result.fingerprint}`, { width: 320, errorCorrectionLevel: 'M' });
+      if (!owns()) return;
+      // Publish the private signing key and its corresponding QR atomically.
+      this.pairingKey = keys.privateKey; this.pairingNonce = result.nonce;
+      this.pairing.set({ token: result.token, fingerprint: result.fingerprint, qr });
+    } catch (error) {
+      if (!owns()) return;
+      this.discardPairing(); throw error;
+    }
+  }
+  async completePairing(): Promise<void> {
+    const current = this.captureContext(), revision = this.pairingRevision;
+    const request = this.pairing(), key = this.pairingKey, nonce = this.pairingNonce;
+    if (this.state() !== 'anonymous' || this.restoring() || !request || !key || !nonce || this.pairingCompleting ||
+        !this.pairingCurrent(current, revision)) throw new Error('identity_unavailable');
+    const owns = () => this.pairingCurrent(current, revision) && this.pairing() === request;
+    this.pairingCompleting = true;
+    let result: MfaReceipt;
+    try {
+      const signature = Array.from(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key,
+        new TextEncoder().encode(`CRECISOL:C05:PAIR:${request.token}:${nonce}`))), b => b.toString(16).padStart(2, '0')).join('');
+      if (!owns()) return;
+      result = await this.post<MfaReceipt>('pairings/complete', { token: request.token, signature }, false);
+      if (!owns()) return;
+    } catch (error) {
+      if (!owns()) return;
+      throw error;
+    } finally {
+      if (owns()) this.pairingCompleting = false;
+    }
+    if (!owns()) return;
+    this.discardPairing();
     this.acceptSession(result);
   }
 
@@ -862,7 +903,7 @@ export class IdentityApiService {
     this.delegationContextValue.update(v => v + 1);
     ++this.pendingRequestRevision;
     ++this.enrollmentRevision;
-    ++this.pairingRevision;
+    this.discardPairing();
     if (this.challengeTimer) clearTimeout(this.challengeTimer);
     this.challengeTimer = undefined;
     this.sessionWindow.clear();
@@ -879,7 +920,6 @@ export class IdentityApiService {
     this.assistedReference.set('');
     this.hideRecoveryCodes();
     this.passkeys.set([]);
-    this.pairingKey = null; this.pairingNonce = ''; this.pairing.set(null);
     this.securityEvents.set([]);
     this.pendingMemberships.set([]);
     this.pendingNextCursor.set(null);
