@@ -163,6 +163,7 @@ export class IdentityApiService {
   });
   private challengeTimer: ReturnType<typeof setTimeout> | undefined;
   private backupCodesTimer: ReturnType<typeof setTimeout> | undefined;
+  private backupCodesRevision = 0;
 
   async requestRegistration(mailbox: string): Promise<void> {
     await firstValueFrom(this.http.post<NeutralReceipt>(`${API}/registration-intents`, {
@@ -536,6 +537,7 @@ export class IdentityApiService {
     this.resetActivityRequest();
     this.clearReferenceResults();
     this.clearSecurityCollections();
+    this.hideRecoveryCodes();
     this.passkeyRegistrationRequest = undefined;
     this.csrfValue = result.csrfToken;
     ++this.pendingRequestRevision;
@@ -923,17 +925,18 @@ export class IdentityApiService {
    * but never linger after logout/session expiry or the short disclosure window.
    */
   hideRecoveryCodes(): void {
-    if (this.backupCodesTimer) clearTimeout(this.backupCodesTimer);
+    ++this.backupCodesRevision;
+    if (this.backupCodesTimer !== undefined) clearTimeout(this.backupCodesTimer);
     this.backupCodesTimer = undefined;
     this.recoveryCodes.set([]);
   }
   private showRecoveryCodes(codes: readonly string[]): void {
     this.hideRecoveryCodes();
     if (codes.length === 0) return;
+    const revision = this.backupCodesRevision;
     this.recoveryCodes.set(codes);
     this.backupCodesTimer = setTimeout(() => {
-      this.recoveryCodes.set([]);
-      this.backupCodesTimer = undefined;
+      if (revision === this.backupCodesRevision) this.hideRecoveryCodes();
     }, 5 * 60_000);
   }
 

@@ -238,3 +238,106 @@ for(const bad of [null,{}, {challenge:''},{challenge:42}]){
     expect(await page.evaluate(()=>(window as unknown as RegistrationWindow).i29Prompts)).toBe(0);expect(sent).toBe(0);
   });
 }
+
+/** I30: actual Angular disclosure lifecycle; synthetic codes and HTTP, no real credentials. */
+type BackupService=Identity&{
+  recoveryCodes():readonly string[];rotateSession():Promise<void>;
+  showRecoveryCodes(codes:readonly string[]):void;showBackups(codes:readonly string[]):void;
+};
+type BackupDebugWindow=Window&{ng:{getComponent(el:Element):{identity:BackupService;platform:BackupService}}};
+async function backupValues(page:Page,realm:Realm,selector:string){
+  return page.evaluate(({realm,selector})=>{
+    const c=(window as unknown as BackupDebugWindow).ng.getComponent(document.querySelector(selector)!);
+    return [...(realm==='tenant'?c.identity:c.platform).recoveryCodes()];
+  },{realm,selector});
+}
+async function publishBackup(page:Page,realm:Realm,selector:string,codes:string[]){
+  // White-box injection into the real service permits the same lifecycle checks for
+  // the operator, whose ordinary recovery issuance ends the authenticated context.
+  await page.evaluate(({realm,selector,codes})=>{
+    const c=(window as unknown as BackupDebugWindow).ng.getComponent(document.querySelector(selector)!);
+    if(realm==='tenant')c.identity.showRecoveryCodes(codes);else c.platform.showBackups(codes);
+  },{realm,selector,codes});
+}
+function rotateBackup(page:Page,realm:Realm,selector:string){
+  return page.evaluate(async({realm,selector})=>{
+    const c=(window as unknown as BackupDebugWindow).ng.getComponent(document.querySelector(selector)!);
+    try{await (realm==='tenant'?c.identity:c.platform).rotateSession();return true;}catch{return false;}
+  },{realm,selector});
+}
+const longBackupReceipt=()=>({...receipt(),expiresAtUtc:new Date(Date.now()+30*60_000).toISOString(),idleMinutes:30});
+for(const realm of ['tenant','platform'] as const){
+  for(const outcome of ['valid','denied','malformed'] as const){
+    test('I30 '+realm+' backup disclosure on rotation '+outcome,async({page})=>{
+      const f=await open(page,realm);
+      const endpoint=realm==='tenant'?'mfa/verify':'mfa';
+      // Tenant uses the ordinary MFA receipt; operator uses the private publisher.
+      await page.route('**'+f.prefix+endpoint,r=>r.fulfill({json:{...longBackupReceipt(),recoveryCodes:['synthetic-old']}}));
+      await f.login('first');await f.verify();
+      if(realm==='platform')await publishBackup(page,realm,f.selector,['synthetic-old']);
+      await expect.poll(()=>backupValues(page,realm,f.selector)).toEqual(['synthetic-old']);
+      let count=0;
+      await page.route('**'+f.prefix+'sessions/rotate',r=>{
+        count++;
+        if(outcome==='denied')return r.fulfill({status:403,json:{}});
+        return r.fulfill({json:{...longBackupReceipt(),csrfToken:outcome==='malformed'?'invalid':'b'.repeat(64)}});
+      });
+      expect(await rotateBackup(page,realm,f.selector)).toBe(outcome==='valid');expect(count).toBe(1);
+      await expect.poll(()=>backupValues(page,realm,f.selector)).toEqual(outcome==='denied'?['synthetic-old']:[]);
+      await expect.poll(f.snapshot).toEqual(outcome==='malformed'?f.anonymous:{...f.anonymous,state:'authenticated',hasCsrf:true});
+    });
+  }
+  test('I30 '+realm+' delayed rotation cannot erase replacement disclosure',async({page})=>{
+    const f=await open(page,realm);await f.login('first');await f.verify();
+    await publishBackup(page,realm,f.selector,['synthetic-old']);
+    let seen=false,release!:()=>void;const held=new Promise<void>(r=>release=r);
+    await page.route('**'+f.prefix+'sessions/rotate',async r=>{
+      seen=true;await held;return r.fulfill({json:{...longBackupReceipt(),csrfToken:'b'.repeat(64)}});
+    });
+    const pending=rotateBackup(page,realm,f.selector);
+    try{
+      await expect.poll(()=>seen).toBe(true);
+      await f.login('second');await f.verify();
+      await publishBackup(page,realm,f.selector,['synthetic-new']);
+    }finally{release();}
+    expect(await pending).toBe(true);
+    await expect.poll(()=>backupValues(page,realm,f.selector)).toEqual(['synthetic-new']);
+  });
+  for(const sameArray of [false,true]){
+    test('I30 '+realm+' cancelled timer cannot clear newer disclosure '+sameArray,async({page})=>{
+      const f=await open(page,realm);await f.login('first');await f.verify();
+      const result=await page.evaluate(({realm,selector,sameArray})=>{
+        const c=(window as unknown as BackupDebugWindow).ng.getComponent(document.querySelector(selector)!);
+        const service=realm==='tenant'?c.identity:c.platform;
+        const show=(v:string[])=>realm==='tenant'?service.showRecoveryCodes(v):service.showBackups(v);
+        const old=['synthetic-old'],next=sameArray?old:['synthetic-new'];
+        const callbacks:(()=>void)[]=[];const native=window.setTimeout;
+        window.setTimeout=((callback:()=>void,delay?:number)=>{
+          if(delay===300000)callbacks.push(callback);
+          return native.call(window,callback,delay);
+        }) as typeof window.setTimeout;
+        try{
+          show(old);show(next);
+          if(callbacks.length!==2)throw new Error('Expected two disclosure timers');
+          callbacks[0]();
+          const afterOld=[...service.recoveryCodes()];
+          callbacks[1]();
+          return {afterOld,afterCurrent:[...service.recoveryCodes()]};
+        }finally{window.setTimeout=native;}
+      },{realm,selector:f.selector,sameArray});
+      expect(result).toEqual({afterOld:[sameArray?'synthetic-old':'synthetic-new'],afterCurrent:[]});
+    });
+  }
+  test('I30 '+realm+' disclosure expires before a longer session',async({page})=>{
+    await page.clock.install();
+    const f=await open(page,realm);
+    await page.route('**'+f.prefix+(realm==='tenant'?'mfa/verify':'mfa'),r=>r.fulfill({json:longBackupReceipt()}));
+    await f.login('first');await f.verify();
+    await publishBackup(page,realm,f.selector,['synthetic-time-limited']);
+    await page.clock.fastForward(290000);
+    await expect.poll(()=>backupValues(page,realm,f.selector)).toEqual(['synthetic-time-limited']);
+    await page.clock.fastForward(15000);
+    await expect.poll(()=>backupValues(page,realm,f.selector)).toEqual([]);
+    await expect.poll(f.snapshot).toEqual({...f.anonymous,state:'authenticated',hasCsrf:true});
+  });
+}

@@ -54,6 +54,7 @@ export class PlatformIdentityApiService {
   private recoveryQrRevision = 0;
   private recoveryRequestRevision = 0;
   private backupTimeout: ReturnType<typeof setTimeout> | undefined;
+  private backupCodesRevision = 0;
   private factorTimeout: ReturnType<typeof setTimeout> | undefined;
   private recoveryTimeout: ReturnType<typeof setTimeout> | undefined;
   private shareTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -297,6 +298,7 @@ export class PlatformIdentityApiService {
     this.resetActivityRequest();
     this.clearCaseResults();
     this.discardFactorSetup(); this.discardRecoverySetup();
+    this.hideBackups();
     ++this.sessionPolicyRequestRevision; this.sessionPolicy.set(null);
     ++this.abuseRequestRevision; this.abuse.set([]); this.abuseLoaded.set(false);
     this.csrf = result.csrfToken; this.idleMinutes.set(result.idleMinutes); this.activityLastSent = Date.now(); await this.loadSessions();
@@ -441,10 +443,11 @@ export class PlatformIdentityApiService {
     ++this.factorQrRevision;
     ++this.recoveryQrRevision;
     ++this.recoveryRequestRevision;
-    for (const timer of [this.backupTimeout, this.factorTimeout, this.recoveryTimeout]) if (timer) clearTimeout(timer);
-    this.backupTimeout = undefined; this.factorTimeout = undefined; this.recoveryTimeout = undefined;
+    this.hideBackups();
+    for (const timer of [this.factorTimeout, this.recoveryTimeout]) if (timer) clearTimeout(timer);
+    this.factorTimeout = undefined; this.recoveryTimeout = undefined;
     this.csrf = ''; this.challenge = ''; this.state.set('anonymous'); this.profile.set(null); this.photo.set(''); this.abuse.set([]);
-    this.recoveryCase = ''; this.recoveryChallenge = ''; this.factorChallenge = ''; this.factorSecret.set(''); this.factorQr.set(''); this.operatorRecoverySeed.set(''); this.operatorRecoveryQr.set(''); this.recoveryCodes.set([]);
+    this.recoveryCase = ''; this.recoveryChallenge = ''; this.factorChallenge = ''; this.factorSecret.set(''); this.factorQr.set(''); this.operatorRecoverySeed.set(''); this.operatorRecoveryQr.set('');
     // A recovery case reference is never kept after logout/session teardown.
     this.recoveryReference.set('');
     this.sessions.set([]);
@@ -453,14 +456,19 @@ export class PlatformIdentityApiService {
     this.activityLastSent = 0;
     this.sessionWindow.clear();
   }
-  private showBackups(codes: readonly string[]): void {
+  private hideBackups(): void {
+    ++this.backupCodesRevision;
     if (this.backupTimeout !== undefined) clearTimeout(this.backupTimeout);
-    const current = this.captureContext();
+    this.backupTimeout = undefined;
+    this.recoveryCodes.set([]);
+  }
+  private showBackups(codes: readonly string[]): void {
+    this.hideBackups();
+    if (codes.length === 0) return;
+    const revision = this.backupCodesRevision;
     this.recoveryCodes.set(codes);
     this.backupTimeout = setTimeout(() => {
-      if (current() && this.recoveryCodes() === codes) {
-        this.backupTimeout = undefined; this.recoveryCodes.set([]);
-      }
+      if (revision === this.backupCodesRevision) this.hideBackups();
     }, 5 * 60_000);
   }
 }
