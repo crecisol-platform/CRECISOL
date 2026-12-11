@@ -1,0 +1,71 @@
+name: CRECISOL C07-04 I05 isolated MySQL boundary
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'qa/c07_04_db_boundary.py'
+      - 'docs/c07/C07_04_I05_AISLAMIENTO_MYSQL.md'
+      - '.github/workflows/c07-04-db-boundary.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'qa/c07_04_db_boundary.py'
+      - 'docs/c07/C07_04_I05_AISLAMIENTO_MYSQL.md'
+      - '.github/workflows/c07-04-db-boundary.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-boundary:
+    name: A/B/C | Scope, disposable MySQL TCP boundary and cleanup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: A | Exact scope and master
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=eb6fdfc16abddbfbec6fa5918a4e5288613998a1
+          test "$(git merge-base "$base" HEAD)" = "$base"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$GITHUB_BASE_REF" = dev
+            test "$(git rev-parse origin/dev)" = "$base"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            test "$GITHUB_REF" = refs/heads/dev
+            test "$(git rev-parse HEAD^1)" = "$base"
+            test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
+          else
+            exit 1
+          fi
+          printf 'A\t.github/workflows/c07-04-db-boundary.yml\nA\tdocs/c07/C07_04_I05_AISLAMIENTO_MYSQL.md\nA\tqa/c07_04_db_boundary.py\n' > "$RUNNER_TEMP/i05-expected"
+          git diff --name-status --no-renames "$base" HEAD > "$RUNNER_TEMP/i05-actual"
+          cmp "$RUNNER_TEMP/i05-expected" "$RUNNER_TEMP/i05-actual"
+          git diff --cached --quiet
+          git diff --raw -z > "$RUNNER_TEMP/i05-diff-before"
+          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i05-bytes-before"
+          git ls-files --others --exclude-standard -z > "$RUNNER_TEMP/i05-untracked-before"
+          python3 qa/master_source_guard.py --self-test
+      - name: B | Real TCP oracle and disposable MySQL 8.4
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile qa/c07_04_db_boundary.py
+          python3 qa/c07_04_db_boundary.py --run | tee "$RUNNER_TEMP/i05-tcp.log"
+          grep -Fx 'PASS C07-04 I05 preflight: 19 unsafe metadata variants, 8 malformed greetings and 8 false denials rejected; 3 real local TCP controls; no Docker' "$RUNNER_TEMP/i05-tcp.log"
+          grep -Ex 'PASS C07-04 I05 TCP: MySQL8[.]4 positive loopback before/after; [1-9][0-9]* local non-loopback IPv4 destinations denied; only one published port; no external target' "$RUNNER_TEMP/i05-tcp.log"
+          grep -Fx 'PASS C07-04 I05 SEC-09: disposable loopback binding, non-loopback denial and cleanup; no production network claim' "$RUNNER_TEMP/i05-tcp.log"
+      - name: C | Source preservation and closed scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --cached --quiet
+          git diff --raw -z > "$RUNNER_TEMP/i05-diff-after"
+          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/i05-bytes-after"
+          git ls-files --others --exclude-standard -z > "$RUNNER_TEMP/i05-untracked-after"
+          cmp "$RUNNER_TEMP/i05-diff-before" "$RUNNER_TEMP/i05-diff-after"
+          cmp "$RUNNER_TEMP/i05-bytes-before" "$RUNNER_TEMP/i05-bytes-after"
+          cmp "$RUNNER_TEMP/i05-untracked-before" "$RUNNER_TEMP/i05-untracked-after"
+          echo 'PASS C07-04 I05 source/index/worktree invariant'
