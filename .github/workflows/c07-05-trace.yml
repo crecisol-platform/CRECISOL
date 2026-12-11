@@ -1,0 +1,81 @@
+name: CRECISOL C07-05 I01 functional trace and GET receipts
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'qa/c07_05_trace.py'
+      - 'qa/c07_05_get_neutral/**'
+      - 'docs/c07/C07_05_I01_AUDITORIA_TRAZABILIDAD.md'
+      - '.github/workflows/c07-05-trace.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'qa/c07_05_trace.py'
+      - 'qa/c07_05_get_neutral/**'
+      - 'docs/c07/C07_05_I01_AUDITORIA_TRAZABILIDAD.md'
+      - '.github/workflows/c07-05-trace.yml'
+permissions:
+  contents: read
+jobs:
+  functional-trace:
+    name: A | Canonical trace, historical pins and neutral GET
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact scope and actual canonical graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=dfb8b22093346df49e63fc362b274c62c0caf7bf
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$GITHUB_BASE_REF" = dev
+            test "$(git rev-parse origin/dev)" = "$base"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            test "$GITHUB_REF" = refs/heads/dev
+            test "$(git rev-parse HEAD^1)" = "$base"
+            test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
+          else
+            exit 1
+          fi
+          git diff --cached --quiet
+          git diff --raw -z > "$RUNNER_TEMP/c07-05-diff-before"
+          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/c07-05-bytes-before"
+          git ls-files --others --exclude-standard -z > "$RUNNER_TEMP/c07-05-untracked-before"
+          export PYTHONPYCACHEPREFIX="$RUNNER_TEMP/c07-05-pycache"
+          python3 qa/master_source_guard.py --self-test
+          python3 -m py_compile qa/c07_05_trace.py
+          python3 qa/c07_05_trace.py --run | tee "$RUNNER_TEMP/c07-05-trace.log"
+          grep -Fx 'PASS C07-05 trace self-test: 16 hostile graph mutations rejected; synthetic graph only' "$RUNNER_TEMP/c07-05-trace.log"
+          grep -Fx 'PASS C07-05 trace actual: 99 paragraphs, 25 requirements, 13 SEC, 18 risks, 28 criteria, 17 UC, 5 runbooks; 20 prior receipt locators; 8 historical GET source pins; no certification' "$RUNNER_TEMP/c07-05-trace.log"
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compile actual route assembly and execute isolated Kestrel receipt test
+        shell: bash
+        env:
+          DOTNET_ENVIRONMENT: Production
+          ASPNETCORE_ENVIRONMENT: Production
+        run: |
+          set -euo pipefail
+          project=qa/c07_05_get_neutral/Crecisol.C07NeutralGet.Tests.csproj
+          dotnet build "$project" -c Release -warnaserror
+          dotnet run --no-build --no-launch-profile -c Release --project "$project" | tee "$RUNNER_TEMP/c07-05-get.log"
+          test "$(grep -c '^PASS C07-05 GET .* 404 empty no-store$' "$RUNNER_TEMP/c07-05-get.log")" = 11
+          grep -Fx 'PASS C07-05 GET unavailable-store 503 empty no-store' "$RUNNER_TEMP/c07-05-get.log"
+          grep -Fx 'PASS C07-05 TEN-001 transport: 3 positive, 12 negative, empty 404/503 bodies, identical denial shape, exact store calls; real Kestrel synthetic store only' "$RUNNER_TEMP/c07-05-get.log"
+      - name: Confirm sources unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --cached --quiet
+          git diff --raw -z > "$RUNNER_TEMP/c07-05-diff-after"
+          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/c07-05-bytes-after"
+          git ls-files --others --exclude-standard -z > "$RUNNER_TEMP/c07-05-untracked-after"
+          cmp "$RUNNER_TEMP/c07-05-diff-before" "$RUNNER_TEMP/c07-05-diff-after"
+          cmp "$RUNNER_TEMP/c07-05-bytes-before" "$RUNNER_TEMP/c07-05-bytes-after"
+          cmp "$RUNNER_TEMP/c07-05-untracked-before" "$RUNNER_TEMP/c07-05-untracked-after"
+          echo 'PASS C07-05 I01 source/index/worktree invariant'
