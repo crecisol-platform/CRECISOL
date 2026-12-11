@@ -929,14 +929,17 @@ try {
   await page.getByRole('button', { name: 'Reemplazar segundo factor', exact: true }).click();
   await page.getByLabel('Contraseña para reemplazar MFA').fill(password);
   await page.getByLabel('Código actual o respaldo MFA').fill(backupCodes.pop());
-  const factorReplacement = page.waitForResponse(r => r.url().endsWith('/factor/replace'));
-  await page.getByRole('button', { name: 'Reemplazar factor MFA', exact: true }).click();
-  const replacementStart = await factorReplacement;
-  check(replacementStart.status() === 200, 'Angular factor replacement requires password plus a current one-use factor');
-  check((await api('sessions', {}, token)).status === 401, 'factor replacement revokes existing sessions');
-  const replacementChallenge = (await replacementStart.json()).challenge;
+  const factorReplacement = page.waitForResponse(r => r.url().endsWith('/factor/replace') && r.request().method() === 'POST')
+    .then(async r => ({ status: r.status(), challenge: r.status() === 200 ? (await r.json()).challenge : undefined }));
+  const [replacementStart] = await Promise.all([
+    factorReplacement,
+    page.getByRole('button', { name: 'Reemplazar factor MFA', exact: true }).click()
+  ]);
+  check(replacementStart.status === 200, 'Angular factor replacement requires password plus a current one-use factor');
+  const replacementChallenge = replacementStart.challenge;
   confidential.push(replacementChallenge);
   check(typeof replacementChallenge === 'string' && replacementChallenge.length === 64, 'replacement exposes only its challenge before enrollment');
+  check((await api('sessions', {}, token)).status === 401, 'factor replacement revokes existing sessions');
   const priorBackup = backupCodes[0];
   check(typeof priorBackup === 'string' && /^[0-9a-f]{32}$/i.test(priorBackup), 'replacement regression has an unused old backup proof');
   const replacementHash = createHmac('sha256', Buffer.from(keys.CRECISOL_C05_TOKEN_HMAC_KEY, 'hex'))
