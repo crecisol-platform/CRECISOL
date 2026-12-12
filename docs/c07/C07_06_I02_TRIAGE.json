@@ -90,6 +90,761 @@
       "blob": "9db83d8f9d5459a7fdfd60664de2d08e694060ae",
       "disposition": "reviewed-nonissue",
       "reason": "Noindex/nofollow es deliberado en la etapa sin despliegue y con identidad pendiente de publicación; no sustituye autorización ni CSP."
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_02_privacy_retention_audits.py",
+      "line": 139,
+      "end": 140,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "8a768d41a323b849605531d4ee365d52ad4baf55",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_02_scope_closure_audits.py",
+      "line": 146,
+      "end": 147,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "ac9b1e7a45b7043caed6234f76a32908996b52ca",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_02_scope_closure_audits.py",
+      "line": 148,
+      "end": 149,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "ac9b1e7a45b7043caed6234f76a32908996b52ca",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_01_preparation_audits.py con argumento literal source, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_01_preparation_audits.py",
+        "blob": "3fa4c5c3f74059b883a924738c518cb1264630f3",
+        "args": [
+          "source"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_03_closure_gate.py",
+      "line": 119,
+      "end": 120,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "507c98dac0cd32114e510b925df5480faf9f1395",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_03_closure_gate.py",
+      "line": 121,
+      "end": 122,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "507c98dac0cd32114e510b925df5480faf9f1395",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_03_password_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_03_password_audits.py",
+        "blob": "c930f77384a764d791c21960ce3fdb423e4033b9",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_03_password_audits.py",
+      "line": 199,
+      "end": 200,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "c930f77384a764d791c21960ce3fdb423e4033b9",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_03_password_audits.py",
+      "line": 201,
+      "end": 202,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "c930f77384a764d791c21960ce3fdb423e4033b9",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_01_preparation_audits.py con argumento literal source, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_01_preparation_audits.py",
+        "blob": "3fa4c5c3f74059b883a924738c518cb1264630f3",
+        "args": [
+          "source"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_04_closure_gate.py",
+      "line": 123,
+      "end": 124,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "952effaabce1f39076fc01d93205dc46b17a20f1",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_04_closure_gate.py",
+      "line": 125,
+      "end": 126,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "952effaabce1f39076fc01d93205dc46b17a20f1",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_04_contextual_login_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_04_contextual_login_audits.py",
+        "blob": "13b1fd964c26776c407058f6555be78530127730",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_04_contextual_login_audits.py",
+      "line": 202,
+      "end": 203,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "13b1fd964c26776c407058f6555be78530127730",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_04_contextual_login_audits.py",
+      "line": 204,
+      "end": 205,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "13b1fd964c26776c407058f6555be78530127730",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_01_preparation_audits.py con argumento literal source, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_01_preparation_audits.py",
+        "blob": "3fa4c5c3f74059b883a924738c518cb1264630f3",
+        "args": [
+          "source"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_05_closure_gate.py",
+      "line": 145,
+      "end": 146,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "9bfc9eb81157128b1a0c1b8f1661ae64ecefbe7a",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_05_closure_gate.py",
+      "line": 147,
+      "end": 148,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "9bfc9eb81157128b1a0c1b8f1661ae64ecefbe7a",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_05_session_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_05_session_audits.py",
+        "blob": "a4f311f3def365c955e859e1cfe878e3069309bc",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_05_session_audits.py",
+      "line": 269,
+      "end": 270,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "a4f311f3def365c955e859e1cfe878e3069309bc",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_05_session_audits.py",
+      "line": 271,
+      "end": 272,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "a4f311f3def365c955e859e1cfe878e3069309bc",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_04_contextual_login_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_04_contextual_login_audits.py",
+        "blob": "13b1fd964c26776c407058f6555be78530127730",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_06_closure_gate.py",
+      "line": 161,
+      "end": 162,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "f014a25a860d758ee412e668c9384a59b39c6874",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_06_closure_gate.py",
+      "line": 163,
+      "end": 164,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "f014a25a860d758ee412e668c9384a59b39c6874",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_06_recovery_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_06_recovery_audits.py",
+        "blob": "b229ff9e615f1513baf2e1dc461716ca9b535e9e",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_06_recovery_audits.py",
+      "line": 270,
+      "end": 271,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "b229ff9e615f1513baf2e1dc461716ca9b535e9e",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_06_recovery_audits.py",
+      "line": 272,
+      "end": 273,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "b229ff9e615f1513baf2e1dc461716ca9b535e9e",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_05_session_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_05_session_audits.py",
+        "blob": "a4f311f3def365c955e859e1cfe878e3069309bc",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_07_closure_gate.py",
+      "line": 181,
+      "end": 182,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "9be381b0e9edac30dff949cd10149e0a9000c2b1",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_07_closure_gate.py",
+      "line": 183,
+      "end": 184,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "9be381b0e9edac30dff949cd10149e0a9000c2b1",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_07_mailbox_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_07_mailbox_audits.py",
+        "blob": "183fb75a5d4259f9bf54c2da693e5a0710cef00b",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_07_mailbox_audits.py",
+      "line": 326,
+      "end": 327,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "183fb75a5d4259f9bf54c2da693e5a0710cef00b",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_07_mailbox_audits.py",
+      "line": 328,
+      "end": 329,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "183fb75a5d4259f9bf54c2da693e5a0710cef00b",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_06_recovery_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_06_recovery_audits.py",
+        "blob": "b229ff9e615f1513baf2e1dc461716ca9b535e9e",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_08_closure_gate.py",
+      "line": 178,
+      "end": 179,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "1230da4dc731c7a7096a23c380e1262cc0bf3147",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_08_closure_gate.py",
+      "line": 180,
+      "end": 181,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "1230da4dc731c7a7096a23c380e1262cc0bf3147",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_08_mfa_crypto_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_08_mfa_crypto_audits.py",
+        "blob": "07971315d987eebf2f017b49e6430d9fcbaa26ad",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_08_closure_gate.py",
+      "line": 182,
+      "end": 183,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "1230da4dc731c7a7096a23c380e1262cc0bf3147",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_08_mfa_integration_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_08_mfa_integration_audits.py",
+        "blob": "fd1b261d45de626d2e9e0f5c1b0912de83f3ac45",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_08_mfa_crypto_audits.py",
+      "line": 194,
+      "end": 195,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "07971315d987eebf2f017b49e6430d9fcbaa26ad",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_08_mfa_crypto_audits.py",
+      "line": 196,
+      "end": 197,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "07971315d987eebf2f017b49e6430d9fcbaa26ad",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_07_mailbox_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_07_mailbox_audits.py",
+        "blob": "183fb75a5d4259f9bf54c2da693e5a0710cef00b",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_08_mfa_integration_audits.py",
+      "line": 169,
+      "end": 170,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "fd1b261d45de626d2e9e0f5c1b0912de83f3ac45",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_08_mfa_integration_audits.py",
+      "line": 171,
+      "end": 172,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "fd1b261d45de626d2e9e0f5c1b0912de83f3ac45",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_07_mailbox_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_07_mailbox_audits.py",
+        "blob": "183fb75a5d4259f9bf54c2da693e5a0710cef00b",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_09_closure_gate.py",
+      "line": 131,
+      "end": 131,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "5541d00a2b91a76658d84ec7dadba296ac203546",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_09_closure_gate.py",
+      "line": 132,
+      "end": 132,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "5541d00a2b91a76658d84ec7dadba296ac203546",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_09_profile_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_09_profile_audits.py",
+        "blob": "4691538b54425a1208642cb95974b5944ace68b1",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_09_profile_audits.py",
+      "line": 166,
+      "end": 167,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "4691538b54425a1208642cb95974b5944ace68b1",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_09_profile_audits.py",
+      "line": 168,
+      "end": 169,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "4691538b54425a1208642cb95974b5944ace68b1",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_08_mfa_crypto_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_08_mfa_crypto_audits.py",
+        "blob": "07971315d987eebf2f017b49e6430d9fcbaa26ad",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_10_closure_gate.py",
+      "line": 152,
+      "end": 153,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "8dd4093138b81104bed8ddbbfc079f9fce0fcb05",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_10_closure_gate.py",
+      "line": 154,
+      "end": 155,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "8dd4093138b81104bed8ddbbfc079f9fce0fcb05",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_10_rate_limit_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_10_rate_limit_audits.py",
+        "blob": "4e9f831e92e9a964b90a8c0397d13e52dc370577",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_10_rate_limit_audits.py",
+      "line": 202,
+      "end": 203,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "4e9f831e92e9a964b90a8c0397d13e52dc370577",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_10_rate_limit_audits.py",
+      "line": 204,
+      "end": 205,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "4e9f831e92e9a964b90a8c0397d13e52dc370577",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_09_profile_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_09_profile_audits.py",
+        "blob": "4691538b54425a1208642cb95974b5944ace68b1",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_11_closure_gate.py",
+      "line": 131,
+      "end": 132,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "bfb5c7a645e130a79982a3ba2921934eb9f0623c",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/master_source_guard.py",
+        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "args": [
+          "--self-test"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_11_closure_gate.py",
+      "line": 133,
+      "end": 134,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "bfb5c7a645e130a79982a3ba2921934eb9f0623c",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_11_integral_audits.py con argumento literal A, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_11_integral_audits.py",
+        "blob": "6a3bb20c7f9fc42fee94eb7a67b6ff0c2c04ce02",
+        "args": [
+          "A"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_11_closure_gate.py",
+      "line": 154,
+      "end": 155,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "bfb5c7a645e130a79982a3ba2921934eb9f0623c",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_11_integral_audits.py con argumento literal B, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/c05_11_integral_audits.py",
+        "blob": "6a3bb20c7f9fc42fee94eb7a67b6ff0c2c04ce02",
+        "args": [
+          "B"
+        ]
+      }
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c05_sha1_exclusive_audits.py",
+      "line": 190,
+      "end": 190,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "522ab771cef213d5ff202b0ee8a6b325a14a08e3",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/validate_foundation.py sin argumentos adicionales, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
+      "dependency": {
+        "path": "qa/validate_foundation.py",
+        "blob": "de777832075d817c266e4f0d673757679265ddc8",
+        "args": []
+      }
     }
-  ]
+  ],
+  "qaSourceRun": 48944929443
 }
