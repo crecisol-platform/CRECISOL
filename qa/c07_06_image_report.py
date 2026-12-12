@@ -13,9 +13,10 @@ import re
 import sys
 from pathlib import Path
 
+from c07_06_image_schema import SEVERITIES, token, require_schema, schema_failure
+
 VERSION = '0.77.0'
 SCANNER = 'ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
-SEVERITIES = ('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}\Z')
 REFERENCE = re.compile(r'[a-z0-9][a-z0-9._/-]+@sha256:[0-9a-f]{64}\Z')
 
@@ -36,10 +37,6 @@ def digest(value):
     return isinstance(value, str) and DIGEST.fullmatch(value) is not None
 
 
-def token(value):
-    return isinstance(value, str) and 0 < len(value) <= 1024 and all(32 <= ord(c) < 127 for c in value)
-
-
 def unique_object(pairs):
     result = {}
     for k, v in pairs:
@@ -48,9 +45,13 @@ def unique_object(pairs):
     return result
 
 
+def reject_constant(_):
+    raise ValueError('nonstandard JSON constant')
+
+
 def load(raw):
     need(len(raw) <= 64 * 1024 * 1024, 'report too large')
-    return json.loads(raw, object_pairs_hook=unique_object)
+    return json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_constant)
 
 
 def versions(pkg):
@@ -66,6 +67,7 @@ def versions(pkg):
 
 def reconcile(raw, receipt):
     report = load(raw)
+    require_schema(report, receipt)
     need(receipt['scanner'] == SCANNER and receipt['version'] == VERSION and receipt['exit_status'] == 0, 'scanner provenance or status')
     need(receipt['report_sha256'] == hashlib.sha256(raw).hexdigest(), 'report hash mismatch')
     reference = receipt['reference']
@@ -168,6 +170,11 @@ def self_test():
         lambda r,e: r['Results'][0]['Vulnerabilities'][0].update(PkgName='other'),
         lambda r,e: r['Results'][0]['Vulnerabilities'][0].update(InstalledVersion='9'),
         lambda r,e: r['Results'][0]['Vulnerabilities'][0].update(Severity='NONE'),
+        lambda r,e: r['Metadata'].pop('OS'),
+        lambda r,e: r['Results'][0]['Packages'][0].pop('Version'),
+        lambda r,e: r['Results'][0]['Packages'][0].pop('Name'),
+        lambda r,e: r['Results'][0]['Vulnerabilities'][0].pop('Severity'),
+        lambda r,e: e.update(exit_status=False),
     ]
     for mutate in mutations:
         r,e = deepcopy(hit),deepcopy(receipt)
@@ -175,11 +182,24 @@ def self_test():
         try: check(r,e)
         except ValueError: continue
         raise AssertionError('unsafe report accepted')
-    for fn in [lambda: check(hash_ok=False), lambda: load(b'{"a":1,"a":2}')]:
+    invalid = [lambda: check(hash_ok=False), lambda: load(b'{"a":1,"a":2}'),
+               lambda: load(b'{"a":NaN}'), lambda: load(b'{"a":Infinity}'),
+               lambda: load(b'{"a":-Infinity}')]
+    for fn in invalid:
         try: fn()
         except ValueError: continue
         raise AssertionError('unsafe report accepted')
-    print(f'PASS C07-06 I03 image report: {len(mutations)+6} controls; synthetic reports only')
+    missing = deepcopy(hit)
+    missing['Results'][0]['Packages'].append({'Name':'PRIVATE-CONTENT'})
+    del missing['Results'][0]['Packages'][0]['Version']
+    try: check(missing)
+    except ValueError as error:
+        evidence = schema_failure(error)
+        assert evidence['issues'] == {'report.Results[].Packages[].Version:missing':2}
+        assert evidence['unverified_package_records'] == 2 and evidence['unverified_reported_counts']['HIGH'] == 1
+        assert 'PRIVATE-CONTENT' not in json.dumps(evidence)
+    else: raise AssertionError('incomplete package evidence accepted')
+    print(f'PASS C07-06 I03 image report: {len(mutations)+len(invalid)+5} controls; synthetic reports only')
 
 
 if __name__ == '__main__':
@@ -191,6 +211,7 @@ if __name__ == '__main__':
             result = reconcile(Path(sys.argv[2]).read_bytes(), load(Path(sys.argv[3]).read_bytes()))
             print(json.dumps(result, ensure_ascii=True, sort_keys=True))
             need(not result['findings'], 'untriaged image vulnerabilities')
-    except Exception:
-        print('C07-06 I03 image report NO-GO: incomplete, mismatched or untriaged evidence', file=sys.stderr)
+    except Exception as error:
+        evidence = schema_failure(error)
+        print('C07-06 I03 image report NO-GO: ' + (json.dumps(evidence, sort_keys=True) if evidence else 'incomplete, mismatched or untriaged evidence'), file=sys.stderr)
         sys.exit(1)

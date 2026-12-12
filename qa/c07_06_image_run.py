@@ -16,6 +16,7 @@ import io
 from c07_06_image_inventory import inventory
 from c07_06_image_review import reconcile_inventory
 from c07_06_image_layer import hash_layer, failure_record, MAX_EXPANDED
+from c07_06_image_schema import schema_failure
 from c07_06_image_report import SCANNER, VERSION, digest, need, load, reconcile, stamp
 
 MYSQL = 'docker.io/library/mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902'
@@ -237,7 +238,7 @@ def collect(root, work):
                 print('C07-06 I03 vulnerability ' + json.dumps({'reference': ref, **finding}, ensure_ascii=True), flush=True)
         except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, tarfile.TarError) as error:
             failures.append(ref)
-            print('C07-06 I03 image NO-GO ' + json.dumps({'reference':ref, **failure_record(stage,error)}, sort_keys=True), flush=True)
+            print('C07-06 I03 image NO-GO ' + json.dumps({'reference':ref, **failure_record(stage,error), **schema_failure(error)}, sort_keys=True), flush=True)
         finally:
             (folder / 'image.tar').unlink(missing_ok=True)
     findings = sum(len(x['findings']) for x in all_results)
