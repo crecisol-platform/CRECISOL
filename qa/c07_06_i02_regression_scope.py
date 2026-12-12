@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""C07-06 I02 exact successor scope and immutable historical regression replay."""
+from functools import lru_cache
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = '9071c84f3d2927a6d2f80e1d5ef5917a2a67aaef'
+TREE = 'fa7bf9172f23524ebea94f5bb0b124092d212714'
+I19_CANDIDATE = '8a7d6cb1bf93b1c8b30f9c5cd9e90455b78a6e17'
+I19_MERGE = 'c28b1d66ae8daf47e70a2d300e94ccc003bbc17c'
+I19_TREE = '268516d0a7b43b74c330541a42b1395f744cfd4c'
+MARKER = 'docs/c07/C07_06_I02_SAST.md'
+DIRECT = ('qa/c06_02_role_model_audit.py', 'qa/c06_03_context_audits.py',
+          'qa/c06_04_abac_audits.py', 'qa/c06_05_stepup_audits.py')
+SCOPES = ('qa/c06_06_exceptional_scope.py', 'qa/c06_07_privacy_scope.py',
+          'qa/c06_08_query_scope.py', 'qa/c06_09_delivery_scope.py', 'qa/c06_10_offensive_scope.py')
+PRIVACY = 'qa/c06_07_privacy_audits.py'
+DELEGATION = 'qa/c06_11_delegated_role_scope.py'
+COMMENT = '    # Explicit sequential successor: preserve every other historical audit.\n'
+DISPATCH = '    if "' + MARKER + '" in changed:\n        from c07_06_i02_regression_scope import require_current_paths\n        return require_current_paths(changed)\n'
+DELEGATION_DISPATCH = DISPATCH.replace('changed', 'paths')
+HISTORY = 'def reviewed_c07_successor_history():\n'
+HISTORY_ROUTE = ('    if (ROOT/"' + MARKER + '").is_file():\n'
+                 '        from c07_06_i02_regression_scope import verify_historical_i19\n'
+                 '        verify_historical_i19()\n'
+                 '        return "e54ef0d837958555445198f1e802382ddbc73652"\n')
+OLD_MAIN = ('    need(os.environ.get("GITHUB_EVENT_NAME")=="pull_request" and os.environ.get("GITHUB_BASE_REF")=="dev","only draft candidate PR to dev")\n'
+            '    paths=git("diff","--name-only",BASE,end).splitlines()\n'
+            '    require_exact(paths)\n'
+            '    pr_paths=require_exact(git("diff","--name-only","origin/dev...HEAD").splitlines())\n')
+NEW_MAIN = ('    paths=git("diff","--name-only",BASE,end).splitlines()\n'
+            '    require_exact(paths)\n'
+            '    if (ROOT/"' + MARKER + '").is_file():\n'
+            '        from c07_06_i02_regression_scope import current_paths\n'
+            '        pr_paths=require_exact(current_paths())\n'
+            '    else:\n'
+            '        need(os.environ.get("GITHUB_EVENT_NAME")=="pull_request" and os.environ.get("GITHUB_BASE_REF")=="dev","only draft candidate PR to dev")\n'
+            '        pr_paths=require_exact(git("diff","--name-only","origin/dev...HEAD").splitlines())\n')
+OLD_ROLE = '    current=(ROOT/"qa/c06_02_role_model_audit.py").read_text(encoding="utf-8").strip()\n'
+NEW_ROLE = ('    if (ROOT/"' + MARKER + '").is_file():\n'
+            '        from c07_06_i02_regression_scope import historical_route_text\n'
+            '        current=historical_route_text("qa/c06_02_role_model_audit.py").strip()\n'
+            '    else:\n        ' + OLD_ROLE.lstrip())
+PRIVACY_END = '"docs/c06/C06_10_ESPECIFICACION.md","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md")) else "HEAD"'
+ROUTES = {**{p: ((COMMENT, COMMENT + DISPATCH),) for p in DIRECT},
+          **{p: (('def require_exact(changed):\n', 'def require_exact(changed):\n' + DISPATCH),) for p in SCOPES},
+          PRIVACY: ((PRIVACY_END, PRIVACY_END.replace(')) else', ',"' + MARKER + '")) else')),),
+          DELEGATION: (('def require_exact(paths):\n', 'def require_exact(paths):\n' + DELEGATION_DISPATCH),
+                       (HISTORY, HISTORY + HISTORY_ROUTE), (OLD_MAIN, NEW_MAIN), (OLD_ROLE, NEW_ROLE))}
+MODIFIED = frozenset((*ROUTES, '.github/workflows/c05-institutional-ui-audits.yml',
+                      'qa/c05_local_persistent.mjs', 'qa/c05_operational_flow_e2e.mjs'))
+ADDED = frozenset(('.github/workflows/c07-06-sast.yml', MARKER, 'docs/c07/C07_06_I02_TRIAGE.json',
+                   'qa/c07_06_mailbox_guard.mjs', 'qa/c07_06_mailbox_guard.test.mjs',
+                   'qa/c07_06_preview_guard.mjs', 'qa/c07_06_preview_guard.test.mjs',
+                   'qa/c07_06_sast.mjs', 'qa/c07_06_sast_engine.mjs', 'qa/c07_06_sast_native.py',
+                   'qa/c07_06_sast_report.mjs', 'qa/c07_06_sast_triage.mjs',
+                   'qa/c07_06_i02_regression_scope.py'))
+EXPECTED = {**dict.fromkeys(MODIFIED, 'M'), **dict.fromkeys(ADDED, 'A')}
+
+
+def need(ok, reason):
+    if not ok:
+        raise AssertionError('C07-06 I02 regression scope NO-GO: ' + reason)
+
+
+def git(root, *args):
+    result = subprocess.run(['git', '-C', str(root), '-c', 'core.hooksPath=/dev/null', *args],
+                            capture_output=True, timeout=120, check=False)
+    need(result.returncode == 0, 'Git operation failed: ' + args[0])
+    return result.stdout
+
+
+def rev(root, ref):
+    return git(root, 'rev-parse', '--verify', ref).decode('ascii').strip()
+
+
+def delta(root, base):
+    raw = git(root, 'diff', '--name-status', '-z', '--no-renames', base, 'HEAD')
+    need(not raw or raw.endswith(b'\0'), 'invalid Git delta')
+    parts = raw.split(b'\0')[:-1]
+    need(len(parts) % 2 == 0, 'malformed Git delta')
+    result = {}
+    for offset in range(0, len(parts), 2):
+        state, path = parts[offset].decode('ascii'), parts[offset+1].decode('utf-8')
+        need(path not in result, 'duplicate Git delta')
+        result[path] = state
+    return result
+
+
+def transform(path, original):
+    for before, after in ROUTES[path]:
+        before, after = before.encode(), after.encode()
+        need(original.count(before) == 1, 'historic route anchor drift: ' + path)
+        original = original.replace(before, after, 1)
+    return original
+
+
+def verify_delta(root, base, tree, expected, env):
+    need(rev(root, base+'^{tree}') == tree and git(root, 'merge-base', base, 'HEAD').decode().strip() == base,
+         'wrong approved baseline')
+    event = env.get('GITHUB_EVENT_NAME')
+    head = rev(root, 'HEAD')
+    if event in ('pull_request', 'push'):
+        parents = git(root, 'rev-list', '--parents', '-n', '1', 'HEAD').decode().split()
+        need(len(parents) == 3 and parents[0] == head and parents[1] == base and
+             rev(root, 'HEAD^{tree}') == rev(root, parents[2]+'^{tree}'), 'candidate/merge tree drift')
+        need(env.get('GITHUB_SHA') == head, 'runner SHA mismatch')
+        if event == 'pull_request':
+            need(env.get('GITHUB_BASE_REF') == 'dev' and rev(root, 'origin/dev') == base, 'wrong PR base')
+        else:
+            need(env.get('GITHUB_REF') == 'refs/heads/dev', 'wrong push branch')
+    else:
+        need(event is None, 'unsupported event')
+    actual = delta(root, base)
+    need(actual == expected, 'exact current path/status drift')
+    for path, state in actual.items():
+        row = git(root, 'ls-tree', 'HEAD', '--', path).decode('utf-8').split('\t', 1)[0].split()
+        need(len(row) == 3 and row[0] in ('100644', '100755') and row[1] == 'blob', 'unsafe changed file mode')
+        if state == 'M':
+            old = git(root, 'ls-tree', base, '--', path).decode('utf-8').split('\t', 1)[0].split()
+            need(old[:2] == row[:2], 'changed existing file mode')
+    return sorted(actual)
+
+
+def current_paths():
+    paths = verify_delta(ROOT, BASE, TREE, EXPECTED, os.environ)
+    for path in ROUTES:
+        original = git(ROOT, 'show', BASE+':'+path)
+        expected = transform(path, original)
+        compile(expected, path, 'exec')
+        need(git(ROOT, 'show', 'HEAD:'+path) == expected and (ROOT/path).read_bytes() == expected,
+             'historical auditor changed beyond exact routing: ' + path)
+    return paths
+
+
+def require_current_paths(paths):
+    need(len(paths) == len(EXPECTED) and set(paths) == set(EXPECTED), 'exact successor paths')
+    need(set(current_paths()) == set(paths), 'caller/current scope mismatch')
+    return paths
+
+
+def historical_route_text(path):
+    need(path in ROUTES, 'unapproved historical route request')
+    current_paths()
+    return git(ROOT, 'show', BASE+':'+path).decode('utf-8')
+
+
+def replay(root, candidate, merge, tree, base, audit):
+    need(git(root, 'merge-base', merge, base).decode().strip() == merge and
+         rev(root, merge+'^2') == candidate and rev(root, merge+'^{tree}') == tree and
+         rev(root, candidate+'^{tree}') == tree, 'historical candidate/integration identity mismatch')
+    env = os.environ.copy()
+    for name in ('GITHUB_EVENT_NAME', 'GITHUB_BASE_REF', 'GITHUB_HEAD_REF', 'GITHUB_REF', 'GITHUB_SHA'):
+        env.pop(name, None)
+    with tempfile.TemporaryDirectory(prefix='crecisol-i02-history-') as tmp:
+        checkout = Path(tmp)/'tree'
+        git(root, 'worktree', 'add', '--detach', str(checkout), candidate)
+        try:
+            need(rev(checkout, 'HEAD') == candidate and rev(checkout, 'HEAD^{tree}') == tree,
+                 'historical checkout mismatch')
+            result = subprocess.run([sys.executable, str(checkout/audit), 'C'], cwd=checkout, env=env,
+                                    timeout=360, check=False)
+            need(result.returncode == 0, 'historical replay failed')
+        finally:
+            git(root, 'worktree', 'remove', '--force', str(checkout))
+
+
+@lru_cache(maxsize=1)
+def replay_i19():
+    replay(ROOT, I19_CANDIDATE, I19_MERGE, I19_TREE, BASE, 'qa/c07_03_i19_scope.py')
+
+
+def verify_historical_i19():
+    current_paths()
+    for path in ('frontend/src', 'backend/src', 'database/migrations', 'database/operations',
+                 'frontend/package.json', 'frontend/package-lock.json', 'docs/MASTER_REFERENCE.md',
+                 'docs/CRECISOL_DOCUMENTO_MAESTRO_UNICO.docx', 'docs/CRECISOL_DOCUMENTO_MAESTRO_UNICO.pdf',
+                 'qa/c07_03_i19_scope.py'):
+        need(rev(ROOT, I19_MERGE+':'+path) == rev(ROOT, BASE+':'+path) == rev(ROOT, 'HEAD:'+path),
+             'protected historical source drift: ' + path)
+    replay_i19()
+    print('PASS C07-06 I02: exact current QA scope and original I19/I16 historical replay', flush=True)
+
+
+def self_test():
+    count = 0
+    def check(ok):
+        nonlocal count
+        need(ok, 'self-test assertion'); count += 1
+    def reject(fn):
+        nonlocal count
+        try:
+            fn()
+        except AssertionError:
+            count += 1; return
+        raise AssertionError('hostile scope accepted')
+    for path, pairs in ROUTES.items():
+        raw = ''.join(old for old, _ in pairs).encode()
+        check(transform(path, raw) == ''.join(new for _, new in pairs).encode())
+        reject(lambda: transform(path, b'unexpected'))
+    reject(lambda: require_current_paths([]))
+    reject(lambda: require_current_paths([*EXPECTED, next(iter(EXPECTED))]))
+    reject(lambda: require_current_paths([*EXPECTED, 'backend/src/unreviewed.cs']))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        git(root, 'init', '-q', '-b', 'dev')
+        git(root, 'config', 'user.name', 'Fixture'); git(root, 'config', 'user.email', 'fixture@example.test')
+        (root/'qa').mkdir(); (root/'qa/audit.py').write_text('import os,sys\nassert sys.argv[1:]==["C"] and "GITHUB_EVENT_NAME" not in os.environ\n')
+        (root/'a').write_text('old'); git(root, 'add', '.'); git(root, 'commit', '-qm', 'base')
+        base = rev(root, 'HEAD'); tree = rev(root, 'HEAD^{tree}')
+        git(root, 'branch', 'origin/dev', base); git(root, 'checkout', '-qb', 'feature')
+        (root/'a').write_text('new'); (root/'b').write_text('added')
+        git(root, 'add', '.'); git(root, 'commit', '-qm', 'candidate')
+        candidate = rev(root, 'HEAD'); candidate_tree = rev(root, 'HEAD^{tree}')
+        expected = {'a':'M', 'b':'A'}
+        check(verify_delta(root, base, tree, expected, {}) == ['a','b'])
+        reject(lambda: verify_delta(root, base, tree, {'a':'M'}, {}))
+        reject(lambda: verify_delta(root, base, tree, {'a':'A','b':'A'}, {}))
+        reject(lambda: verify_delta(root, base, '0'*40, expected, {}))
+        reject(lambda: verify_delta(root, base, tree, expected, {'GITHUB_EVENT_NAME':'workflow_dispatch'}))
+        git(root, 'checkout', '-q', 'dev'); git(root, 'merge', '--no-ff', '-qm', 'merge', 'feature')
+        merge = rev(root, 'HEAD'); pr = {'GITHUB_EVENT_NAME':'pull_request','GITHUB_BASE_REF':'dev','GITHUB_SHA':merge}
+        post = {'GITHUB_EVENT_NAME':'push','GITHUB_REF':'refs/heads/dev','GITHUB_SHA':merge}
+        check(verify_delta(root, base, tree, expected, pr) == ['a','b'])
+        check(verify_delta(root, base, tree, expected, post) == ['a','b'])
+        reject(lambda: verify_delta(root, base, tree, expected, {**pr,'GITHUB_BASE_REF':'main'}))
+        reject(lambda: verify_delta(root, base, tree, expected, {**post,'GITHUB_REF':'refs/heads/main'}))
+        reject(lambda: verify_delta(root, base, tree, expected, {**pr,'GITHUB_SHA':candidate}))
+        replay(root, candidate, merge, candidate_tree, merge, 'qa/audit.py')
+        check(git(root, 'worktree', 'list', '--porcelain').count(b'worktree ') == 1)
+        reject(lambda: replay(root, candidate, merge, '0'*40, merge, 'qa/audit.py'))
+        reject(lambda: replay(root, candidate, merge, candidate_tree, merge, 'qa/missing.py'))
+        check(git(root, 'worktree', 'list', '--porcelain').count(b'worktree ') == 1)
+        (root/'c').write_text('unexpected'); git(root, 'add', '.'); git(root, 'commit', '-qm', 'extra')
+        reject(lambda: verify_delta(root, base, tree, expected, {}))
+    print(f'PASS C07-06 I02 regression scope: {count} controls; real Git fixtures and historical replay')
+
+
+if __name__ == '__main__':
+    need(sys.argv[1:] in (['--self-test'], ['--current']), 'invalid mode')
+    if sys.argv[1:] == ['--self-test']:
+        self_test()
+    else:
+        print('PASS C07-06 I02 exact current scope: '+str(len(current_paths())))

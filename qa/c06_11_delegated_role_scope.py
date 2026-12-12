@@ -112,6 +112,9 @@ def verify_successor_context_mutations(client):
 
 
 def require_exact(paths):
+    if "docs/c07/C07_06_I02_SAST.md" in paths:
+        from c07_06_i02_regression_scope import require_current_paths
+        return require_current_paths(paths)
     if "docs/c07/C07_03_I19_CUOTAS_Y_DEPENDENCIA.md" in paths:
         from c07_03_i19_scope import require_current_paths
         require_current_paths(paths)
@@ -709,6 +712,10 @@ PATHS=PATHS | {"backend/src/Crecisol.Infrastructure/Authorization/MySqlC06RootGo
 HISTORICAL_EDITS["backend/src/Crecisol.Infrastructure/Identity/MySqlOperationalIdentityFlow.cs"].extend([["    private async Task<OperationalIdentityResult> ExecuteCoreAsync(OperationalIdentityRequest request, CancellationToken ct)\n    {\n        await using var db = new MySqlConnection(dsn);","    private async Task<OperationalIdentityResult> ExecuteCoreAsync(OperationalIdentityRequest request, CancellationToken ct)\n    {\n        // Separate opt-in root composition; ordinary runtime principals cannot\n        // enter it and the dedicated root principal cannot enter ordinary C05.\n        if(request.Operation.StartsWith(\"platform/root-governance/\",StringComparison.Ordinal))\n            return await C06RootGovernance(request,ct);\n        if(rootGovernanceKeys is not null)return new(false);\n        await using var db = new MySqlConnection(dsn);"],["        photoRestrictionKeys?.Dispose();","        photoRestrictionKeys?.Dispose();\n        DisposeRootGovernanceKeys();"]])
 
 def reviewed_c07_successor_history():
+    if (ROOT/"docs/c07/C07_06_I02_SAST.md").is_file():
+        from c07_06_i02_regression_scope import verify_historical_i19
+        verify_historical_i19()
+        return "e54ef0d837958555445198f1e802382ddbc73652"
     if (ROOT/"docs/c07/C07_03_I19_CUOTAS_Y_DEPENDENCIA.md").is_file():
         from c07_03_i19_scope import verify_current, verify_historical_i16
         verify_current("C")
@@ -739,10 +746,14 @@ def main():
     historical_product_end()
     end=reviewed_c07_successor_history()
     need(subprocess.run(["git","merge-base","--is-ancestor",BASE,end],cwd=ROOT).returncode==0,"missing verified base")
-    need(os.environ.get("GITHUB_EVENT_NAME")=="pull_request" and os.environ.get("GITHUB_BASE_REF")=="dev","only draft candidate PR to dev")
     paths=git("diff","--name-only",BASE,end).splitlines()
     require_exact(paths)
-    pr_paths=require_exact(git("diff","--name-only","origin/dev...HEAD").splitlines())
+    if (ROOT/"docs/c07/C07_06_I02_SAST.md").is_file():
+        from c07_06_i02_regression_scope import current_paths
+        pr_paths=require_exact(current_paths())
+    else:
+        need(os.environ.get("GITHUB_EVENT_NAME")=="pull_request" and os.environ.get("GITHUB_BASE_REF")=="dev","only draft candidate PR to dev")
+        pr_paths=require_exact(git("diff","--name-only","origin/dev...HEAD").splitlines())
     if frozenset(pr_paths)!=PATHS:
         for attack in (pr_paths[:-1],pr_paths+[pr_paths[0]],pr_paths+["backend/src/unreviewed.cs"],
                        pr_paths+["database/migrations/unreviewed.sql"]):
@@ -763,7 +774,11 @@ def main():
     # The successor router itself must be the only permitted change to the
     # legacy auditor. Compare against the ratified version, not markers.
     old=git("show",BASE+":qa/c06_02_role_model_audit.py")
-    current=(ROOT/"qa/c06_02_role_model_audit.py").read_text(encoding="utf-8").strip()
+    if (ROOT/"docs/c07/C07_06_I02_SAST.md").is_file():
+        from c07_06_i02_regression_scope import historical_route_text
+        current=historical_route_text("qa/c06_02_role_model_audit.py").strip()
+    else:
+        current=(ROOT/"qa/c06_02_role_model_audit.py").read_text(encoding="utf-8").strip()
     marker='    # Explicit sequential successor: preserve every other historical audit.'
     insertion='    if "docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md" in changed:\n        from c06_11_delegated_role_scope import require_exact\n        require_exact(changed)\n        return changed\n'
     need(old.count(marker)==1 and current==old.replace(marker,marker+"\n"+insertion.rstrip("\n")),
