@@ -25,6 +25,7 @@ import { verifyScopedQueries, verifyBrowserScopedPages } from './c06_08_query_ch
 import { verifyDeliveryBoundary, verifyPrivateReference } from './c06_09_delivery_checks.mjs';
 import { verifyAuthorizationMatrix, verifySameTenantObjects, verifyBrowserDenial } from './c06_10_offensive_checks.mjs';
 import { randomUUID } from 'node:crypto';
+import { createPreviewMailboxHandler } from './c07_06_preview_guard.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 mkdirSync(path.join(root, '.cache'), { recursive: true });
@@ -345,24 +346,11 @@ try {
     writeFileSync(path.join(folder, 'access.md'), '\n## Operadores ficticios de identidad de plataforma\n\nLa consola está en la sección Personal autorizado de identidad CRECISOL. No son administradores productivos. TOTP: SHA1, seis dígitos, 30 segundos. Cada operador conserva su propia contraseña y semilla. Nunca uses estos datos fuera de este entorno.\n\n' + operators.map(o => `Correo: ${o.mailbox}\nContraseña: ${o.password}\nSemilla TOTP: ${o.seed}\nRespaldos de un uso: ${o.backups.join(' / ')}\n`).join('\n'), { flag: 'a', mode: 0o600 });
     writeFileSync(path.join(folder, 'access.md'), `\n## Recurso privado ficticio de reviewer\n\nAcepta primero las condiciones de prueba desde el portal.\nSucursal: ${branch}\nRecurso: ${resource}\nResultado autorizado: LOCAL-DEMO-PRIVATE-001\nLa autorización vence junto con la autoridad de prueba; no concede acceso a otro tenant o propietario.\n`, { flag: 'a', mode: 0o600 });
     writeFileSync(path.join(folder, 'access.md'), '\nLa membresía y los hosts ficticios duran siete días para permitir pruebas manuales del enfriamiento de 24 horas. Los permisos administrativos y del recurso privado duran solo ocho horas. El entorno termina al detenerlo, cerrar Docker o apagar el equipo.\n', { flag: 'a', mode: 0o600 });
-    const escape = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
     let stop;
     const stopped = new Promise(resolve => { stop = resolve; });
-    const mailbox = createServer((request, response) => {
-      response.setHeader('Cache-Control', 'no-store');
-      response.setHeader('Referrer-Policy', 'no-referrer');
-      response.setHeader('X-Content-Type-Options', 'nosniff');
-      if (request.headers.authorization !== 'Basic ' + Buffer.from('preview:' + previewKey).toString('base64')) {
-        response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="CRECISOL local preview"' }); response.end(); return;
-      }
-      if (request.headers['sec-fetch-site'] === 'cross-site' || (request.headers.origin && request.headers.origin !== 'http://127.0.0.1:8025')) {
-        response.writeHead(403); response.end(); return;
-      }
-      if (request.url === '/stop' && request.method === 'POST' && request.headers['content-type'] === 'application/json') {
-        response.end('Entorno local detenido.'); stop(); return;
-      }
-      if (request.url !== '/' || request.method !== 'GET') { response.writeHead(404); response.end(); return; }
-      const records = [...mails, ...notices].map(m => {
+    const mailbox = createServer(createPreviewMailboxHandler({
+      password: previewKey, mailboxPort: 8025, uiPort, stop,
+      receipts: () => [...mails, ...notices].map(m => {
         let id = '';
         if (!m.purpose) {
           for (const tenant of [A, B]) {
@@ -375,12 +363,10 @@ try {
             }
           }
         }
-        return `<tr><td>${escape(m.mailbox)}</td><td>${escape(m.purpose || 'REGISTRO')}</td><td>${escape(m.purpose ? '—' : id)}</td><td><code>${escape(m.token)}</code></td></tr>`;
-      }).join('');
-      const memberships = sql("SELECT CONCAT(BIN_TO_UUID(m.membership_id,0),' | ',m.membership_state,' | ',m.role_code) FROM c05_identity_membership m ORDER BY created_at_utc DESC");
-      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      response.end(`<!doctype html><html lang="es"><meta charset="utf-8"><title>CRECISOL — buzón local de prueba</title><style>body{font:16px system-ui;max-width:1000px;margin:2rem auto;padding:1rem}table{border-collapse:collapse}td,th{padding:.6rem;border:1px solid #aaa}code{overflow-wrap:anywhere}button,a{padding:.7rem}</style><h1>Buzón local protegido</h1><p>Solo datos ficticios. Este panel pertenece al arnés local, no al producto.</p><a href="/">Actualizar</a><a href="http://127.0.0.1:4200/cuenta">Abrir cuenta</a><h2>Mensajes SMTP recibidos</h2><table><tr><th>Destinatario</th><th>ID de confirmación de registro</th><th>Token / código</th></tr>${records}</table><h2>Membresías de prueba</h2><p>Estado 0: pendiente; 1: activa. Usa el ID en el formulario de aprobación del portal.</p><pre>${escape(memberships)}</pre><button id="stop">Detener entorno local</button><script>document.getElementById('stop').onclick=async()=>{await fetch('/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});document.body.textContent='Entorno detenido';}</script></html>`);
-    });
+        return { mailbox: m.mailbox, purpose: m.purpose, reference: id, token: m.token };
+      }),
+      memberships: () => sql("SELECT CONCAT(BIN_TO_UUID(m.membership_id,0),' | ',m.membership_state,' | ',m.role_code) FROM c05_identity_membership m ORDER BY created_at_utc DESC")
+    }));
     await new Promise(resolve => mailbox.listen(8025, '127.0.0.1', resolve));
     process.once('SIGTERM', stop); process.once('SIGINT', stop);
     console.log('PREVIEW READY frontend=127.0.0.1:4200 backend=127.0.0.1:5187 mailbox=127.0.0.1:8025 credentials=.cache/c05-preview/access.md');
