@@ -14,13 +14,15 @@ import tempfile
 import io
 
 from c07_06_image_inventory import inventory
+from c07_06_image_review import reconcile_inventory
 from c07_06_image_report import SCANNER, VERSION, digest, need, load, reconcile, stamp
 
 MYSQL = 'docker.io/library/mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902'
 SEMGREP = 'docker.io/semgrep/semgrep@sha256:fd7955367751400a1c38cda93a251b855bdf76fd11f6e14c3463b3b76f5ba2cc'
 MYSQL_CANDIDATE = 'docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1'
 MYSQL_CANDIDATE_ID = 'sha256:1e675fcd2f5817c01d4f8ec4546d34b4508fe7462e333a93ee9a79ef252e9280'
-APPROVED = {MYSQL, MYSQL_CANDIDATE, SEMGREP, SCANNER}
+SEMGREP_CANDIDATE = 'docker.io/semgrep/semgrep@sha256:5884bd496a9a72a5f30c6660970c19ee1925b2ef9df24b677ca579e8e2de6b8f'
+APPROVED = {MYSQL, MYSQL_CANDIDATE, SEMGREP, SEMGREP_CANDIDATE, SCANNER}
 PLATFORM = 'linux/amd64'
 ARTIFACT = '/scan/image.tar'
 DB_REPO = 'ghcr.io/aquasecurity/trivy-db:2'
@@ -61,7 +63,7 @@ def plan(inv):
         configs.extend({'path': p, **item} for item in row['config_candidates'])
     need(MYSQL in refs, 'no committed MySQL fixture reference found')
     # Also audit the scanner used in this run, explicitly rather than inferring it.
-    return sorted(refs | {SCANNER, MYSQL_CANDIDATE}), unknown, launches, configs
+    return sorted(refs | {SCANNER, MYSQL_CANDIDATE, SEMGREP_CANDIDATE}), unknown, launches, configs
 
 
 def image_identity(info, reference):
@@ -197,6 +199,11 @@ def collect(root, work):
     for label, items in [('reference', unknown), ('launch', launches), ('config', configs)]:
         for item in items:
             print('C07-06 I03 ' + label + ' candidate ' + json.dumps(item, ensure_ascii=True), flush=True)
+    review = reconcile_inventory(inv, load((root/'docs/c07/C07_06_I03_TRIAGE.json').read_bytes()))
+    need(len(review['reviewed']) + len(review['remaining']) == len(launches) + len(configs), 'candidate reconciliation mismatch')
+    print(f"C07-06 I03 inert lexical reconciliation reviewed={len(review['reviewed'])} remaining={len(review['remaining'])} not-reproduced={review['notReproduced']}", flush=True)
+    for item in review['reviewed']:
+        print('C07-06 I03 inert reviewed ' + json.dumps(item, sort_keys=True), flush=True)
     docker(['pull', '--platform', PLATFORM, SCANNER])
     scan_info = image_identity(json.loads(docker(['image', 'inspect', SCANNER]))[0], SCANNER)
     print('C07-06 I03 scanner image ID=' + scan_info['Id'], flush=True)
@@ -239,7 +246,7 @@ def collect(root, work):
     print(f'C07-06 I03 actual image evidence {len(all_results)}/{len(refs)} reconciled; vulnerabilities={findings}; failures={len(failures)}; review-sites={len(unknown)+len(launches)+len(configs)}', flush=True)
     need(not failures and len(all_results) == len(refs), 'incomplete actual image scan')
     print('C07-06 I03 MySQL comparison ' + json.dumps(compare_mysql(all_results), sort_keys=True), flush=True)
-    need(not findings and not unknown and not launches and not configs, 'untriaged image vulnerabilities or configuration candidates')
+    need(not findings and not unknown and not review['remaining'], 'untriaged image vulnerabilities or configuration candidates')
     print('PASS C07-06 I03 image and configuration gate', flush=True)
 
 
@@ -254,7 +261,7 @@ def self_test():
         raise AssertionError('unapproved reference accepted')
     sample = {'files': [{'path':'database/tests/fixture.sh','references':[{'state':'pinned','reference':'mysql:8.4@'+mysql,'location':'line:1'},{'state':'mutable','reference':'other:latest','location':'line:2'}],'launch_sites':[{'line':3,'state':'review-required'}],'config_candidates':[{'line':3,'rule':'privileged','state':'review-required'}]}]}
     refs, unknown, launches, configs = plan(sample)
-    assert refs == sorted([MYSQL, MYSQL_CANDIDATE, SCANNER]) and len(unknown) == len(launches) == len(configs) == 1
+    assert refs == sorted([MYSQL, MYSQL_CANDIDATE, SEMGREP_CANDIDATE, SCANNER]) and len(unknown) == len(launches) == len(configs) == 1
     layer = 'sha256:'+hashlib.sha256(b'fixture').hexdigest()
     config_raw = json.dumps({'os':'linux','architecture':'amd64','rootfs':{'type':'layers','diff_ids':[layer]}}).encode()
     ident = {'Os':'linux','Architecture':'amd64','Id':'sha256:'+hashlib.sha256(config_raw).hexdigest(),'RepoDigests':['mysql@'+mysql],'RootFS':{'Type':'layers','Layers':[layer]}}

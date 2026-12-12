@@ -1,0 +1,480 @@
+{
+  "schema": 1,
+  "sourceRun": 48947867740,
+  "job": 150547868540,
+  "sourceCommit": "d79ff14d0e789b7f2408fd8ca045e91c1a77cce0",
+  "policyBlobs": {
+    "qa/c07_06_image_config.py": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+    "qa/c07_06_image_inventory.py": "cc8f25a28a91285a94a2e99f9c9e0ed31118427d"
+  },
+  "entries": [
+    {
+      "path": "qa/c01_03_three_audits.py",
+      "category": "config",
+      "line": 64,
+      "rule": "empty-root-password",
+      "blob": "585b49a87cfba6b0669b746d53528d9f480e9c94",
+      "disposition": "inert-source-text",
+      "reason": "Aserción de texto sobre la configuración de laboratorio; no ejecuta el comando ni aprueba su configuración efectiva."
+    },
+    {
+      "path": "qa/c03_04_infrastructure_audits.py",
+      "category": "config",
+      "line": 100,
+      "rule": "host-network",
+      "blob": "82360e4f0c81da024fbd46b35c2cbda285aed8d9",
+      "disposition": "inert-source-text",
+      "reason": "Expresión regular que rechaza red host o publicación de puertos en el script inspeccionado."
+    },
+    {
+      "path": "qa/c03_04_infrastructure_audits.py",
+      "category": "config",
+      "line": 145,
+      "rule": "host-network",
+      "blob": "82360e4f0c81da024fbd46b35c2cbda285aed8d9",
+      "disposition": "inert-source-text",
+      "reason": "Mutación textual de una copia en memoria, entregada a invariant para exigir su rechazo."
+    },
+    {
+      "path": "qa/c03_10_integral_audits.py",
+      "category": "config",
+      "line": 79,
+      "rule": "host-network",
+      "blob": "0b5c29670925293a06e8d494fae4f49a0644ffd2",
+      "disposition": "inert-source-text",
+      "reason": "Mutación adversarial de texto en memoria, comprobada por invariant y no ejecutada."
+    },
+    {
+      "path": "qa/c04_01_mysql_startup_audits.py",
+      "category": "config",
+      "line": 39,
+      "rule": "privileged",
+      "blob": "a66b74c0f5efe92514c1ffe9fecf7c257ca075e4",
+      "disposition": "inert-source-text",
+      "reason": "Aserción negativa que exige ausencia de privilegios en el texto del script de laboratorio."
+    },
+    {
+      "path": "qa/c04_02_implementation_audits.py",
+      "category": "config",
+      "line": 162,
+      "rule": "privileged",
+      "blob": "15ae488e7517ce4197753d8308fb0612ec6b9925",
+      "disposition": "inert-source-text",
+      "reason": "Comprobación negativa de texto del runner, no configuración de ejecución."
+    },
+    {
+      "path": "qa/c04_02_preparation_audits.py",
+      "category": "config",
+      "line": 105,
+      "rule": "privileged",
+      "blob": "e62f75e8282390bd5a04a849f8de12e3f9271be4",
+      "disposition": "inert-source-text",
+      "reason": "Comprobación negativa de texto del runner, no configuración de ejecución."
+    },
+    {
+      "path": "qa/c04_08_lifecycle_audits.py",
+      "category": "config",
+      "line": 101,
+      "rule": "empty-root-password",
+      "blob": "ab6483d3f644005f6516b2a0c2491e9e5e0c1427",
+      "disposition": "inert-source-text",
+      "reason": "Aserción histórica sobre el contenido del script; el lanzamiento real se mantiene pendiente."
+    },
+    {
+      "path": "qa/c04_10_artifact_audits.py",
+      "category": "config",
+      "line": 146,
+      "rule": "empty-root-password",
+      "blob": "bd3022b1b4126164f69aa7f08e8815e319d40b78",
+      "disposition": "inert-source-text",
+      "reason": "Aserción histórica sobre texto del fixture; no se admite como prueba de seguridad del lanzamiento."
+    },
+    {
+      "path": "qa/c04_11_offensive_audits.py",
+      "category": "config",
+      "line": 63,
+      "rule": "empty-root-password",
+      "blob": "a1415c5239420ce923bc53e937f569d314553608",
+      "disposition": "inert-source-text",
+      "reason": "Marcador requerido por comprobación estática del SQL fixture; no ejecuta este texto."
+    },
+    {
+      "path": "qa/c07_03_i08_audit.py",
+      "category": "config",
+      "line": 142,
+      "rule": "host-network",
+      "blob": "41d685c74400db32a74f1d786b7031f449d6c3ae",
+      "disposition": "inert-source-text",
+      "reason": "Mutación textual en memoria pasada a verify_readiness y exigida como negativa."
+    },
+    {
+      "path": "qa/test_c03_09_local_baseline.py",
+      "category": "config",
+      "line": 45,
+      "rule": "docker-socket",
+      "blob": "11686c6de127b7403c93b20ba967586e74a4c3bf",
+      "disposition": "inert-source-text",
+      "reason": "Aserción de igualdad de una cadena de entorno en una prueba de safe_env; no conecta al socket."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 35,
+      "rule": "privileged",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 36,
+      "rule": "privileged",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 37,
+      "rule": "host-network",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 38,
+      "rule": "host-network",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 39,
+      "rule": "host-namespace",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 40,
+      "rule": "docker-socket",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 41,
+      "rule": "powerful-capability",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 42,
+      "rule": "unconfined",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 43,
+      "rule": "publish-all",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 44,
+      "rule": "non-loopback-publish",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 45,
+      "rule": "non-loopback-publish",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 46,
+      "rule": "empty-root-password",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 47,
+      "rule": "device-access",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "config",
+      "line": 56,
+      "rule": "privileged",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Cadena sintética consumida únicamente por discover dentro de self_test; ningún comando se ejecuta."
+    },
+    {
+      "path": "qa/c07_06_image_inventory.py",
+      "category": "config",
+      "line": 136,
+      "rule": "privileged",
+      "blob": "cc8f25a28a91285a94a2e99f9c9e0ed31118427d",
+      "disposition": "inert-source-text",
+      "reason": "Literal sintético entregado a inspect, comprobando detección y no ejecución."
+    },
+    {
+      "path": "qa/c03_04_infrastructure_audits.py",
+      "category": "launch",
+      "line": 94,
+      "rule": "launch",
+      "blob": "82360e4f0c81da024fbd46b35c2cbda285aed8d9",
+      "disposition": "inert-source-text",
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+    },
+    {
+      "path": "qa/c03_04_infrastructure_audits.py",
+      "category": "launch",
+      "line": 100,
+      "rule": "launch",
+      "blob": "82360e4f0c81da024fbd46b35c2cbda285aed8d9",
+      "disposition": "inert-source-text",
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+    },
+    {
+      "path": "qa/c04_03_contracts_audits.py",
+      "category": "launch",
+      "line": 135,
+      "rule": "launch",
+      "blob": "188f5077c6a53a5a50d72f153dbe26655967fba5",
+      "disposition": "inert-source-text",
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+    },
+    {
+      "path": "qa/c04_04_hosts_audits.py",
+      "category": "launch",
+      "line": 160,
+      "rule": "launch",
+      "blob": "e4afa669331300f43a1faa6bc27a91498a306784",
+      "disposition": "inert-source-text",
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+    },
+    {
+      "path": "qa/c04_05_identity_audits.py",
+      "category": "launch",
+      "line": 180,
+      "rule": "launch",
+      "blob": "f7f118b01666a8f7ae8256c919af9949b259c814",
+      "disposition": "inert-source-text",
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+    },
+    {
+      "path": "qa/c04_06_scope_audits.py",
+      "category": "launch",
+      "line": 214,
+      "rule": "launch",
+      "blob": "cc17a9d359c31a2d0b190354c79d3753eb8eec55",
+      "disposition": "inert-source-text",
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+    },
+    {
+      "path": "qa/c04_07_idempotency_audits.py",
+      "category": "launch",
+      "line": 259,
+      "rule": "launch",
+      "blob": "e7ce6c3b253cf513042bd58f8ef609c985115cf0",
+      "disposition": "inert-source-text",
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+    },
+    {
+      "path": "qa/c04_07_idempotency_audits.py",
+      "category": "launch",
+      "line": 262,
+      "rule": "launch",
+      "blob": "e7ce6c3b253cf513042bd58f8ef609c985115cf0",
+      "disposition": "inert-source-text",
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+    },
+    {
+      "path": "qa/c04_11_offensive_audits.py",
+      "category": "launch",
+      "line": 111,
+      "rule": "launch",
+      "blob": "a1415c5239420ce923bc53e937f569d314553608",
+      "disposition": "inert-source-text",
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+    },
+    {
+      "path": "qa/test_c03_09_local_suite_contract.py",
+      "category": "launch",
+      "line": 151,
+      "rule": "launch",
+      "blob": "f254600f352c2abf0d7390ecf81eb5cc1f900807",
+      "disposition": "inert-source-text",
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "launch",
+      "line": 35,
+      "rule": "launch",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Ejemplo literal entregado a discover en self_test; no se inicia ningún contenedor."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "launch",
+      "line": 38,
+      "rule": "launch",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Ejemplo literal entregado a discover en self_test; no se inicia ningún contenedor."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "launch",
+      "line": 39,
+      "rule": "launch",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Ejemplo literal entregado a discover en self_test; no se inicia ningún contenedor."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "launch",
+      "line": 40,
+      "rule": "launch",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Ejemplo literal entregado a discover en self_test; no se inicia ningún contenedor."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "launch",
+      "line": 41,
+      "rule": "launch",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Ejemplo literal entregado a discover en self_test; no se inicia ningún contenedor."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "launch",
+      "line": 43,
+      "rule": "launch",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Ejemplo literal entregado a discover en self_test; no se inicia ningún contenedor."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "launch",
+      "line": 44,
+      "rule": "launch",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Ejemplo literal entregado a discover en self_test; no se inicia ningún contenedor."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "launch",
+      "line": 45,
+      "rule": "launch",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Ejemplo literal entregado a discover en self_test; no se inicia ningún contenedor."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "launch",
+      "line": 46,
+      "rule": "launch",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Ejemplo literal entregado a discover en self_test; no se inicia ningún contenedor."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "launch",
+      "line": 47,
+      "rule": "launch",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Ejemplo literal entregado a discover en self_test; no se inicia ningún contenedor."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "launch",
+      "line": 53,
+      "rule": "launch",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Ejemplo literal entregado a discover en self_test; no se inicia ningún contenedor."
+    },
+    {
+      "path": "qa/c07_06_image_config.py",
+      "category": "launch",
+      "line": 54,
+      "rule": "launch",
+      "blob": "210fc95483eb0b5f1c3cf61c3981c0870713503a",
+      "disposition": "inert-source-text",
+      "reason": "Ejemplo literal entregado a discover en self_test; no se inicia ningún contenedor."
+    },
+    {
+      "path": "qa/c07_06_image_inventory.py",
+      "category": "launch",
+      "line": 134,
+      "rule": "launch",
+      "blob": "cc8f25a28a91285a94a2e99f9c9e0ed31118427d",
+      "disposition": "inert-source-text",
+      "reason": "Literal de script sintético entregado a inspect sin ejecución."
+    },
+    {
+      "path": "qa/c07_06_image_inventory.py",
+      "category": "launch",
+      "line": 136,
+      "rule": "launch",
+      "blob": "cc8f25a28a91285a94a2e99f9c9e0ed31118427d",
+      "disposition": "inert-source-text",
+      "reason": "Literal de script privilegiado entregado a inspect sin ejecución."
+    },
+    {
+      "path": "qa/c07_06_image_inventory.py",
+      "category": "launch",
+      "line": 155,
+      "rule": "launch",
+      "blob": "cc8f25a28a91285a94a2e99f9c9e0ed31118427d",
+      "disposition": "inert-source-text",
+      "reason": "Contenido inerte escrito a un archivo no versionado en repositorio Git temporal; no se ejecuta."
+    }
+  ]
+}

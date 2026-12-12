@@ -5,12 +5,14 @@ on:
     paths:
       - 'qa/c07_06_image_*.py'
       - 'docs/c07/C07_06_I03_PREPARACION.md'
+      - 'docs/c07/C07_06_I03_TRIAGE.json'
       - '.github/workflows/c07-06-images.yml'
   push:
     branches: [dev]
     paths:
       - 'qa/c07_06_image_*.py'
       - 'docs/c07/C07_06_I03_PREPARACION.md'
+      - 'docs/c07/C07_06_I03_TRIAGE.json'
       - '.github/workflows/c07-06-images.yml'
 permissions:
   contents: read
@@ -42,7 +44,7 @@ jobs:
           else
             exit 1
           fi
-          printf 'A\t.github/workflows/c07-06-images.yml\nA\tdocs/c07/C07_06_I03_PREPARACION.md\nA\tqa/c07_06_image_config.py\nA\tqa/c07_06_image_inventory.py\nA\tqa/c07_06_image_report.py\nA\tqa/c07_06_image_run.py\n' > "$RUNNER_TEMP/i03-expected"
+          printf 'A\t.github/workflows/c07-06-images.yml\nA\tdocs/c07/C07_06_I03_PREPARACION.md\nA\tdocs/c07/C07_06_I03_TRIAGE.json\nA\tqa/c07_06_image_config.py\nA\tqa/c07_06_image_inventory.py\nA\tqa/c07_06_image_report.py\nA\tqa/c07_06_image_review.py\nA\tqa/c07_06_image_run.py\n' > "$RUNNER_TEMP/i03-expected"
           git diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/i03-delta"
           cmp "$RUNNER_TEMP/i03-expected" "$RUNNER_TEMP/i03-delta"
           test "$(git rev-parse HEAD:qa/c07_06_source_guard.py)" = d9aa98a073c7a5e8cba0affaeb0ca9e472a94d62
@@ -55,6 +57,7 @@ jobs:
           python3 -B qa/c07_06_image_inventory.py --self-test
           python3 -B qa/c07_06_image_config.py --self-test
           python3 -B qa/c07_06_image_report.py --self-test
+          python3 -B qa/c07_06_image_review.py --self-test
           python3 -B qa/c07_06_image_run.py --self-test
           python3 -B qa/c07_06_image_run.py --run | tee "$RUNNER_TEMP/i03-images.log"
           grep -Fx 'PASS C07-06 I03 image and configuration gate' "$RUNNER_TEMP/i03-images.log"
