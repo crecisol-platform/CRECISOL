@@ -18,7 +18,9 @@ from c07_06_image_report import SCANNER, VERSION, digest, need, load, reconcile,
 
 MYSQL = 'docker.io/library/mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902'
 SEMGREP = 'docker.io/semgrep/semgrep@sha256:fd7955367751400a1c38cda93a251b855bdf76fd11f6e14c3463b3b76f5ba2cc'
-APPROVED = {MYSQL, SEMGREP, SCANNER}
+MYSQL_CANDIDATE = 'docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1'
+MYSQL_CANDIDATE_ID = 'sha256:1e675fcd2f5817c01d4f8ec4546d34b4508fe7462e333a93ee9a79ef252e9280'
+APPROVED = {MYSQL, MYSQL_CANDIDATE, SEMGREP, SCANNER}
 PLATFORM = 'linux/amd64'
 ARTIFACT = '/scan/image.tar'
 DB_REPO = 'ghcr.io/aquasecurity/trivy-db:2'
@@ -59,11 +61,13 @@ def plan(inv):
         configs.extend({'path': p, **item} for item in row['config_candidates'])
     need(MYSQL in refs, 'no committed MySQL fixture reference found')
     # Also audit the scanner used in this run, explicitly rather than inferring it.
-    return sorted(refs | {SCANNER}), unknown, launches, configs
+    return sorted(refs | {SCANNER, MYSQL_CANDIDATE}), unknown, launches, configs
 
 
 def image_identity(info, reference):
     need(info['Os'] == 'linux' and info['Architecture'] == 'amd64' and digest(info['Id']), 'image platform or ID mismatch')
+    if reference == MYSQL_CANDIDATE:
+        need(info['Id'] == MYSQL_CANDIDATE_ID, 'candidate official image ID mismatch')
     raw_refs = info['RepoDigests']
     need(isinstance(raw_refs, list) and raw_refs, 'missing registry digest')
     matched = []
@@ -155,6 +159,26 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def compare_mysql(results):
+    """Same DB comparison, not a clearance or change to committed fixtures."""
+    matches = {ref: [x for x in results if x['reference'] == ref]
+               for ref in (MYSQL, MYSQL_CANDIDATE)}
+    need(all(len(items) == 1 for items in matches.values()), 'missing or duplicate MySQL comparison receipt')
+    old, candidate = (matches[ref][0] for ref in (MYSQL, MYSQL_CANDIDATE))
+    need(old['platform'] == candidate['platform'] == PLATFORM and
+         digest(old['database_digest']) and old['database_digest'] == candidate['database_digest'], 'incomparable MySQL scan evidence')
+    need(candidate['image_id'] == MYSQL_CANDIDATE_ID, 'comparison candidate identity mismatch')
+    def identities(report):
+        return {(f['class'], f['package'], f['id']) for f in report['findings']}
+    before, after = identities(old), identities(candidate)
+    return {'database_digest': old['database_digest'], 'old_reference': MYSQL,
+            'candidate_reference': MYSQL_CANDIDATE, 'old_records': len(old['findings']),
+            'candidate_records': len(candidate['findings']), 'old_counts': old['counts'],
+            'candidate_counts': candidate['counts'], 'package_advisories_not_reproduced': len(before-after),
+            'package_advisories_newly_reported': len(after-before),
+            'candidate_zero_reported': not candidate['findings'], 'migration_authorized': False}
+
+
 def collect(root, work):
     need(os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted' and os.environ.get('GITHUB_REPOSITORY') == 'crecisol-platform/CRECISOL', 'disposable CRECISOL runner required')
     need(not work.is_relative_to(root), 'work must be outside checkout')
@@ -214,6 +238,7 @@ def collect(root, work):
     findings = sum(len(x['findings']) for x in all_results)
     print(f'C07-06 I03 actual image evidence {len(all_results)}/{len(refs)} reconciled; vulnerabilities={findings}; failures={len(failures)}; review-sites={len(unknown)+len(launches)+len(configs)}', flush=True)
     need(not failures and len(all_results) == len(refs), 'incomplete actual image scan')
+    print('C07-06 I03 MySQL comparison ' + json.dumps(compare_mysql(all_results), sort_keys=True), flush=True)
     need(not findings and not unknown and not launches and not configs, 'untriaged image vulnerabilities or configuration candidates')
     print('PASS C07-06 I03 image and configuration gate', flush=True)
 
@@ -229,7 +254,7 @@ def self_test():
         raise AssertionError('unapproved reference accepted')
     sample = {'files': [{'path':'database/tests/fixture.sh','references':[{'state':'pinned','reference':'mysql:8.4@'+mysql,'location':'line:1'},{'state':'mutable','reference':'other:latest','location':'line:2'}],'launch_sites':[{'line':3,'state':'review-required'}],'config_candidates':[{'line':3,'rule':'privileged','state':'review-required'}]}]}
     refs, unknown, launches, configs = plan(sample)
-    assert refs == sorted([MYSQL, SCANNER]) and len(unknown) == len(launches) == len(configs) == 1
+    assert refs == sorted([MYSQL, MYSQL_CANDIDATE, SCANNER]) and len(unknown) == len(launches) == len(configs) == 1
     layer = 'sha256:'+hashlib.sha256(b'fixture').hexdigest()
     config_raw = json.dumps({'os':'linux','architecture':'amd64','rootfs':{'type':'layers','diff_ids':[layer]}}).encode()
     ident = {'Os':'linux','Architecture':'amd64','Id':'sha256:'+hashlib.sha256(config_raw).hexdigest(),'RepoDigests':['mysql@'+mysql],'RootFS':{'Type':'layers','Layers':[layer]}}
@@ -267,6 +292,27 @@ def self_test():
         (root/'db').mkdir();(root/'db/trivy.db').write_bytes(b'fixture');(root/'db/metadata.json').write_text('{"Version":2,"UpdatedAt":"2026-12-12T00:00:00Z","NextUpdate":"2026-12-12T12:00:00Z"}')
         assert db_identity(root)['digest']=='sha256:'+hashlib.sha256(b'fixture').hexdigest()
     print('PASS C07-06 I03 runner preflight: 23 controls; synthetic archives and command plans, no Docker')
+    candidate_ident = {**ident, 'Id': MYSQL_CANDIDATE_ID, 'RepoDigests': [MYSQL_CANDIDATE]}
+    assert image_identity(candidate_ident, MYSQL_CANDIDATE)['Id'] == MYSQL_CANDIDATE_ID
+    try: image_identity({**candidate_ident, 'Id': 'sha256:'+'f'*64}, MYSQL_CANDIDATE)
+    except ValueError: pass
+    else: raise AssertionError('candidate ID drift accepted')
+    def receipt(ref, findings, identity):
+        return {'reference': ref, 'image_id': identity, 'platform': PLATFORM,
+                'database_digest': 'sha256:'+'a'*64, 'findings': findings,
+                'counts': {'HIGH': len(findings)}}
+    issue = {'class': 'os-pkgs', 'package': 'fixture', 'id': 'CVE-FIXTURE'}
+    old = receipt(MYSQL, [issue], verified['Id'])
+    new = receipt(MYSQL_CANDIDATE, [], MYSQL_CANDIDATE_ID)
+    summary = compare_mysql([old, new])
+    assert summary['package_advisories_not_reproduced'] == 1 and summary['candidate_zero_reported'] and not summary['migration_authorized']
+    summary = compare_mysql([old, {**new, 'findings': [{**issue, 'id': 'OTHER'}]}])
+    assert summary['package_advisories_newly_reported'] == 1 and not summary['candidate_zero_reported']
+    for invalid in [[old], [old, new, new], [old, {**new, 'database_digest': 'sha256:'+'b'*64}], [old, {**new, 'platform': 'linux/arm64'}], [old, {**new, 'image_id': verified['Id']}]]:
+        try: compare_mysql(invalid)
+        except ValueError: continue
+        raise AssertionError('incomparable receipts accepted')
+    print('PASS C07-06 I03 replacement comparison: 9 controls; synthetic receipts, not actual scans')
 
 
 if __name__ == '__main__':

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reconcile Trivy 0.76.2 image JSON with a separately captured scan receipt.
+"""Reconcile Trivy 0.77.0 image JSON with a separately captured scan receipt.
 
 Preparation only: the caller must obtain the inspect and DB metadata from the
 isolated runner, validate the registry digest, and execute the pinned scanner.
@@ -13,8 +13,8 @@ import re
 import sys
 from pathlib import Path
 
-VERSION = '0.76.2'
-SCANNER = 'ghcr.io/aquasecurity/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb'
+VERSION = '0.77.0'
+SCANNER = 'ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
 SEVERITIES = ('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}\Z')
 REFERENCE = re.compile(r'[a-z0-9][a-z0-9._/-]+@sha256:[0-9a-f]{64}\Z')
