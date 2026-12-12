@@ -832,17 +832,24 @@
     {
       "rule": "dangerous-subprocess-use-audit",
       "path": "qa/c05_sha1_exclusive_audits.py",
-      "line": 190,
-      "end": 190,
+      "line": 193,
+      "end": 193,
       "severity": "ERROR",
       "group": "qa-fixture",
-      "blob": "522ab771cef213d5ff202b0ee8a6b325a14a08e3",
+      "blob": "6623ae959b9af94e57b9a6e3c1bab13606e44c10",
       "disposition": "reviewed-nonissue",
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/validate_foundation.py sin argumentos adicionales, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/validate_foundation.py",
         "blob": "de777832075d817c266e4f0d673757679265ddc8",
         "args": []
+      },
+      "previousSource": {
+        "line": 190,
+        "end": 190,
+        "blob": "522ab771cef213d5ff202b0ee8a6b325a14a08e3",
+        "run": 49000529397,
+        "reason": "Solo inserción de tres líneas de despacho a gate exacto; invocación y blob hijo sin cambios. Requiere coincidencia exacta en próximo escaneo."
       }
     }
   ],

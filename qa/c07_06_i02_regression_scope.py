@@ -46,7 +46,22 @@ NEW_ROLE = ('    if (ROOT/"' + MARKER + '").is_file():\n'
             '        current=historical_route_text("qa/c06_02_role_model_audit.py").strip()\n'
             '    else:\n        ' + OLD_ROLE.lstrip())
 PRIVACY_END = '"docs/c06/C06_10_ESPECIFICACION.md","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md")) else "HEAD"'
-ROUTES = {**{p: ((COMMENT, COMMENT + DISPATCH),) for p in DIRECT},
+C05 = 'qa/c05_sha1_exclusive_audits.py'
+C05_ANCHOR = ' ensure(bool(paths), "empty current change scope")\n'
+C05_DISPATCH = (C05_ANCHOR + ' if "' + MARKER + '" in paths:\n'
+                '  from c07_06_i02_regression_scope import require_current_paths\n'
+                '  return len(require_current_paths(paths))\n')
+C05_REVIEWED = {
+    '.github/workflows/c05-institutional-ui-audits.yml': 'b51812add8f31261d88aded5308734e69e4ca441',
+    'qa/c05_local_persistent.mjs': '706481e566f0c1582a75765f95299c868224c0df',
+    'qa/c05_operational_flow_e2e.mjs': '2ee10f15c7adc3efe83d185443de3b46491616d7',
+    'qa/c07_06_mailbox_guard.mjs': '004c4c9c7543ecd79f087ef45dbb111765578497',
+    'qa/c07_06_mailbox_guard.test.mjs': 'd4103e5ee733ecf9369d334ef316ec6fb1c57110',
+    'qa/c07_06_preview_guard.mjs': '99924d1df1df97e623a206c74279ba121839d9bb',
+    'qa/c07_06_preview_guard.test.mjs': '3434656a997661d9085b74eefc82528e29f91e8e',
+}
+ROUTES = {C05: ((C05_ANCHOR, C05_DISPATCH),),
+          **{p: ((COMMENT, COMMENT + DISPATCH),) for p in DIRECT},
           **{p: (('def require_exact(changed):\n', 'def require_exact(changed):\n' + DISPATCH),) for p in SCOPES},
           PRIVACY: ((PRIVACY_END, PRIVACY_END.replace(')) else', ',"' + MARKER + '")) else')),),
           DELEGATION: (('def require_exact(paths):\n', 'def require_exact(paths):\n' + DELEGATION_DISPATCH),
@@ -126,6 +141,16 @@ def verify_delta(root, base, tree, expected, env):
     return sorted(actual)
 
 
+def verify_pinned(root, expected):
+    for path, sha in expected.items():
+        source = root/path
+        need(source.is_file() and not source.is_symlink() and source.resolve().is_relative_to(root.resolve()),
+             'unsafe reviewed C05 source: ' + path)
+        need(rev(root, 'HEAD:'+path) == sha and git(root, 'hash-object', '--no-filters', '--', path).decode('ascii').strip() == sha,
+             'reviewed C05 source drift: ' + path)
+    return len(expected)
+
+
 def current_paths():
     paths = verify_delta(ROOT, BASE, TREE, EXPECTED, os.environ)
     for path in ROUTES:
@@ -134,6 +159,7 @@ def current_paths():
         compile(expected, path, 'exec')
         need(git(ROOT, 'show', 'HEAD:'+path) == expected and (ROOT/path).read_bytes() == expected,
              'historical auditor changed beyond exact routing: ' + path)
+    verify_pinned(ROOT, C05_REVIEWED)
     return paths
 
 
@@ -218,6 +244,16 @@ def self_test():
         candidate = rev(root, 'HEAD'); candidate_tree = rev(root, 'HEAD^{tree}')
         expected = {'a':'M', 'b':'A'}
         check(verify_delta(root, base, tree, expected, {}) == ['a','b'])
+        pins = {p:rev(root, 'HEAD:'+p) for p in ('a','b')}
+        check(verify_pinned(root, pins) == 2)
+        reject(lambda: verify_pinned(root, {**pins, 'a':'0'*40}))
+        (root/'a').write_text('changed working copy')
+        reject(lambda: verify_pinned(root, pins))
+        (root/'a').write_text('new')
+        (root/'b').unlink(); (root/'b').symlink_to('a')
+        reject(lambda: verify_pinned(root, pins))
+        (root/'b').unlink(); (root/'b').write_text('added')
+        check(verify_pinned(root, pins) == 2)
         reject(lambda: verify_delta(root, base, tree, {'a':'M'}, {}))
         reject(lambda: verify_delta(root, base, tree, {'a':'A','b':'A'}, {}))
         reject(lambda: verify_delta(root, base, '0'*40, expected, {}))
@@ -237,6 +273,8 @@ def self_test():
         check(git(root, 'worktree', 'list', '--porcelain').count(b'worktree ') == 1)
         (root/'c').write_text('unexpected'); git(root, 'add', '.'); git(root, 'commit', '-qm', 'extra')
         reject(lambda: verify_delta(root, base, tree, expected, {}))
+        (root/'a').write_text('committed change'); git(root, 'add', 'a'); git(root, 'commit', '-qm', 'changed reviewed source')
+        reject(lambda: verify_pinned(root, pins))
     print(f'PASS C07-06 I02 regression scope: {count} controls; real Git fixtures and historical replay')
 
 
