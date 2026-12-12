@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { inspectScan, requireComplete, semanticBatches, selfTest as reportSelfTest } from './c07_06_sast_report.mjs';
+import { reconcileReviewed } from './c07_06_sast_triage.mjs';
 function need(v,m){if(!v)throw Error("C07-06 SAST NO-GO: "+m)}
 
 function sourceClass(path){
@@ -193,11 +194,13 @@ function run(){
  const result=scanPartition(root,src,rules,localPolicy,genericPolicy,rows,work,'actual',true);
  for(const row of result.findings)console.log('C07-06 SAST candidate '+JSON.stringify(row));
  console.log('C07-06 SAST coverage scanned='+result.scanned+' expected='+rows.length+' candidates='+result.findings.length);
+ const triage=reconcileReviewed(result.findings,rows,JSON.parse(readFileSync(join(root,'docs/c07/C07_06_I02_TRIAGE.json'),'utf8')),VERSION,RULE_COMMIT);
+ console.log('C07-06 review reconciliation exact='+triage.reviewed.length+' untriaged='+triage.remaining.length+' not-reproduced='+triage.notReproduced);
  const native=spawnSync('python3',['-B',join(root,'qa/c07_06_sast_native.py'),'--run',src,join(work,'targets.json'),work],{cwd:root,encoding:'utf8',timeout:600000,maxBuffer:16*1024*1024});
  if(native.stdout)process.stdout.write(native.stdout);
  need(!native.error&&native.status===0,'independent native syntax proof failed');
  need(result.complete,'incomplete scanner coverage; native syntax is not a SAST substitute');
- need(result.findings.length===0,'untriaged static candidates; review each by rule and path');
+ need(triage.remaining.length===0,'untriaged static candidates; review each by rule and path');
  console.log('PASS C07-06 I02 static scan: all selected tracked targets, no untriaged candidates; language and rule limits apply');
 }
 try{

@@ -1,0 +1,95 @@
+{
+  "version": "1.188.0",
+  "rules": "40b8c63f75dc7c22c8a77482d73bfb864b146f7e",
+  "sourceRun": 48883478997,
+  "entries": [
+    {
+      "rule": "csharp-sqli",
+      "path": "backend/src/Crecisol.Infrastructure/Branding/MySqlPublishedPlatformBrandReader.cs",
+      "line": 55,
+      "end": 55,
+      "severity": "ERROR",
+      "group": "product-or-local-operation",
+      "blob": "7666cd3d5f0445857b5f9f44026bb660297d699e",
+      "disposition": "reviewed-nonissue",
+      "reason": "ReadPublishedPlatformSql es const literal SELECT con scope PLATFORM y publicación fija; ninguna entrada forma parte de CommandText; RequirePublicPlatform valida la proyección."
+    },
+    {
+      "rule": "csharp-sqli",
+      "path": "backend/src/Crecisol.Infrastructure/Branding/MySqlPublishedPlatformBrandRevisionReader.cs",
+      "line": 54,
+      "end": 54,
+      "severity": "ERROR",
+      "group": "product-or-local-operation",
+      "blob": "9242a07fe8ac69f58ff5c05a94defb7fb089d717",
+      "disposition": "reviewed-nonissue",
+      "reason": "ReadPublishedRevisionSql es const literal SELECT de revisión publicada, sin concatenación, interpolación ni entrada de usuario; la revisión positiva se comprueba."
+    },
+    {
+      "rule": "csharp-sqli",
+      "path": "backend/src/Crecisol.Infrastructure/Tenancy/MySqlSharedTenantResourceReader.cs",
+      "line": 46,
+      "end": 46,
+      "severity": "ERROR",
+      "group": "product-or-local-operation",
+      "blob": "bbf963f5948d7ae2bcb325928f943032668be68a",
+      "disposition": "reviewed-nonissue",
+      "reason": "ReadScopedResourceSql es const literal con tres parámetros binarios tenant/sucursal/recurso; los IDs devueltos se comparan con el ámbito autorizado; no hay construcción dinámica de SQL."
+    },
+    {
+      "rule": "useless-ternary",
+      "path": "frontend/src/app/identity/privacy-review-client.model.ts",
+      "line": 49,
+      "end": 49,
+      "severity": "ERROR",
+      "group": "product-or-local-operation",
+      "blob": "f6f6e7950aa646ca22ac14206502e592d24d0da7",
+      "disposition": "reviewed-nonissue",
+      "reason": "Tras validar assess o attest, los ternarios seleccionan límites BigInt diferentes e intencionales: mínimo 0/1 y máximo-2/-1 para preservar capacidad de incremento."
+    },
+    {
+      "rule": "missing-template-string-indicator",
+      "path": "frontend/src/app/pages/not-found.component.ts",
+      "line": 15,
+      "end": 25,
+      "severity": "INFO",
+      "group": "product-or-local-operation",
+      "blob": "88043573d3e23eec25c9e28ada4ba15d0807f167",
+      "disposition": "reviewed-nonissue",
+      "reason": "Bloque styles literal de Angular con CSS fijo; no falta interpolación, no se construye HTML ni se inserta texto de usuario."
+    },
+    {
+      "rule": "missing-template-string-indicator",
+      "path": "frontend/src/app/pages/owner-ceiling-editor.component.ts",
+      "line": 12,
+      "end": 53,
+      "severity": "INFO",
+      "group": "product-or-local-operation",
+      "blob": "c096956fac010ec68a16636bea759137f2c20d9f",
+      "disposition": "reviewed-nonissue",
+      "reason": "Bloque styles estático con variables CSS, selectores, media queries y dimensiones; las expresiones CSS son literales, sin datos externos."
+    },
+    {
+      "rule": "robots-denied",
+      "path": "frontend/src/index.html",
+      "line": 7,
+      "end": 7,
+      "severity": "INFO",
+      "group": "product-or-local-operation",
+      "blob": "cf1af5989a18b3583a90e264e6203ca95fae2915",
+      "disposition": "reviewed-nonissue",
+      "reason": "Noindex/nofollow es deliberado para identidad pública pendiente de publicación; no constituye control de autorización ni se reclama como protección de datos."
+    },
+    {
+      "rule": "robots-denied",
+      "path": "frontend/src/index.production.html",
+      "line": 8,
+      "end": 8,
+      "severity": "INFO",
+      "group": "product-or-local-operation",
+      "blob": "9db83d8f9d5459a7fdfd60664de2d08e694060ae",
+      "disposition": "reviewed-nonissue",
+      "reason": "Noindex/nofollow es deliberado en la etapa sin despliegue y con identidad pendiente de publicación; no sustituye autorización ni CSP."
+    }
+  ]
+}

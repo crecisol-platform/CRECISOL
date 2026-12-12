@@ -5,6 +5,9 @@ on:
     paths:
       - 'qa/c07_06_sast.mjs'
       - 'qa/c07_06_sast_report.mjs'
+      - 'qa/c07_06_sast_triage.mjs'
+      - 'docs/c07/C07_06_I02_TRIAGE.json'
+      - '.github/workflows/c05-institutional-ui-audits.yml'
       - 'qa/c07_06_sast_native.py'
       - 'docs/c07/C07_06_I02_SAST.md'
       - '.github/workflows/c07-06-sast.yml'
@@ -13,6 +16,9 @@ on:
     paths:
       - 'qa/c07_06_sast.mjs'
       - 'qa/c07_06_sast_report.mjs'
+      - 'qa/c07_06_sast_triage.mjs'
+      - 'docs/c07/C07_06_I02_TRIAGE.json'
+      - '.github/workflows/c05-institutional-ui-audits.yml'
       - 'qa/c07_06_sast_native.py'
       - 'docs/c07/C07_06_I02_SAST.md'
       - '.github/workflows/c07-06-sast.yml'
@@ -47,7 +53,7 @@ jobs:
           else
             exit 1
           fi
-          printf 'A\t.github/workflows/c07-06-sast.yml\nA\tdocs/c07/C07_06_I02_SAST.md\nA\tqa/c07_06_sast.mjs\nA\tqa/c07_06_sast_native.py\nA\tqa/c07_06_sast_report.mjs\n' > "$RUNNER_TEMP/i02-expected"
+          printf 'M\t.github/workflows/c05-institutional-ui-audits.yml\nA\t.github/workflows/c07-06-sast.yml\nA\tdocs/c07/C07_06_I02_SAST.md\nA\tdocs/c07/C07_06_I02_TRIAGE.json\nA\tqa/c07_06_sast.mjs\nA\tqa/c07_06_sast_native.py\nA\tqa/c07_06_sast_report.mjs\nA\tqa/c07_06_sast_triage.mjs\n' > "$RUNNER_TEMP/i02-expected"
           git diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/i02-delta"
           cmp "$RUNNER_TEMP/i02-expected" "$RUNNER_TEMP/i02-delta"
           git diff --quiet "$baseline" HEAD -- frontend/src backend/src database/migrations database/operations
@@ -66,6 +72,7 @@ jobs:
           set -euo pipefail
           node --check qa/c07_06_sast.mjs
           node --check qa/c07_06_sast_report.mjs
+          node qa/c07_06_sast_triage.mjs
           node qa/c07_06_sast.mjs --run | tee "$RUNNER_TEMP/i02-sast.log"
           grep -Fx 'PASS C07-06 I02 static scan: all selected tracked targets, no untriaged candidates; language and rule limits apply' "$RUNNER_TEMP/i02-sast.log"
       - name: Verify tracked bytes and index unchanged
