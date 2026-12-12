@@ -15,6 +15,7 @@ import io
 
 from c07_06_image_inventory import inventory
 from c07_06_image_review import reconcile_inventory
+from c07_06_image_layer import hash_layer, failure_record, MAX_EXPANDED
 from c07_06_image_report import SCANNER, VERSION, digest, need, load, reconcile, stamp
 
 MYSQL = 'docker.io/library/mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902'
@@ -117,21 +118,9 @@ def verify_archive(path, identity):
             member = archive.getmember(layer)
             need(member.isfile() and member.size > 0, 'invalid archive layer member')
             with archive.extractfile(member) as raw:
-                magic = raw.read(4); raw.seek(0)
-                # Docker archives contain raw tar layers or compressed OCI blobs.
-                # Unsupported compression is a NO-GO, never a silent skip.
-                need(magic != b'\x28\xb5\x2f\xfd', 'zstd layer requires explicit verification support')
-                stream = gzip.GzipFile(fileobj=raw) if magic.startswith(b'\x1f\x8b') else raw
-                checksum = hashlib.sha256()
-                try:
-                    while chunk := stream.read(1024 * 1024):
-                        expanded += len(chunk)
-                        need(expanded <= 16 * 1024**3, 'expanded archive limit')
-                        checksum.update(chunk)
-                finally:
-                    if stream is not raw:
-                        stream.close()
-                need('sha256:' + checksum.hexdigest() == expected, 'archive layer bytes mismatch')
+                diff_id, size = hash_layer(raw, member.size, MAX_EXPANDED-expanded)
+                expanded += size
+                need(diff_id == expected, 'archive layer bytes mismatch')
     return file_sha(path)
 
 
@@ -213,33 +202,42 @@ def collect(root, work):
     all_results, failures = [], []
     for index, ref in enumerate(refs):
         folder = work / f'image-{index}'; folder.mkdir(mode=0o700)
+        stage = 'pull'
         try:
             if ref != SCANNER:
                 docker(['pull', '--platform', PLATFORM, ref])
+            stage = 'inspect'
             inspected = json.loads(docker(['image', 'inspect', ref]))
             need(isinstance(inspected, list) and len(inspected) == 1, 'ambiguous image inspect')
+            stage = 'identity'
             identity = image_identity(inspected[0], ref)
             archive = folder / 'image.tar'
+            stage = 'save'
             docker(['image', 'save', '--output', str(archive), identity['Id']], timeout=600)
+            stage = 'archive'
             archive_sha = verify_archive(archive, identity)
             report = folder / 'report.json'
+            stage = 'scan'
             started = now()
             with report.open('xb') as output:
                 docker(scanner_args(cache, archive), timeout=900, output=output)
             finished = now()
+            stage = 'preservation'
             need(file_sha(archive) == archive_sha and db_identity(cache) == database, 'archive or database changed during scan')
             need(report.stat().st_size <= 64 * 1024**2, 'report exceeds bound')
+            stage = 'receipt'
             raw = report.read_bytes()
             receipt = {'scanner': SCANNER, 'version': VERSION, 'exit_status': 0, 'reference': ref, 'platform': PLATFORM, 'artifact_name': ARTIFACT, 'started_at': started, 'finished_at': finished, 'inspect': identity, 'database': database, 'archive_sha256': archive_sha, 'report_sha256': hashlib.sha256(raw).hexdigest()}
             (folder / 'receipt.json').write_text(json.dumps(receipt, sort_keys=True), encoding='utf-8')
+            stage = 'reconcile'
             result = reconcile(raw, receipt)
             all_results.append(result)
             print('C07-06 I03 image receipt ' + json.dumps({k: v for k, v in result.items() if k != 'findings'}, sort_keys=True), flush=True)
             for finding in result['findings']:
                 print('C07-06 I03 vulnerability ' + json.dumps({'reference': ref, **finding}, ensure_ascii=True), flush=True)
-        except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, tarfile.TarError):
+        except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, tarfile.TarError) as error:
             failures.append(ref)
-            print('C07-06 I03 image NO-GO: incomplete scan or mismatched evidence for ' + ref, flush=True)
+            print('C07-06 I03 image NO-GO ' + json.dumps({'reference':ref, **failure_record(stage,error)}, sort_keys=True), flush=True)
         finally:
             (folder / 'image.tar').unlink(missing_ok=True)
     findings = sum(len(x['findings']) for x in all_results)
