@@ -1,5 +1,5 @@
 {
-  "version": "1.188.0",
+  "version": "1.189.0",
   "rules": "40b8c63f75dc7c22c8a77482d73bfb864b146f7e",
   "sourceRun": 48883478997,
   "entries": [
@@ -846,5 +846,14 @@
       }
     }
   ],
-  "qaSourceRun": 48944929443
+  "qaSourceRun": 48944929443,
+  "previousEvidence": {
+    "version": "1.188.0",
+    "ledgerBlob": "854e2830dd0e90788b5b2b70b74c4aeaedd63191",
+    "sourceCommit": "3ef48976b8d2c1f6df19aee687a1cdab3690c039",
+    "run": 48947699803,
+    "job": 150547333173,
+    "exactRecordsReconciled": 50,
+    "basis": "Dictámenes manuales reemitidos sobre idénticos blobs y reglas; no constituyen evidencia de ejecución de la nueva versión. Solo se aplican al hallazgo exacto que esta reproduzca; cualquier cambio de identidad o fuente queda pendiente."
+  }
 }

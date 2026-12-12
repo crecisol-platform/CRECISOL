@@ -10,6 +10,7 @@ on:
       - 'qa/c07_06_mailbox_guard.mjs'
       - 'qa/c07_06_mailbox_guard.test.mjs'
       - 'qa/c07_06_sast.mjs'
+      - 'qa/c07_06_sast_engine.mjs'
       - 'qa/c07_06_sast_report.mjs'
       - 'qa/c07_06_sast_triage.mjs'
       - 'docs/c07/C07_06_I02_TRIAGE.json'
@@ -27,6 +28,7 @@ on:
       - 'qa/c07_06_mailbox_guard.mjs'
       - 'qa/c07_06_mailbox_guard.test.mjs'
       - 'qa/c07_06_sast.mjs'
+      - 'qa/c07_06_sast_engine.mjs'
       - 'qa/c07_06_sast_report.mjs'
       - 'qa/c07_06_sast_triage.mjs'
       - 'docs/c07/C07_06_I02_TRIAGE.json'
@@ -65,7 +67,7 @@ jobs:
           else
             exit 1
           fi
-          printf 'M\t.github/workflows/c05-institutional-ui-audits.yml\nA\t.github/workflows/c07-06-sast.yml\nA\tdocs/c07/C07_06_I02_SAST.md\nA\tdocs/c07/C07_06_I02_TRIAGE.json\nM\tqa/c05_local_persistent.mjs\nM\tqa/c05_operational_flow_e2e.mjs\nA\tqa/c07_06_mailbox_guard.mjs\nA\tqa/c07_06_mailbox_guard.test.mjs\nA\tqa/c07_06_preview_guard.mjs\nA\tqa/c07_06_preview_guard.test.mjs\nA\tqa/c07_06_sast.mjs\nA\tqa/c07_06_sast_native.py\nA\tqa/c07_06_sast_report.mjs\nA\tqa/c07_06_sast_triage.mjs\n' > "$RUNNER_TEMP/i02-expected"
+          printf 'M\t.github/workflows/c05-institutional-ui-audits.yml\nA\t.github/workflows/c07-06-sast.yml\nA\tdocs/c07/C07_06_I02_SAST.md\nA\tdocs/c07/C07_06_I02_TRIAGE.json\nM\tqa/c05_local_persistent.mjs\nM\tqa/c05_operational_flow_e2e.mjs\nA\tqa/c07_06_mailbox_guard.mjs\nA\tqa/c07_06_mailbox_guard.test.mjs\nA\tqa/c07_06_preview_guard.mjs\nA\tqa/c07_06_preview_guard.test.mjs\nA\tqa/c07_06_sast.mjs\nA\tqa/c07_06_sast_engine.mjs\nA\tqa/c07_06_sast_native.py\nA\tqa/c07_06_sast_report.mjs\nA\tqa/c07_06_sast_triage.mjs\n' > "$RUNNER_TEMP/i02-expected"
           git diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/i02-delta"
           cmp "$RUNNER_TEMP/i02-expected" "$RUNNER_TEMP/i02-delta"
           git diff --quiet "$baseline" HEAD -- frontend/src backend/src database/migrations database/operations
@@ -86,6 +88,7 @@ jobs:
           node --check qa/c05_operational_flow_e2e.mjs
           node --test qa/c07_06_mailbox_guard.test.mjs qa/c07_06_preview_guard.test.mjs
           node --check qa/c07_06_sast.mjs
+          node qa/c07_06_sast_engine.mjs
           node --check qa/c07_06_sast_report.mjs
           node qa/c07_06_sast_triage.mjs
           node qa/c07_06_sast.mjs --run | tee "$RUNNER_TEMP/i02-sast.log"

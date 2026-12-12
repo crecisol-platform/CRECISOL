@@ -6,6 +6,7 @@ import { join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { inspectScan, requireComplete, semanticBatches, selfTest as reportSelfTest } from './c07_06_sast_report.mjs';
 import { reconcileReviewed } from './c07_06_sast_triage.mjs';
+import { VERSION, IMAGE, RULE_COMMIT, modernCsharpFixtures, requireModernCsharpProof, selfTest as engineSelfTest } from './c07_06_sast_engine.mjs';
 function need(v,m){if(!v)throw Error("C07-06 SAST NO-GO: "+m)}
 
 function sourceClass(path){
@@ -57,11 +58,11 @@ function validateScan(report,expected,version,status){
 function selfTest(){
  const sha="a".repeat(40);const tree=`100644 blob ${sha}\tbackend/src/A.cs\0`+`100755 blob ${sha}\tqa/test.sh\0`+`100644 blob ${sha}\tfrontend/package-lock.json\0`+`100644 blob ${sha}\tdocs/master.docx\0`;
  const expected=parseTree(tree);
- const report={version:"1.188.0",errors:[],paths:{scanned:["/src/backend/src/A.cs","qa/test.sh"]},results:[{check_id:"fixture.rule",path:"backend/src/A.cs",start:{line:2},end:{line:2},extra:{severity:"ERROR",message:"DO NOT EMIT",lines:"DO NOT EMIT"}}]};
- const good=validateScan(report,expected,"1.188.0",0);need(good.scanned===2&&good.findings.length===1&&!JSON.stringify(good).includes("DO NOT EMIT"),"redaction positive");
+ const report={version:VERSION,errors:[],paths:{scanned:["/src/backend/src/A.cs","qa/test.sh"]},results:[{check_id:"fixture.rule",path:"backend/src/A.cs",start:{line:2},end:{line:2},extra:{severity:"ERROR",message:"DO NOT EMIT",lines:"DO NOT EMIT"}}]};
+ const good=validateScan(report,expected,VERSION,0);need(good.scanned===2&&good.findings.length===1&&!JSON.stringify(good).includes("DO NOT EMIT"),"redaction positive");
  let rejected=0;const copy=x=>JSON.parse(JSON.stringify(x));function reject(fn){try{fn()}catch{rejected++;return}throw Error("hostile SAST fixture accepted")}
- for(const change of [x=>x.version="other",x=>x.errors.push({type:"ParseError"}),x=>x.paths.scanned.pop(),x=>x.paths.scanned.push("outside.cs"),x=>x.results[0].path="outside.cs",x=>x.results[0].start.line=0,x=>x.results[0].check_id="bad\nvalue",x=>x.results[0].extra.severity="UNKNOWN",x=>delete x.results]){const x=copy(report);change(x);reject(()=>validateScan(x,expected,"1.188.0",0))}
- reject(()=>validateScan(report,expected,"1.188.0",2));reject(()=>parseTree(`120000 blob ${sha}\tbackend/src/A.cs\0`));reject(()=>parseTree(`100644 blob ${sha}\tbackend/src/../A.cs\0`));reject(()=>parseTree(tree+`100644 blob ${sha}\tbackend/src/A.cs\0`));
+ for(const change of [x=>x.version="other",x=>x.errors.push({type:"ParseError"}),x=>x.paths.scanned.pop(),x=>x.paths.scanned.push("outside.cs"),x=>x.results[0].path="outside.cs",x=>x.results[0].start.line=0,x=>x.results[0].check_id="bad\nvalue",x=>x.results[0].extra.severity="UNKNOWN",x=>delete x.results]){const x=copy(report);change(x);reject(()=>validateScan(x,expected,VERSION,0))}
+ reject(()=>validateScan(report,expected,VERSION,2));reject(()=>parseTree(`120000 blob ${sha}\tbackend/src/A.cs\0`));reject(()=>parseTree(`100644 blob ${sha}\tbackend/src/../A.cs\0`));reject(()=>parseTree(tree+`100644 blob ${sha}\tbackend/src/A.cs\0`));
  const routeCases=[["backend/src/A.cs","csharp"],["frontend/src/app.ts","typescript"],["qa/tool.mjs","javascript"],["qa/tool.cjs","javascript"],["qa/test.py","python"],["qa/test.sh","bash"],[".github/workflows/a.yml","yaml"],["frontend/src/a.html","html"],["frontend/config.json","json"],["backend/Dockerfile","dockerfile"],["database/migrations/x.sql",null],["backend/app.csproj",null],[".npmrc",null],["Makefile",null],["backend/settings.config",null]];
  need(routeCases.every(([path,want])=>semanticLanguage(path)===want),"language routing");
  const routes=partition(routeCases.map(([path])=>({path})));need(routes.semantic.length===10&&routes.genericOnly.length===5,"complete partition");
@@ -70,9 +71,6 @@ function selfTest(){
  return rejected;
 }
 
-const VERSION='1.188.0';
-const IMAGE='semgrep/semgrep@sha256:fd7955367751400a1c38cda93a251b855bdf76fd11f6e14c3463b3b76f5ba2cc';
-const RULE_COMMIT='40b8c63f75dc7c22c8a77482d73bfb864b146f7e';
 const LANGS=['csharp','javascript','typescript','python','bash','yaml','html','json','dockerfile'];
 const MARKER='C07_06_'+'SAST_CANARY_9D17';
 function call(cmd,args,cwd,encoding='utf8',timeout=180000){
@@ -174,7 +172,7 @@ function run(){
  need(version===VERSION,'scanner version mismatch');
  const samples={
   'a.ts':'// '+MARKER+'\nconst x=eval("0");\n',
-  'b.cs':'// '+MARKER+'\nclass Fixture { void Check() { System.Diagnostics.Process.Start("fixture"); } }\n',
+  ...modernCsharpFixtures(MARKER),
   'c.py':'# '+MARKER+'\nx=eval("0")\n',
   'd.sql':'-- '+MARKER+'\nGRANT ALL PRIVILEGES ON fixture.* TO fixture;\n',
   'e.yml':'# '+MARKER+'\non:\n  pull_request_target:\n',
@@ -190,7 +188,8 @@ function run(){
   need(proof.findings.some(r=>r.path===path&&r.rule==='crecisol-c07-'+id)&&proof.findings.some(r=>r.path===path&&r.rule==='crecisol-c07-canary'),'missing scanner canary '+id);
  }
  need(!proof.findings.some(r=>r.path==='clean.ts'),'clean fixture falsely flagged');
- console.log('PASS C07-06 I02 scanner controls: 6 detection fixtures and one clean fixture; no code executed');
+ requireModernCsharpProof(proof);
+ console.log('PASS C07-06 I02 scanner controls: 6 detection fixtures, two clean fixtures and both C# preprocessor branches; no code executed');
  const result=scanPartition(root,src,rules,localPolicy,genericPolicy,rows,work,'actual',true);
  for(const row of result.findings)console.log('C07-06 SAST candidate '+JSON.stringify(row));
  console.log('C07-06 SAST coverage scanned='+result.scanned+' expected='+rows.length+' candidates='+result.findings.length);
@@ -206,6 +205,7 @@ function run(){
 try{
  console.log('PASS C07-06 I02 report oracle: '+selfTest()+' hostile inputs rejected');
  console.log('PASS C07-06 report and batches: '+reportSelfTest()+' controls');
+ console.log('PASS C07-06 modern C# oracle: '+engineSelfTest()+' controls');
  const args=process.argv.slice(2);need(args.length===1&&['--self-test','--run'].includes(args[0]),'invalid mode');
  if(args[0]==='--run')run();
 }catch(e){console.error(e instanceof Error&&e.message.startsWith('C07-06 SAST NO-GO:')?e.message:'C07-06 SAST NO-GO: malformed input or scanner failure');process.exitCode=1}

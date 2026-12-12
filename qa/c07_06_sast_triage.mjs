@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
+import { VERSION, RULE_COMMIT as RULES } from './c07_06_sast_engine.mjs';
 
 // Review records apply only to the precise scanner, rule set, location and blob.
-const VERSION='1.188.0';
-const RULES='40b8c63f75dc7c22c8a77482d73bfb864b146f7e';
 function need(ok,message){if(!ok)throw Error('C07-06 SAST NO-GO: '+message)}
 const fields=['rule','path','line','end','severity','group'];
 const key=x=>JSON.stringify(fields.map(f=>x[f]));
@@ -73,6 +72,7 @@ export function selfTest(){
  test(()=>assert.throws(()=>checkQa(qaManifest,{...qaLedger,entries:[{...qaEntry,rule:'different-rule'}]})));
  test(()=>assert.equal(checkQa(qaManifest,qaLedger,[{...qa,line:3}]).remaining.length,1));
  test(()=>assert.throws(()=>run([finding],manifest,{...ledger,entries:[{...entry,dependency:qaEntry.dependency}]})));
+ test(()=>assert.throws(()=>run([finding],manifest,{...ledger,version:'1.188.0'})));
  return n;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)console.log('PASS C07-06 exact triage: '+selfTest()+' controls');
