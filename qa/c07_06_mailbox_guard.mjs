@@ -6,9 +6,9 @@ export function escapeMailboxText(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => entities[ch]);
 }
 function validPort(port) { return Number.isInteger(port) && port > 0 && port <= 65535; }
-export function createLocalMailboxHandler({password, mailboxPort, uiPort, receipts}) {
-  if (typeof password !== 'string' || password.length === 0 || !validPort(mailboxPort) || !validPort(uiPort) || typeof receipts !== 'function')
-    throw new TypeError('Invalid local mailbox configuration');
+export function createMailboxAccess(password, mailboxPort) {
+  if (typeof password !== 'string' || password.length === 0 || !validPort(mailboxPort))
+    throw new TypeError('Invalid local mailbox access configuration');
   const host = `127.0.0.1:${mailboxPort}`;
   const origin = `http://${host}`;
   const expected = digest('Basic ' + Buffer.from('preview:' + password, 'utf8').toString('base64'));
@@ -17,8 +17,7 @@ export function createLocalMailboxHandler({password, mailboxPort, uiPort, receip
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
-    const deny = (status) => { res.writeHead(status); res.end(); };
+    const deny = (status) => { res.writeHead(status); res.end(); return false; };
     // Reject foreign Host/Origin before issuing a Basic challenge or reading data.
     if (req.headers.host !== host || req.headersDistinct.host?.length !== 1 ||
         (req.headers.origin !== undefined && (req.headers.origin !== origin || req.headersDistinct.origin?.length !== 1)) ||
@@ -28,6 +27,17 @@ export function createLocalMailboxHandler({password, mailboxPort, uiPort, receip
       res.setHeader('WWW-Authenticate', 'Basic realm="CRECISOL local mailbox"');
       return deny(401);
     }
+    return true;
+  };
+}
+export function createLocalMailboxHandler({password, mailboxPort, uiPort, receipts}) {
+  if (!validPort(uiPort) || typeof receipts !== 'function')
+    throw new TypeError('Invalid local mailbox configuration');
+  const access = createMailboxAccess(password, mailboxPort);
+  return (req, res) => {
+    res.setHeader('Content-Security-Policy', "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    if (!access(req, res)) return;
+    const deny = (status) => { res.writeHead(status); res.end(); };
     if (req.method !== 'GET' || req.url !== '/') return deny(404);
     try {
       const rows = receipts().map(item => ['kind', 'mailbox', 'token', 'purpose'].map(key => escapeMailboxText(item[key])));
