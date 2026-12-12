@@ -11,6 +11,8 @@ import tempfile
 
 import yaml
 
+from c07_06_image_config import discover
+
 NAME = r'[a-z0-9][a-z0-9._/-]*(?::[0-9]+/[a-z0-9._/-]+)?'
 REF = re.compile(rf'^(?:{NAME})(?::[A-Za-z0-9_][A-Za-z0-9_.-]{{0,127}})?(?:@sha256:[a-f0-9]{{64}})?$')
 PIN = re.compile(rf'(?<![A-Za-z0-9_./-])({NAME}(?::[A-Za-z0-9_.-]+)?@sha256:[a-f0-9]{{64}})(?![A-Za-z0-9])')
@@ -95,7 +97,7 @@ def inspect(path, text):
                 uses = step.get('uses', '')
                 if isinstance(uses, str) and uses.startswith('docker://'):
                     add(uses, f'job:{job}:step:{index}:uses')
-    return {'references': refs, 'launch_sites': launches}
+    return {'references': refs, 'launch_sites': launches, 'config_candidates': discover(text)}
 
 
 def inventory(root, ref):
@@ -131,6 +133,7 @@ def self_test():
     assert image('docker://'+pinned)['reference'] == pinned
     sample = inspect('qa/test.sh', f'IMAGE="{pinned}"\ndocker run --rm "$IMAGE"\n# docker pull ignore\n')
     assert len(sample['references']) == 1 and sample['launch_sites'] == [{'line': 2, 'state': 'review-required'}]
+    assert inspect('qa/test.sh', 'docker run --privileged fixture')['config_candidates'] == [{'line': 1, 'rule': 'privileged', 'state': 'review-required'}]
     workflow = f'jobs:\n  test:\n    container: ubuntu:24.04\n    services:\n      db:\n        image: {pinned}\n    steps:\n      - uses: docker://alpine:3\n'
     found = inspect('.github/workflows/test.yml', workflow)
     assert sorted(x['state'] for x in found['references'] if x['location'].startswith('job:')) == ['mutable', 'mutable', 'pinned']
@@ -152,7 +155,7 @@ def self_test():
         (root / 'untracked.sh').write_text('docker run untracked', encoding='utf-8')
         report = inventory(root, 'HEAD')
         assert len(report['files']) == 1 and report['files'][0]['references'][0]['reference'] == pinned
-    print('PASS C07-06 I03 inventory: 12 controls including real Git blob preservation')
+    print('PASS C07-06 I03 inventory: 13 controls including real Git blob preservation')
 
 
 if __name__ == '__main__':
@@ -169,7 +172,7 @@ if __name__ == '__main__':
             fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, 'wb') as out:
                 out.write(data)
-            print(f"C07-06 I03 inventory files={len(result['files'])} references={sum(len(x['references']) for x in result['files'])} review-sites={sum(len(x['launch_sites']) for x in result['files'])} SHA256={hashlib.sha256(data).hexdigest()}; NOT a vulnerability scan")
+            print(f"C07-06 I03 inventory files={len(result['files'])} references={sum(len(x['references']) for x in result['files'])} review-sites={sum(len(x['launch_sites']) for x in result['files'])} config-candidates={sum(len(x['config_candidates']) for x in result['files'])} SHA256={hashlib.sha256(data).hexdigest()}; NOT a vulnerability scan")
     except Exception:
         print('C07-06 I03 inventory NO-GO: invalid input or runtime failure', file=sys.stderr)
         sys.exit(1)
