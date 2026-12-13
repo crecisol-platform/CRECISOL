@@ -4,8 +4,14 @@ import { VERSION, RULE_COMMIT as RULES } from './c07_06_sast_engine.mjs';
 
 // Review records apply only to the precise scanner, rule set, location and blob.
 function need(ok,message){if(!ok)throw Error('C07-06 SAST NO-GO: '+message)}
-const fields=['rule','path','line','end','severity','group'];
-const key=x=>JSON.stringify(fields.map(f=>x[f]));
+const groups=new Set(['product-or-local-operation','qa-fixture','configuration']);
+const severities=new Set(['ERROR','WARNING','INFO','CRITICAL','HIGH','MEDIUM','LOW','INVENTORY','EXPERIMENT']);
+const validPath=p=>typeof p==='string'&&p.length>0&&p.length<=4096&&!/[^A-Za-z0-9_. /-]/.test(p)&&!p.split('/').some(s=>!s||s==='.'||s==='..');
+function key(x){
+ need(x&&typeof x.rule==='string'&&x.rule.length>0&&x.rule.length<=300&&!/[^A-Za-z0-9_.-]/.test(x.rule)&&validPath(x.path)&&Number.isSafeInteger(x.line)&&x.line>0&&Number.isSafeInteger(x.end)&&x.end>=x.line&&severities.has(x.severity)&&groups.has(x.group),'invalid finding identity');
+ // Validated fields cannot contain the NUL separator or coerce nonprimitive values.
+ return [x.rule,x.path,x.line,x.end,x.severity,x.group].join('\0');
+}
 const QA_SCRIPT=/^qa\/[a-z0-9_]+\.py$/;
 const QA_MODULE=/^qa\/[a-z0-9_]+\.mjs$/;
 const HEX=/^[0-9a-f]{40}$/;
@@ -35,13 +41,13 @@ function sourceEvidence(entry){
 }
 export function reconcileReviewed(findings,manifest,ledger,version,rules){
  need(version===VERSION&&rules===RULES&&ledger?.version===version&&ledger?.rules===rules&&Array.isArray(ledger.entries),'triage provenance mismatch');
+ need(Array.isArray(findings)&&Array.isArray(manifest)&&manifest.length>0&&manifest.every(x=>x&&validPath(x.path)&&typeof x.sha==='string'&&x.sha.length===40&&HEX.test(x.sha)&&groups.has(x.group)),'invalid source manifest');
  const sources=new Map(manifest.map(x=>[x.path,x]));
  need(sources.size===manifest.length,'duplicate source manifest');
  const decisions=new Map();
  const approvedArgs=new Set(['--self-test','A','B','source']);
  for(const entry of ledger.entries){
   need(entry&&['product-or-local-operation','qa-fixture'].includes(entry.group)&&entry.disposition==='reviewed-nonissue'&&typeof entry.reason==='string'&&entry.reason.trim().length>=40&&typeof entry.blob==='string'&&HEX.test(entry.blob),'invalid review record');
-  need(typeof entry.rule==='string'&&typeof entry.path==='string'&&Number.isSafeInteger(entry.line)&&entry.line>0&&Number.isSafeInteger(entry.end)&&entry.end>=entry.line,'invalid review identity');
   let evidence=[];
   if(entry.group==='qa-fixture'){
    if(entry.reviewKind==='source-expression'){
@@ -77,6 +83,15 @@ export function selfTest(){
  let n=0;const test=fn=>{fn();n++};
  test(()=>assert.equal(run().reviewed.length,1));
  test(()=>assert.equal(run().remaining.length,0));
+ for(const bad of [{rule:'fixture.rule\n'},{path:'backend/src/../A.cs'},{path:'backend/src/A.cs\0x'},{line:'1'},{end:0},{severity:'UNKNOWN'},{group:'untrusted'},{rule:{toString:()=>finding.rule}}]){
+  test(()=>assert.throws(()=>run([{...finding,...bad}])));
+  test(()=>assert.throws(()=>run([finding],manifest,{...ledger,entries:[{...entry,...bad}]})));
+ }
+ test(()=>assert.throws(()=>run([finding],[{...manifest[0],sha:sha+'\n'}])));
+ test(()=>assert.throws(()=>run([finding],[{...manifest[0],path:'../outside'}])));
+ test(()=>assert.throws(()=>run(null)));
+ const config={...finding,path:'.github/workflows/a.yml',group:'configuration'};
+ test(()=>assert.equal(run([config],[{path:config.path,sha,group:config.group}]).remaining.length,1));
  test(()=>assert.equal(run([{...finding,line:2}]).remaining.length,1));
  test(()=>assert.equal(run([{...finding,severity:'WARNING'}]).remaining.length,1));
  test(()=>assert.equal(run([finding],[{...manifest[0],sha:'b'.repeat(40)}]).remaining.length,1));
@@ -104,7 +119,7 @@ export function selfTest(){
  test(()=>assert.throws(()=>checkQa(qaManifest,{...qaLedger,entries:[{...qaEntry,dependency:{...qaEntry.dependency,args:['--unknown']}}]})));
  test(()=>assert.throws(()=>checkQa(qaManifest,{...qaLedger,entries:[{...qaEntry,dependency:undefined}]})));
  test(()=>assert.throws(()=>checkQa(qaManifest,{...qaLedger,entries:[{...qaEntry,rule:'different-rule'}]})));
- test(()=>assert.equal(checkQa(qaManifest,qaLedger,[{...qa,line:3}]).remaining.length,1));
+ test(()=>assert.equal(checkQa(qaManifest,qaLedger,[{...qa,line:3,end:3}]).remaining.length,1));
  test(()=>assert.throws(()=>run([finding],manifest,{...ledger,entries:[{...entry,dependency:qaEntry.dependency}]})));
  test(()=>assert.throws(()=>run([finding],manifest,{...ledger,version:'1.188.0'})));
  const expression={...qa,rule:'no-replaceall',path:'qa/fixture.mjs',severity:'WARNING'};
@@ -134,7 +149,7 @@ export function selfTest(){
  test(()=>assert.throws(()=>preview({...htmlEntry,evidence:[refs[0],refs[0],refs[2]]})));
  test(()=>assert.throws(()=>preview({...htmlEntry,evidence:[...refs.slice(0,2),{path:'qa/unreviewed.mjs',blob:'f'.repeat(40)}]})));
  test(()=>assert.throws(()=>preview({...htmlEntry,evidence:refs.map(r=>({...r,extra:'untrusted'}))})));
- test(()=>assert.equal(preview(htmlEntry,htmlManifest,[{...html,line:5}]).remaining.length,1));
+ test(()=>assert.equal(preview(htmlEntry,htmlManifest,[{...html,line:5,end:5}]).remaining.length,1));
  const robot={...expression,rule:'robots-denied',path:'frontend/tests/pattern-harness/index.html'};
  test(()=>assert.equal(exp({...expEntry,...robot},[{path:robot.path,sha,group:robot.group}],[robot]).reviewed.length,1));
  test(()=>assert.throws(()=>exp({...expEntry,...robot,path:'frontend/src/index.html'})));

@@ -8,6 +8,27 @@ export function normalizeScanPath(path){
  need(/^[A-Za-z0-9_. /-]+$/.test(p)&&!p.startsWith('/')&&!p.split('/').some(s=>!s||s==='..'||s==='.'),'unsafe scan path');
  return p;
 }
+// Keep only bounded numeric coordinates for the already reconciled source path.
+function errorRanges(error,path){
+ if(path==='unavailable')return [];
+ const detail=Array.isArray(error.type)?error.type[1]:undefined;
+ const spans=[...(Array.isArray(error.spans)?error.spans.slice(0,8):[]),error.location,
+  ...(Array.isArray(detail)?detail.slice(0,8):Array.isArray(detail?.spans)?detail.spans.slice(0,8):[])];
+ const valid=n=>Number.isSafeInteger(n)&&n>=1&&n<=10000000;
+ const ranges=[];const seen=new Set();
+ for(const span of spans){
+  if(!span||typeof span!=='object')continue;
+  let source;try{source=normalizeScanPath(span.file??span.path??path)}catch{continue}
+  if(source!==path)continue;
+  const a=span.start,b=span.end;
+  if(![a?.line,a?.col,b?.line,b?.col].every(valid)||b.line<a.line||(b.line===a.line&&b.col<a.col))continue;
+  const key=[a.line,a.col,b.line,b.col].join(':');
+  if(seen.has(key))continue;
+  seen.add(key);ranges.push({line:a.line,column:a.col,endLine:b.line,endColumn:b.col});
+  if(ranges.length===8)break;
+ }
+ return ranges;
+}
 export function inspectScan(report,expected,version,status){
  need(report?.version===version&&Array.isArray(report.errors)&&Array.isArray(report.results)&&Array.isArray(report.paths?.scanned),'invalid report or wrong version');
  const groups=new Map(expected.map(x=>[normalizeScanPath(x.path),x.group]));
@@ -22,7 +43,8 @@ export function inspectScan(report,expected,version,status){
   const kind=typeof raw==='string'&&/^[A-Za-z0-9_. -]{1,80}$/.test(raw)?raw:'unknown';
   let path='unavailable';
   try{const p=normalizeScanPath(e.path??e.location?.path??e.spans?.[0]?.file);if(groups.has(p))path=p}catch{}
-  return {kind,path};
+  const ranges=errorRanges(e,path);
+  return ranges.length?{kind,path,ranges}:{kind,path};
  });
  const findings=report.results.map(r=>{
   const path=normalizeScanPath(r.path);
@@ -50,6 +72,15 @@ export function selfTest(){
  test(()=>assert.equal(requireComplete(inspect()).findings.length,1));
  test(()=>assert.equal(JSON.stringify(inspect()).includes('PRIVATE-CONTENT'),false));
  test(()=>{const result=inspect({...report,errors:[{type:['PartialParsing',{secret:'PRIVATE-CONTENT'}],path:'backend/A.cs',message:'PRIVATE-CONTENT'}]},3);assert.equal(result.complete,false);assert.equal(result.findings.length,1);assert.deepEqual(result.errors,[{kind:'PartialParsing',path:'backend/A.cs'}]);assert.equal(JSON.stringify(result).includes('PRIVATE-CONTENT'),false);assert.throws(()=>requireComplete(result))});
+ const span={file:'/src/backend/A.cs',start:{line:3,col:2,offset:90},end:{line:4,col:7,offset:120},message:'PRIVATE-CONTENT'};
+ const range={line:3,column:2,endLine:4,endColumn:7};
+ const error=(fields)=>inspect({...report,errors:[{type:'PartialParsing',path:'backend/A.cs',...fields}]},3);
+ test(()=>{const out=error({spans:[span,span]});assert.deepEqual(out.errors,[{kind:'PartialParsing',path:'backend/A.cs',ranges:[range]}]);assert.equal(out.complete,false);assert.equal(JSON.stringify(out).includes('PRIVATE-CONTENT'),false)});
+ test(()=>assert.deepEqual(error({type:['PartialParsing',[span]]}).errors[0].ranges,[range]));
+ test(()=>assert.deepEqual(error({location:{path:'backend/A.cs',start:span.start,end:span.end}}).errors[0].ranges,[range]));
+ test(()=>assert.deepEqual(error({spans:[{...span,file:'qa/a.yml'},{...span,file:'../secret'},{...span,start:{line:0,col:1}},{...span,end:{line:2,col:1}},{...span,end:{line:3,col:1}},{...span,end:{line:4,col:10000001}}]}).errors,[{kind:'PartialParsing',path:'backend/A.cs'}]));
+ test(()=>assert.deepEqual(error({path:'../secret',spans:[span]}).errors,[{kind:'PartialParsing',path:'unavailable'}]));
+ test(()=>assert.equal(error({spans:Array.from({length:20},(_,i)=>({...span,start:{line:i+1,col:1},end:{line:i+1,col:2}}))}).errors[0].ranges.length,8));
  test(()=>assert.equal(inspect(report,3).complete,false));
  test(()=>assert.deepEqual(inspect({...report,paths:{scanned:['backend/A.cs']}}).missing,['qa/a.yml']));
  test(()=>assert.equal(inspect({...report,paths:{scanned:['backend/A.cs','qa/a.yml','qa/a.yml']}}).duplicates,1));

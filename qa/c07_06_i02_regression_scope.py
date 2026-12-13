@@ -55,7 +55,7 @@ C05_REVIEWED = {
     '.github/workflows/c05-01-preparation.yml': 'a55aaac9ba5c1a779d4e63777194e2d2a7b1cce3',
     '.github/workflows/c05-institutional-ui-audits.yml': 'b51812add8f31261d88aded5308734e69e4ca441',
     'qa/c05_local_persistent.mjs': '706481e566f0c1582a75765f95299c868224c0df',
-    'qa/c05_operational_flow_e2e.mjs': '2ee10f15c7adc3efe83d185443de3b46491616d7',
+    'qa/c05_operational_flow_e2e.mjs': '2d7e9fb2b35d17698254b971be0f0bf5fcc79327',
     'qa/c07_06_mailbox_guard.mjs': '004c4c9c7543ecd79f087ef45dbb111765578497',
     'qa/c07_06_mailbox_guard.test.mjs': 'd4103e5ee733ecf9369d334ef316ec6fb1c57110',
     'qa/c07_06_preview_guard.mjs': '99924d1df1df97e623a206c74279ba121839d9bb',

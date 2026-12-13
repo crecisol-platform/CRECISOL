@@ -987,9 +987,10 @@ try {
   check((await api('incidents/report', { token: secret() })).status === 202, 'unknown fraud-report token cannot enumerate security events');
   const passkeyRecovered = await verifyPasskeys({ browser, api, check, confidential, password, mailbox: 'member.changed@example.test',
     backups: replacementData.recoveryCodes, delay, uiPort, mailFor, totp });
-  replacementData.sessionToken = passkeyRecovered.token;
+  check((await api('sessions', {}, passkeyRecovered.token)).status === 200, 'passkey recovery and TOTP reenrollment issue an active session');
   replacementData.sessionToken = await verifyPairing({ browser, api, check, confidential, password: passkeyRecovered.password, mailbox: 'member.changed@example.test',
     backups: replacementData.recoveryCodes, uiPort, sql });
+  check((await api('sessions', {}, passkeyRecovered.token)).status === 401, 'global own-session revocation also invalidates the recovered passkey session');
   sql(`UPDATE c05_identity_mfa_factor SET factor_state=2,revoked_at_utc=UTC_TIMESTAMP(6) WHERE account_id=UNHEX('${actor}') AND factor_state=1`);
   check((await api('sessions', {}, replacementData.sessionToken)).status === 401, 'factor revocation immediately denies an unexpired session');
   check((await api('login', { mailbox: 'member.changed@example.test', password: passkeyRecovered.password })).status === 401, 'revoked MFA cannot downgrade account to password-only enrollment');
