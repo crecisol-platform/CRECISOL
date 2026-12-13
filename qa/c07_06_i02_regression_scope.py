@@ -52,6 +52,7 @@ C05_DISPATCH = (C05_ANCHOR + ' if "' + MARKER + '" in paths:\n'
                 '  from c07_06_i02_regression_scope import require_current_paths\n'
                 '  return len(require_current_paths(paths))\n')
 C05_REVIEWED = {
+    'qa/c07_03_i37_mysql_readiness.py': '2ca1bf62e33dc069557427f1c1521c15617942ed',
     'qa/c03_09_local_baseline.py': 'fb9f7ebcc321f37d1b679647f4b4061fc460ccd0',
     'qa/test_c03_09_local_baseline.py': 'd4ea4022120bd92a28305a1048c57bc384057d1b',
     'qa/c07_06_angular_provenance.mjs': 'fddb8b88e4463e224122af989d835419818a8ae3',
@@ -122,7 +123,7 @@ ROUTES = {**XML_ROUTES, C05: ((C05_ANCHOR, C05_DISPATCH),),
           PRIVACY: ((PRIVACY_END, PRIVACY_END.replace(')) else', ',"' + MARKER + '")) else')),),
           DELEGATION: (('def require_exact(paths):\n', 'def require_exact(paths):\n' + DELEGATION_DISPATCH),
                        (HISTORY, HISTORY + HISTORY_ROUTE), (OLD_MAIN, NEW_MAIN), (OLD_ROLE, NEW_ROLE))}
-MODIFIED = frozenset((*ROUTES, 'qa/c03_09_local_baseline.py', 'qa/test_c03_09_local_baseline.py', 'qa/master_source_guard.py', 'qa/c03_10_integral_audits.py', '.github/workflows/c05-institutional-ui-audits.yml',
+MODIFIED = frozenset((*ROUTES, 'qa/c07_03_i37_mysql_readiness.py', 'qa/c03_09_local_baseline.py', 'qa/test_c03_09_local_baseline.py', 'qa/master_source_guard.py', 'qa/c03_10_integral_audits.py', '.github/workflows/c05-institutional-ui-audits.yml',
                       '.github/workflows/c05-01-preparation.yml',
                       'qa/c05_local_persistent.mjs', 'qa/c05_operational_flow_e2e.mjs',
                       '.github/workflows/c07-01-requirements.yml', '.github/workflows/c07-02-design.yml',
