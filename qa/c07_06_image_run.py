@@ -17,6 +17,7 @@ from c07_06_image_inventory import inventory
 from c07_06_image_review import reconcile_inventory
 from c07_06_image_layer import hash_layer, failure_record, MAX_EXPANDED
 from c07_06_image_schema import schema_failure
+from c07_06_image_mysql_credentials import prove as prove_mysql_credentials
 from c07_06_image_report import SCANNER, VERSION, digest, need, load, reconcile, stamp
 
 MYSQL = 'docker.io/library/mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902'
@@ -250,6 +251,18 @@ def collect(root, work):
     print(f'C07-06 I03 actual image evidence {len(all_results)}/{len(refs)} reconciled; vulnerabilities={findings}; failures={len(failures)}; review-sites={len(unknown)+len(launches)+len(configs)}', flush=True)
     if {MYSQL, MYSQL_CANDIDATE} <= {row['reference'] for row in all_results}:
         print('C07-06 I03 MySQL comparison ' + json.dumps(compare_mysql(all_results), sort_keys=True), flush=True)
+    # The proof runs only on the two reconciled MySQL identities already pulled.
+    # It is a separate compatibility check, never a vulnerability exemption.
+    credential_proofs = []
+    for row in all_results:
+        if row['reference'] in (MYSQL, MYSQL_CANDIDATE):
+            try:
+                proof = prove_mysql_credentials(work, docker_config, row['reference'], row['image_id'])
+                credential_proofs.append(proof)
+                print('C07-06 I03 MySQL credential proof ' + json.dumps(proof, sort_keys=True), flush=True)
+            except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
+                print('C07-06 I03 MySQL credential proof NO-GO ' + json.dumps({'reference':row['reference'], 'reason':'runtime-identity-authentication-or-cleanup-failed'}, sort_keys=True), flush=True)
+    need(len(credential_proofs) == 2 and {p['reference'] for p in credential_proofs} == {MYSQL, MYSQL_CANDIDATE}, 'incomplete MySQL credential proof')
     need(not failures and len(all_results) == len(refs), 'incomplete actual image scan')
     need(not findings and not unknown and not review['remaining'], 'untriaged image vulnerabilities or configuration candidates')
     print('PASS C07-06 I03 image and configuration gate', flush=True)
