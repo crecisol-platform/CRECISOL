@@ -14,6 +14,52 @@ import c03_09_local_baseline as baseline
 
 
 class RunnerTests(TestCase):
+    approved_label = "mysql84_disposable_outbox_smoke"
+    approved_args = ["bash", "database/tests/c03_07_outbox_mysql_smoke.sh"]
+
+    def test_exact_version_commands(self):
+        commands = [(["node", "--version"], ["node", "--version"]),
+                    (["npm", "--version"], ["npm", "--version"]),
+                    (["dotnet", "--list-sdks"], ["dotnet", "--list-sdks"]),
+                    (["docker", "--version"], ["docker", "--version"]),
+                    (["git", "rev-parse", "HEAD"], ["git", "rev-parse", "HEAD"]),
+                    (["docker", "image", "inspect", baseline.MYSQL_IMAGE, "--format", "{{.Id}}"],
+                     ["docker", "--host", "unix:///var/run/docker.sock", "image", "inspect", baseline.MYSQL_IMAGE, "--format", "{{.Id}}"]),
+                    (["docker", "info", "--format", "{{.ServerVersion}}"],
+                     ["docker", "--host", "unix:///var/run/docker.sock", "info", "--format", "{{.ServerVersion}}"])]
+        with mock.patch.object(baseline.sys, "platform", "linux"), mock.patch.object(baseline.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="fixture\n")) as run:
+            for requested, expected in commands:
+                with self.subTest(command=requested):
+                    self.assertEqual(baseline.version(requested), "fixture")
+                    self.assertEqual(run.call_args.args[0], expected)
+                    self.assertFalse(run.call_args.kwargs.get("shell", False))
+        self.assertEqual(run.call_count, 7)
+
+    def test_unapproved_versions_never_spawn(self):
+        with mock.patch.object(baseline.subprocess, "run") as run:
+            for command in ([], None, "node --version", ["node", "-e", "bad"], ["npm", "exec", "other"],
+                            ["git", "config", "--global"], ["docker", "-H", "tcp://example.test", "info"],
+                            ["docker", "image", "inspect", "unapproved", "--format", "{{.Id}}"],
+                            ["dotnet", "run"], ["node", "--version", "extra"]):
+                self.assertEqual(baseline.version(command), "")
+            self.assertEqual(baseline.version(["node", "--version"], timeout=13), "")
+            with mock.patch.object(baseline.sys, "platform", "win32"):
+                self.assertEqual(baseline.version(["docker", "info", "--format", "{{.ServerVersion}}"]), "")
+        run.assert_not_called()
+
+    def test_four_exact_build_commands(self):
+        commands = [("dotnet_api_release_incremental_build", ["dotnet", "build", "backend/src/Crecisol.Api/Crecisol.Api.csproj", "-c", "Release", "--no-restore", "-warnaserror"]),
+                    ("angular22_production_incremental_build", ["npm", "run", "build", "--prefix", "frontend"]),
+                    ("dotnet_outbox_contract_build", ["dotnet", "build", "backend/tests/Crecisol.Outbox.ContractsTests/Crecisol.Outbox.ContractsTests.csproj", "-c", "Release", "--no-restore", "-warnaserror"]),
+                    (self.approved_label, self.approved_args)]
+        with mock.patch.object(baseline.subprocess, "Popen", return_value=mock.Mock(wait=mock.Mock(return_value=0))) as popen:
+            for label, command in commands:
+                self.assertGreaterEqual(baseline.run_fixed(label, command, 5), 0)
+                self.assertEqual(popen.call_args.args[0], command)
+                self.assertTrue(popen.call_args.kwargs["start_new_session"])
+                self.assertFalse(popen.call_args.kwargs.get("shell", False))
+        self.assertEqual(popen.call_count, 4)
+
     def test_strict_node_range(self):
         for v in ("v22.16.0", "v23.9.9", "v24.14.9", "v25.0.0", "v24.15", "24.15.0", ""):
             with self.subTest(v=v):
@@ -79,8 +125,11 @@ class RunnerTests(TestCase):
         self.assertFalse(res["real_compatibility_verified"])
 
     def test_failure_does_not_become_pass_and_logs_are_redacted(self):
-        with self.assertRaisesRegex(RuntimeError, r"exit=9") as cm:
-            baseline.run_fixed("synthetic", ["bash", "-c", "printf PRIVATE-STDERR >&2; exit 9"], 5)
+        real_popen = baseline.subprocess.Popen
+        with mock.patch.object(baseline.subprocess, "Popen", side_effect=lambda args, **kw: real_popen(["bash", "-c", "printf PRIVATE-STDERR >&2; exit 9"], **kw)) as popen:
+            with self.assertRaisesRegex(RuntimeError, r"exit=9") as cm:
+                baseline.run_fixed(self.approved_label, self.approved_args, 5)
+        self.assertEqual(popen.call_args.args[0], self.approved_args)
         self.assertNotIn("PRIVATE", str(cm.exception))
         self.assertIn("stderr_sha256=", str(cm.exception))
         with mock.patch.object(baseline, "probe", return_value={"ready": True}), \
@@ -91,18 +140,32 @@ class RunnerTests(TestCase):
 
     def test_unapproved_command_denied_before_spawning(self):
         with mock.patch.object(baseline.subprocess, "Popen") as popen:
-            with self.assertRaisesRegex(RuntimeError, "unapproved command"):
-                baseline.run_fixed("unapproved", ["curl", "https://example.test"], 2)
+            for label, args, timeout in (("unapproved", ["curl", "https://example.test"], 2),
+                                         (self.approved_label, ["bash", "-c", "echo blocked"], 2),
+                                         (self.approved_label, [*self.approved_args, "extra"], 2),
+                                         ("wrong-label", self.approved_args, 2),
+                                         (self.approved_label, self.approved_args, 481),
+                                         (self.approved_label, self.approved_args, float("nan")),
+                                         ("angular22_production_incremental_build", ["npm", "exec", "other"], 2),
+                                         ("dotnet_api_release_incremental_build", ["dotnet", "build", "other.csproj"], 2)):
+                with self.assertRaisesRegex(RuntimeError, "unapproved command"):
+                    baseline.run_fixed(label, args, timeout)
         popen.assert_not_called()
 
     def test_real_success_command_records_monotonic_time(self):
-        elapsed = baseline.run_fixed("local-bash", ["bash", "-c", "printf ok"], 3)
+        real_popen = baseline.subprocess.Popen
+        with mock.patch.object(baseline.subprocess, "Popen", side_effect=lambda args, **kw: real_popen(["bash", "-c", "printf ok"], **kw)) as popen:
+            elapsed = baseline.run_fixed(self.approved_label, self.approved_args, 3)
+        self.assertEqual(popen.call_args.args[0], self.approved_args)
         self.assertGreaterEqual(elapsed, 0)
         self.assertLess(elapsed, 3)
 
     def test_timeout_terminates_process_group(self):
-        with self.assertRaisesRegex(RuntimeError, "timeout after"):
-            baseline.run_fixed("blocked", ["bash", "-c", "sleep 6 & wait"], 0.15)
+        real_popen = baseline.subprocess.Popen
+        with mock.patch.object(baseline.subprocess, "Popen", side_effect=lambda args, **kw: real_popen(["bash", "-c", "sleep 6 & wait"], **kw)) as popen:
+            with self.assertRaisesRegex(RuntimeError, "timeout after"):
+                baseline.run_fixed(self.approved_label, self.approved_args, 0.15)
+        self.assertEqual(popen.call_args.args[0], self.approved_args)
 
     def test_keyboard_interrupt_cleans_child_process_group(self):
         fake = mock.Mock(pid=1975)
@@ -111,7 +174,7 @@ class RunnerTests(TestCase):
         with mock.patch.object(baseline.subprocess, "Popen", return_value=fake), \
              mock.patch.object(baseline.os, "killpg") as kill_group:
             with self.assertRaises(KeyboardInterrupt):
-                baseline.run_fixed("interrupt", ["bash", "-c", "sleep 50"], 1)
+                baseline.run_fixed(self.approved_label, self.approved_args, 1)
         kill_group.assert_called_once_with(1975, baseline.signal.SIGKILL)
         fake.kill.assert_called_once()
         self.assertEqual(fake.wait.call_count, 2)

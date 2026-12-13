@@ -52,10 +52,12 @@ C05_DISPATCH = (C05_ANCHOR + ' if "' + MARKER + '" in paths:\n'
                 '  from c07_06_i02_regression_scope import require_current_paths\n'
                 '  return len(require_current_paths(paths))\n')
 C05_REVIEWED = {
+    'qa/c03_09_local_baseline.py': 'fb9f7ebcc321f37d1b679647f4b4061fc460ccd0',
+    'qa/test_c03_09_local_baseline.py': 'd4ea4022120bd92a28305a1048c57bc384057d1b',
     'qa/c07_06_angular_provenance.mjs': 'fddb8b88e4463e224122af989d835419818a8ae3',
     'qa/c07_06_angular_provenance.test.mjs': '5601a664d6586368fdf25779d02db2d9a2d76175',
     'docs/c07/C07_06_I02_ANGULAR_PROVENANCE.json': 'b4c5640c861972f04cda6f49f2bf2d11f9c13ba6',
-    'qa/c07_06_sast_html_rules.py': '28a44752116ce1b3ae7c7431f4ff5dc207be7b95',
+    'qa/c07_06_sast_html_rules.py': 'd94f7c14c6df24f4a19def50a92cd9ddae5bcd85',
     'qa/c07_06_sast_html_route.mjs': '975340609ea6721f82b0c94fed221a361dad0ed5',
     'qa/c03_10_integral_audits.py': '91adddbcc94aac8a7eb86d2d5c77b494ec2818c1',
     'qa/c07_06_sast_native.py': '112772d83124ffe2071bcfce422e409ce9b9d0ea',
@@ -91,7 +93,6 @@ XML_ROUTES = {
         ("ET.fromstring(doc.read(\"word/document.xml\"))", "ET.from_zip(doc, \"word/document.xml\")"),
         ("ET.fromstring(project.read_text(encoding=\"utf-8\"))", "ET.parse(project).getroot()"),),
     "qa/c03_03_application_audits.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),),
-    "qa/c03_09_local_baseline.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),),
 }
 XML_ROUTES.update({
     "qa/c03_02_domain_audits.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),),
@@ -121,7 +122,7 @@ ROUTES = {**XML_ROUTES, C05: ((C05_ANCHOR, C05_DISPATCH),),
           PRIVACY: ((PRIVACY_END, PRIVACY_END.replace(')) else', ',"' + MARKER + '")) else')),),
           DELEGATION: (('def require_exact(paths):\n', 'def require_exact(paths):\n' + DELEGATION_DISPATCH),
                        (HISTORY, HISTORY + HISTORY_ROUTE), (OLD_MAIN, NEW_MAIN), (OLD_ROLE, NEW_ROLE))}
-MODIFIED = frozenset((*ROUTES, 'qa/master_source_guard.py', 'qa/c03_10_integral_audits.py', '.github/workflows/c05-institutional-ui-audits.yml',
+MODIFIED = frozenset((*ROUTES, 'qa/c03_09_local_baseline.py', 'qa/test_c03_09_local_baseline.py', 'qa/master_source_guard.py', 'qa/c03_10_integral_audits.py', '.github/workflows/c05-institutional-ui-audits.yml',
                       '.github/workflows/c05-01-preparation.yml',
                       'qa/c05_local_persistent.mjs', 'qa/c05_operational_flow_e2e.mjs',
                       '.github/workflows/c07-01-requirements.yml', '.github/workflows/c07-02-design.yml',
