@@ -2,15 +2,17 @@
 # CRECISOL C04-11 OFFENSIVE: isolated MySQL8.4 tenant A/B BOLA/IDOR.
 # NEVER point this at product databases. The disposable container has NO network.
 set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_root.sh"
 IMAGE="mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902"
 NAME="crecisol-c04-11-$$-$RANDOM"
 PASSWORD="$(openssl rand -hex 24)"
 DB=c04_10_disposable
 POS=0
 NEG=0
-cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || :; }
+cleanup() { local status=$?; crecisol_qa_root_cleanup || status=1; exit "$status"; }
 trap cleanup EXIT
-root_sql() { docker exec "$NAME" mysql -uroot -N -B -D "$DB" -e "$1"; }
+crecisol_qa_root_create "$NAME"
+root_sql() { docker exec --user 0:0 "$NAME" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -N -B -D "$DB" -e "$1"; }
 runner_sql() {
  local user="$1"; shift
  docker exec -e MYSQL_PWD="$PASSWORD" "$NAME" \
@@ -78,23 +80,27 @@ KE_B="$(printf '%064d' 0 | tr 0 f)"
 BAD_REF="$(printf '%064d' 0 | tr 0 3)"
 if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::add-mask::$PASSWORD"; fi
 docker run --rm -d --network none --name "$NAME" \
- -e MYSQL_ALLOW_EMPTY_PASSWORD=yes "$IMAGE" >/dev/null
+ --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password "$IMAGE" >/dev/null
+crecisol_qa_root_prove
+NAME="$CRECISOL_QA_ROOT_ID"
 ready=0
 init=0
 for _ in $(seq 1 120); do
  if [ "$init" -eq 0 ] && docker logs "$NAME" 2>&1 |
   grep -Fq 'MySQL init process done. Ready for start up.'; then init=1; fi
  if [ "$init" -eq 1 ] &&
-    docker exec "$NAME" mysql -uroot -N -B -e "SELECT 1" >/dev/null 2>&1; then
+    docker exec --user 0:0 "$NAME" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -N -B -e "SELECT 1" >/dev/null 2>&1; then
   ready=1; break
  fi
  sleep 1
 done
 [ "$ready" -eq 1 ] || { echo 'FAIL O11 no disposable mysql readiness'; exit 1; }
-case "$(docker exec "$NAME" mysql -uroot -N -B -e "SELECT VERSION()")" in
+case "$(docker exec --user 0:0 "$NAME" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -N -B -e "SELECT VERSION()")" in
  8.4.*) ;; *) echo 'FAIL O11 not MySQL8.4'; exit 1 ;;
 esac
-docker exec -i "$NAME" mysql -uroot < database/tests/c04_10_isolation_fixture.sql
+docker exec -i --user 0:0 "$NAME" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot < database/tests/c04_10_isolation_fixture.sql
 root_sql "INSERT INTO tenants VALUES('$A','active',1),('$B','active',1);
 INSERT INTO branches VALUES('$A','$BA','active',1),('$B','$BB','active',1);
 INSERT INTO resources VALUES

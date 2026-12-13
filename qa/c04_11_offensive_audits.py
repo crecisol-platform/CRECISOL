@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """C04-11 independent A/B/C evidence gates; static audits are not dynamic tests."""
 from pathlib import Path
+from c07_06_image_fixture_contract import require_private_fixture
 import re
 import sys
 
@@ -60,7 +61,8 @@ def audit_b():
                 "denials and no broad exception swallowing")
     require("catch (Exception)" not in TEST, "broad catch masks security violations")
     require("catch {" not in TEST, "catch-all masks security violations")
-    require_all(SQL, ("--network none", "MYSQL_ALLOW_EMPTY_PASSWORD=yes",
+    require_private_fixture(ROOT, 'database/tests/c04_11_offensive_sql.sh', SQL)
+    require_all(SQL, ("--network none", "MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password",
                       "GRANT EXECUTE ON PROCEDURE",
                       "cannot SELECT other tenant base table",
                       "cannot UPDATE other tenant base table",
@@ -110,8 +112,7 @@ def audit_c():
     require("mysql:8.4@sha256:" in SQL, "unpinned MySQL 8.4 image")
     require("docker run --rm -d --network none" in SQL,
             "network-isolated disposable fixture")
-    require("trap cleanup EXIT" in SQL and "docker rm -f" in SQL,
-            "no container cleanup after tests")
+    require_private_fixture(ROOT, 'database/tests/c04_11_offensive_sql.sh', SQL)
     require("bash database/tests/c04_10_isolation_smoke.sh" in CI,
             "prior C04-10 actual MySQL concurrency regression missing")
     require_all(CI, ("persist-credentials: false", "contents: read",

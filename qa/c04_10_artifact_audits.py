@@ -5,6 +5,7 @@ Static guards are NOT a .NET compile, MySQL execution or security pen test.
 The CI MUST execute all real tests on the same SHA before certification.
 """
 from pathlib import Path
+from c07_06_image_fixture_contract import require_private_fixture
 import re
 import sys
 
@@ -143,8 +144,7 @@ def audit_c():
                       "AmazonS3Client", "BlobClient"):
         req(forbidden not in DOMAIN, "Domain concrete dependency: " + forbidden)
         req(forbidden not in APP, "Application concrete dependency: " + forbidden)
-    req("--network none" in SMOKE and "MYSQL_ALLOW_EMPTY_PASSWORD=yes" in SMOKE,
-        "isolated disposable MySQL 8.4 fixture")
+    require_private_fixture(ROOT, 'database/tests/c04_10_isolation_smoke.sh', SMOKE)
     req("mysql:8.4@sha256:" in SMOKE, "MySQL 8.4 pinned image")
     req(SQL.count("CREATE DATABASE c04_10_disposable") == 1,
         "one fresh throwaway DB only")

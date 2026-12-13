@@ -8,6 +8,7 @@ Audit C: real MySQL8.4 synthetic run + A/B SHA/run proof, no production claims.
 from __future__ import annotations
 import os
 from pathlib import Path
+from c07_06_image_fixture_contract import require_private_fixture
 import re
 import sys
 
@@ -100,8 +101,7 @@ def contract(files: dict[str, str]) -> None:
          "Read-only fixture user's negative grants must be tested")
     need("CASE_INSENSITIVE_FORBIDDEN_ROUTE" not in runner,
          "Unexpected route sentinel")
-    need("docker rm -f \"$CONTAINER\"" in runner,
-         "Disposable container cleanup required")
+    require_private_fixture(ROOT, 'database/tests/c04_02_shared_integrity_smoke.sh', runner)
     need("--publish" not in runner and "--privileged" not in runner,
          "Fixture exposed a network/privileged capability")
     need("Docker" not in ddl and "CONNECTION_STRING" not in ddl,

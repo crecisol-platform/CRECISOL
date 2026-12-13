@@ -6,6 +6,7 @@ import hashlib
 import re
 import sys
 from pathlib import Path
+from c07_06_image_fixture_contract import require_private_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = ROOT / "backend/src/Crecisol.Domain/Tenancy/TenantLifecycleTransitions.cs"
@@ -98,7 +99,7 @@ def audit_c() -> None:
     require("Microsoft.AspNetCore" not in domain + app, "no HTTP dependency")
     require("MySqlConnector" not in domain + app, "no direct product database")
     require("--network none" in sh, "isolated docker network")
-    require("MYSQL_ALLOW_EMPTY_PASSWORD=yes" in sh, "only isolated disposable fixture")
+    require_private_fixture(ROOT, 'database/tests/c04_08_lifecycle_smoke.sh', sh)
     require("CREATE PROCEDURE c04_08_transition" in sql, "SQL procedure")
     require("DELIMITER ;" in sql, "SQL fixture terminator")
     print("C: Domain/Application separation, no API/DB adapter, Docker isolation checked")

@@ -71,3 +71,32 @@ Blobs del piloto (resultado local verificado donde se indica arriba):
 - .github/workflows/c01-07-regression.yml: b11532d3181d05d6b60884a24a8a4be8ac362d0e
 - .github/workflows/c03-07-outbox.yml: 034a626ca31ef1e8dfa8d87464bdc8d809d44de5
 - .github/workflows/c07-06-images.yml: bab1c8d5e7b27f30b19c5f613c39795415c74928
+
+
+## I03 — segundo bloque de credenciales históricas y regresión del auditor C04-01 (13-12-2026)
+
+Evidencia del piloto previo candidato 7c16b46ae4921157bcf265bdbbf6c122ae2d0b34, merge de prueba 384f6760e7e7e4857d2b4f635e66deb06008ba1d: job 151177324423 de [#49144641869](https://github.com/crecisol-platform/CRECISOL/actions/runs/49144641869) SUCCESS (29 controles helper, C01-03 B y SQL real, C03-04 MySQL real); C01-07 [#49144641872](https://github.com/crecisol-platform/CRECISOL/actions/runs/49144641872), job 151177323804 SUCCESS con .NET10/Angular22/Chromium y A/B/C reales; C03-07 [#49144641897](https://github.com/crecisol-platform/CRECISOL/actions/runs/49144641897), job 151177324023 SUCCESS con Outbox/concurrencia, C01-04 MySQL/API real y C03-07 C. Las cinco migraciones funcionales del piloto quedan comprobadas en su alcance, no equivalen a cierre I03. De 12 workflows del candidato, 6 SUCCESS, 4 SKIPPED y 2 FAILURE; [C04-01 #49144641888](https://github.com/crecisol-platform/CRECISOL/actions/runs/49144641888), job 151177324516 falló por el antiguo literal de eliminación por nombre. I03 B #49144641869 job 151177323954 conservó 3/4 reconciliaciones, 416 avisos, Semgrep parcial 178/179, 98 registros parciales, 136 candidatos, 49 revisiones inertes, 87 pendientes y 1618 archivos preservados; no se exime vulnerabilidad alguna.
+
+Se migra el segundo bloque de siete fixtures: C04-02 shared y application, C04-08 lifecycle, C04-09 migration y guarded backup/restore, C04-10 isolation y C04-11 offensive. Se usan los mismos archivos privados, aislamiento, autenticación y limpieza por ID ya probados en el piloto; sin cambio de digest, SQL, permisos del usuario de prueba ni casos de negocio. Se transforman 20 invocaciones root (incluido mysqldump), preservando los argumentos previos. La documentación original de MySQL 8.4 confirma el orden de --defaults-file y --no-login-paths y su disponibilidad para mysqldump: https://dev.mysql.com/doc/refman/8.4/en/mysqldump.html y https://dev.mysql.com/doc/refman/8.4/en/option-file-options.html . Prueba real de dump/restauración aún pendiente. El helper original se conserva byte por byte.
+
+Se actualizan seis auditores C04-01/02/08/10/11/12, sin relajar las demás aserciones ni los gates de runtime. El nuevo contrato qa/c07_06_image_fixture_contract.py fija el blob del helper ya verificado (b3b78eb0cefc347d425961ab0885ce7bdd6acb19), exige comandos activos de creación, prueba y limpieza, opciones exactas de Docker, montaje solo lectura, host local y clientes root con fichero de opciones; rechaza mutaciones de red, privilegios, contraseña vacía, bypass de cliente y deriva de imagen/limpieza. Es un control estático acotado, no un intérprete Bash ni protección frente a runner comprometido. C04-12 mantiene el guard original de los dos casos no migrados: C04-07 (evidencia I02) y el lector loopback distinto; no da por aprobada la contraseña vacía de C04-07. C05-02 invitation también sigue sin migrar y conserva su guard de alcance específico. No se cambia la certificación I02, su SHA ni sus reglas históricas.
+
+Preflight local y conector: siete blobs fuente originales verificados por cálculo Git SHA1 y API, siete transformaciones inversas exactas, 20 clientes root y opciones de lanzamiento comprobados sobre fuentes completas por Code Mode; seis cambios de auditores reversibles byte por byte, sintaxis de sus seis fragmentos Python PASS. Nuevo módulo completo compilado localmente y verificado por blob 87cda8b30dc369a05b44083733e206a97ebac1b3. Sobre 12 estructuras sintéticas representativas de los cinco pilotos y siete candidatos: 180/180 controles positivos/negativos, 12/12 sintaxis de estructuras Bash, 2/2 mutaciones adicionales del pin/ruta de helper, y 11/11 controles del predicado C04-01 con estructura sintética. No se obtuvo checkout completo local (DNS) ni Docker/.NET locales; no se afirma compilación completa local de siete scripts o seis auditores, ni ejecución SQL local. Job I03 A/C ampliado para sintaxis completa, compilación y 180 controles sobre las fuentes reales; workflows históricos C04 se disparan por cambios de los fixtures y auditores y se exige su resultado real. No se reejecutaron manualmente workflows sin cambios.
+
+Alcance acumulado I03: 37 rutas exactas (16 adiciones, 21 modificaciones) contra dev I02 960bed0d986b66a955950f7dd1f509a8c2f80658; 12 de 14 fixtures con eliminación de contraseña vacía en código, 5 comprobados con runtime real anterior y 7 pendientes de evidencia propia. El gate B integral y sus CVE permanecen bloqueantes. No hay modificación de producto, SQL funcional, Maestro, SOLQARYN, main, producción ni permisos. Reversión: revertir el segundo bloque en la rama candidata, preservando piloto y dev, sin forzar refs.
+Blobs del segundo bloque:
+- database/tests/c04_02_application_schema_smoke.sh: 986b8c4cd82dc9e83c2ff0dad9575de52f0e539c
+- database/tests/c04_02_shared_integrity_smoke.sh: 9a54ad222ccd148e41392968659305c67a66d103
+- database/tests/c04_08_lifecycle_smoke.sh: 70fed40f904c03a719d581b255c6be654e59fe11
+- database/tests/c04_09_guarded_smoke.sh: d8763e9edf89d3ec10bdc00dd31ef1d5972b0e29
+- database/tests/c04_09_migration_smoke.sh: 84fedb27b1b5a2deee903e2ca8cd6de091638462
+- database/tests/c04_10_isolation_smoke.sh: 348bfe8cbe307d44554b5ddf830ae7bf5f826a45
+- database/tests/c04_11_offensive_sql.sh: 9d1a97e7de5b507ce107d14f3a3ec642c78b5eff
+- qa/c04_01_mysql_startup_audits.py: bc176b9f5eb11ddc0e8dedf6e534b42f16bcfb29
+- qa/c04_02_preparation_audits.py: 856a6667866cc6fb68c1466846ceb49425007b44
+- qa/c04_08_lifecycle_audits.py: 46c7d0673edbcedd4036216723ba6d8ab7e00e9c
+- qa/c04_10_artifact_audits.py: a7fa482f48e9a56e205dec709b9972f2dbd36067
+- qa/c04_11_offensive_audits.py: bcb3df22c4f20cbe6decbf8eb3cd67011731cefe
+- qa/c04_12_integral_audits.py: 719c44f270d99d0c9f03f60badb36a3c5ac8e5cd
+- qa/c07_06_image_fixture_contract.py: 87cda8b30dc369a05b44083733e206a97ebac1b3
+- .github/workflows/c07-06-images.yml: b9949d086d61a0860bfdeeee30c52d1642178168
