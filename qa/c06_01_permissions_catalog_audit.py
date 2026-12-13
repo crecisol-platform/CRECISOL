@@ -7,7 +7,7 @@ import re
 import sys
 import unicodedata
 import zipfile
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -430,7 +430,7 @@ def verify_word():
     digest = hashlib.sha256(WORD.read_bytes()).hexdigest()
     need(digest == WORD_SHA256, "canonical Word does not match approved SHA256")
     with zipfile.ZipFile(WORD) as z:
-        root = ET.fromstring(z.read("word/document.xml"))
+        root = ET.from_zip(z, "word/document.xml")
     ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     paragraphs = ["".join(el.text or "" for el in p.iter(ns + "t")) for p in root.iter(ns + "p")]
     def normal(v):

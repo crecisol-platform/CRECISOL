@@ -74,6 +74,20 @@ XML_ROUTES = {
     "qa/c03_03_application_audits.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),),
     "qa/c03_09_local_baseline.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),),
 }
+XML_ROUTES.update({
+    "qa/c03_02_domain_audits.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),),
+    "qa/c03_04_infrastructure_audits.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),),
+    "qa/c03_05_api_audits.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"), ("ET.fromstring(read(TEST_PROJECT))", "ET.parse(TEST_PROJECT).getroot()"),),
+    "qa/c03_06_module_audits.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"), ("ET.fromstring(read(CS_PROJ))", "ET.parse(CS_PROJ).getroot()"),),
+    "qa/c03_07_outbox_audits.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),),
+    "qa/c03_08_local_config_audits.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),),
+    "qa/c04_01_normative_inventory.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"), ("ET.fromstring(z.read(\"word/document.xml\"))", "ET.from_zip(z, \"word/document.xml\")"),),
+    "qa/c04_01_preparation_audits.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"), ("ET.fromstring(z.read(\"word/document.xml\"))", "ET.from_zip(z, \"word/document.xml\")"),),
+    "qa/c05_01_preparation_audits.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"), ("ET.fromstring(z.read(\"word/document.xml\"))", "ET.from_zip(z, \"word/document.xml\")"),),
+    "qa/c06_01_permissions_catalog_audit.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"), ("ET.fromstring(z.read(\"word/document.xml\"))", "ET.from_zip(z, \"word/document.xml\")"),),
+    "qa/c07_01_requirements_audit.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"), ("ET.fromstring(z.read(\"word/document.xml\"))", "ET.from_zip(z, \"word/document.xml\")"),),
+    "qa/commercial_master_audits.py": (("from xml.etree import ElementTree as ET\n", "import c07_06_safe_xml as ET\n"), ("ET.fromstring(z.read(\"word/document.xml\"))", "ET.from_zip(z, \"word/document.xml\")"),),
+})
 ROUTES = {**XML_ROUTES, C05: ((C05_ANCHOR, C05_DISPATCH),),
           **{p: ((COMMENT, COMMENT + DISPATCH),) for p in DIRECT},
           **{p: (('def require_exact(changed):\n', 'def require_exact(changed):\n' + DISPATCH),) for p in SCOPES},
@@ -87,7 +101,8 @@ ADDED = frozenset(('.github/workflows/c07-06-sast.yml', MARKER, 'docs/c07/C07_06
                    'qa/c07_06_preview_guard.mjs', 'qa/c07_06_preview_guard.test.mjs',
                    'qa/c07_06_sast.mjs', 'qa/c07_06_sast_engine.mjs', 'qa/c07_06_sast_native.py',
                    'qa/c07_06_sast_report.mjs', 'qa/c07_06_sast_triage.mjs',
-                   'qa/c07_06_i02_regression_scope.py', 'qa/c07_06_safe_xml.py'))
+                   'qa/c07_06_i02_regression_scope.py', 'qa/c07_06_safe_xml.py',
+                   'qa/test_c07_06_xml_successor.py'))
 EXPECTED = {**dict.fromkeys(MODIFIED, 'M'), **dict.fromkeys(ADDED, 'A')}
 
 
@@ -174,7 +189,8 @@ def current_paths():
         need(git(ROOT, 'show', 'HEAD:'+path) == expected and (ROOT/path).read_bytes() == expected,
              'historical auditor changed beyond exact routing: ' + path)
     verify_pinned(ROOT, C05_REVIEWED)
-    verify_pinned(ROOT, {'qa/c07_06_safe_xml.py': '13fde98c4b6b1ea12cdf0c44244b01a79d4ae68d'})
+    verify_pinned(ROOT, {'qa/c07_06_safe_xml.py': '13fde98c4b6b1ea12cdf0c44244b01a79d4ae68d',
+                         'qa/test_c07_06_xml_successor.py': '5287cbe5bf6ed25ad44fdf8949bfc1addd3ca5ee'})
     return paths
 
 

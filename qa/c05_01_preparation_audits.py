@@ -9,7 +9,7 @@ import os
 import re
 import sys
 import unicodedata
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 import zipfile
 from pathlib import Path
 
@@ -61,7 +61,7 @@ def canonical_c05_source() -> tuple[str, list[str], int, int]:
     require(canonical_active_word(), "Canonical Word/PDF integrity failed")
     with zipfile.ZipFile(WORD) as z:
         require(z.testzip() is None, "Word ZIP corrupted")
-        doc = ET.fromstring(z.read("word/document.xml"))
+        doc = ET.from_zip(z, "word/document.xml")
     paras = []
     for p in doc.findall(".//" + W + "p"):
         value = "".join(t.text or "" for t in p.iter(W + "t")).strip()

@@ -4,7 +4,7 @@ from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
 import sys
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 
 import c03_01_source as original
 
@@ -142,7 +142,7 @@ def audit_c():
         path = PROOF / label
         require(path.is_file() and path.read_text(encoding="utf-8").strip() == "PASS: " + label,
                 "Missing real Actions step evidence: " + label)
-    project = ET.fromstring(read(TEST_PROJECT))
+    project = ET.parse(TEST_PROJECT).getroot()
     require(project.findtext(".//TargetFramework") == "net10.0",
             "API contract executable must target .NET10")
     refs = [r.attrib.get("Include", "") for r in project.findall(".//ProjectReference")]
