@@ -2,6 +2,7 @@
 # C03-07: transient MySQL 8.4 UNIX-socket-only contract runner.
 # It NEVER uses production hosts, DNS, ports, credentials or tenant data.
 set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_root.sh"
 
 CONTAINER="crecisol-c03-07-$RANDOM"
 DB="crecisol_c03_07_test"
@@ -9,20 +10,25 @@ SOCKET_DIR="$(mktemp -d)"
 chmod 777 "$SOCKET_DIR"
 
 cleanup() {
-  docker exec --user root "$CONTAINER" chown -R "$(id -u):$(id -g)" \
-    /var/run/mysqld >/dev/null 2>&1 || true
-  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-  rm -rf -- "$SOCKET_DIR"
+  local status=$?
+  crecisol_qa_root_cleanup restore-socket-owner || status=1
+  rm -rf -- "$SOCKET_DIR" || status=1
+  exit "$status"
 }
 trap cleanup EXIT
+crecisol_qa_root_create "$CONTAINER"
 sql() {
-  docker exec "$CONTAINER" mysql -u root --batch --skip-column-names -D "$DB" -e "$1"
+  docker exec --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -u root --batch --skip-column-names -D "$DB" -e "$1"
 }
 
 docker run --rm -d --network none --name "$CONTAINER" \
   -v "$SOCKET_DIR:/var/run/mysqld" \
-  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE="$DB" \
+  --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password -e MYSQL_DATABASE="$DB" \
   mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902 >/dev/null
+crecisol_qa_root_prove
+CONTAINER="$CRECISOL_QA_ROOT_ID"
 
 # A successful SQL probe during the temporary initialization server is
 # not final readiness. Use the pinned image's initialization marker and
@@ -47,12 +53,12 @@ case "$(sql 'SELECT VERSION()')" in 8.4.*) : ;; *)
 esac
 [ -S "$SOCKET_DIR/mysqld.sock" ] || { echo "FAIL C03-07: local socket missing" >&2; exit 1; }
 
-docker exec -i "$CONTAINER" mysql -u root -D "$DB" < database/c03_07_outbox_schema.sql
+docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -u root -D "$DB" < database/c03_07_outbox_schema.sql
 # Synthetic aggregate: exists ONLY in this disposable test database.
 sql 'CREATE TABLE c03_07_test_aggregate(event_id BINARY(16) PRIMARY KEY) ENGINE=InnoDB'
 
 RELAY_PASSWORD="$(openssl rand -hex 18)"
-docker exec -i "$CONTAINER" mysql -u root -D "$DB" >/dev/null <<SQL
+docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -u root -D "$DB" >/dev/null <<SQL
 CREATE USER 'c03_07_runner'@'localhost' IDENTIFIED BY '$RELAY_PASSWORD';
 GRANT SELECT, INSERT, UPDATE ON \`$DB\`.\`c03_07_outbox_events\` TO 'c03_07_runner'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON \`$DB\`.\`c03_07_inbox_receipts\` TO 'c03_07_runner'@'localhost';

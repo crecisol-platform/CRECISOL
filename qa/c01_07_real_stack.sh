@@ -2,6 +2,7 @@
 # C01-07: real MySQL 8.4 + ASP.NET Core 10 + Angular 22/Chromium regression.
 # Every service and credential is disposable and restricted to this Actions runner.
 set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/../database/tests/c07_06_fixture_root.sh"
 CONTAINER="crecisol-c01-07-$RANDOM"
 DB="crecisol_c01_07_test"
 SOCKET_DIR="$(mktemp -d)"
@@ -12,14 +13,16 @@ TENANT="22222222222222222222222222222222"
 PROOFS="$PWD/.c01-07-ci-proof"
 mkdir -p "$PROOFS"
 cleanup() {
+  local status=$?
   if [ -n "$API_PID" ]; then kill "$API_PID" 2>/dev/null || true; wait "$API_PID" 2>/dev/null || true; fi
-  docker exec --user root "$CONTAINER" chown -R "$(id -u):$(id -g)" /var/run/mysqld >/dev/null 2>&1 || true
-  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-  rm -rf -- "$SOCKET_DIR"
+  crecisol_qa_root_cleanup restore-socket-owner || status=1
+  rm -rf -- "$SOCKET_DIR" || status=1
+  exit "$status"
 }
 trap cleanup EXIT
+crecisol_qa_root_create "$CONTAINER"
 root_sql() {
-  docker exec "$CONTAINER" mysql --default-character-set=utf8mb4 -u root -D "$DB" --batch --skip-column-names -e "$1"
+  docker exec --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket --default-character-set=utf8mb4 -u root -D "$DB" --batch --skip-column-names -e "$1"
 }
 proof() { printf 'PASS: %s\n' "$1" > "$PROOFS/$1"; }
 browser() {
@@ -29,8 +32,12 @@ browser() {
 }
 
 docker run --rm -d --network none --name "$CONTAINER" -v "$SOCKET_DIR:/var/run/mysqld" \
-  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE="$DB" \
+  --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password -e MYSQL_DATABASE="$DB" \
   mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902 >/dev/null
+crecisol_qa_root_prove
+CONTAINER="$CRECISOL_QA_ROOT_ID"
 ready=0
 for i in $(seq 1 90); do
   if root_sql 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
@@ -40,7 +47,7 @@ done
 version="$(root_sql 'SELECT VERSION()')"
 case "$version" in 8.4.*) echo "PASS disposable MySQL $version";; *) echo "FAIL unsupported MySQL $version" >&2; exit 1;; esac
 [ -S "$SOCKET_DIR/mysqld.sock" ] || { echo 'FAIL private Unix socket missing' >&2; exit 1; }
-docker exec -i "$CONTAINER" mysql -u root -D "$DB" < database/c01_03_brand_schema.sql
+docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -u root -D "$DB" < database/c01_03_brand_schema.sql
 root_sql "INSERT INTO brand_scopes (scope_kind,scope_id) VALUES (1,X'$ZERO'),(2,X'$TENANT')"
 root_sql "INSERT INTO brand_revisions
  (scope_kind,scope_id,revision,publication_status,name,slogan,descriptor,primary_color,accent_color,logo_url,published_at_utc)
@@ -59,7 +66,7 @@ root_sql "INSERT INTO brand_revisions
 root_sql "INSERT INTO brand_publications (scope_kind,scope_id,published_revision)
  VALUES (1,X'$ZERO',2),(2,X'$TENANT',1)"
 READER_PASSWORD="$(openssl rand -hex 18)"
-docker exec -i "$CONTAINER" mysql -u root -D "$DB" >/dev/null <<SQL
+docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -u root -D "$DB" >/dev/null <<SQL
 CREATE USER 'brand_reader'@'localhost' IDENTIFIED BY '$READER_PASSWORD';
 GRANT SELECT ON $DB.brand_publications TO 'brand_reader'@'localhost';
 GRANT SELECT ON $DB.brand_revisions TO 'brand_reader'@'localhost';

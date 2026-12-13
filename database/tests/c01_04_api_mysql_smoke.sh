@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # C01-04 real API + MySQL 8.4 on one GitHub runner. No network, no VPS, no production.
 set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_root.sh"
 
 CONTAINER="crecisol-c01-04-$RANDOM"
 DB="crecisol_c01_04_test"
@@ -11,24 +12,27 @@ ZERO="00000000000000000000000000000000"
 TENANT="22222222222222222222222222222222"
 
 cleanup() {
+  local status=$?
   if [ -n "$API_PID" ]; then kill "$API_PID" 2>/dev/null || true; wait "$API_PID" 2>/dev/null || true; fi
-  # MySQL entrypoint may chown its bind-mounted socket directory.
-  # Restore runner ownership while container is still available.
-  docker exec --user root "$CONTAINER" chown -R "$(id -u):$(id -g)" \
-    /var/run/mysqld >/dev/null 2>&1 || true
-  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-  rm -rf -- "$SOCKET_DIR"
+  crecisol_qa_root_cleanup restore-socket-owner || status=1
+  rm -rf -- "$SOCKET_DIR" || status=1
+  exit "$status"
 }
 trap cleanup EXIT
+crecisol_qa_root_create "$CONTAINER"
 
 root_sql() {
-  docker exec "$CONTAINER" mysql -u root --batch --skip-column-names -D "$DB" -e "$1"
+  docker exec --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -u root --batch --skip-column-names -D "$DB" -e "$1"
 }
 
 docker run --rm -d --network none --name "$CONTAINER" \
   -v "$SOCKET_DIR:/var/run/mysqld" \
-  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE="$DB" \
+  --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password -e MYSQL_DATABASE="$DB" \
   mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902 >/dev/null
+crecisol_qa_root_prove
+CONTAINER="$CRECISOL_QA_ROOT_ID"
 
 # The official mysql:8.4 entrypoint starts a TEMPORARY local server to
 # initialize the database, then shuts it down and starts the final server.
@@ -60,7 +64,7 @@ esac
 [ -S "$SOCKET_DIR/mysqld.sock" ] || { echo "FAIL local-only socket missing" >&2; exit 1; }
 
 # Same reviewed DDL as C01-03. Seed ONLY artificial platform/tenant records.
-docker exec -i "$CONTAINER" mysql -u root -D "$DB" < database/c01_03_brand_schema.sql
+docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -u root -D "$DB" < database/c01_03_brand_schema.sql
 root_sql "INSERT INTO brand_scopes (scope_kind,scope_id)
  VALUES (1,X'$ZERO'),(2,X'$TENANT')"
 root_sql "INSERT INTO brand_revisions
@@ -89,7 +93,7 @@ root_sql "INSERT INTO brand_publications(scope_kind,scope_id,published_revision)
 
 # Runtime-only synthetic password, no secrets in repo or logs.
 READER_PASSWORD="$(openssl rand -hex 18)"
-docker exec -i "$CONTAINER" mysql -u root -D "$DB" >/dev/null <<SQL
+docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -u root -D "$DB" >/dev/null <<SQL
 CREATE USER 'brand_reader'@'localhost' IDENTIFIED BY '$READER_PASSWORD';
 GRANT SELECT ON \`$DB\`.\`brand_publications\` TO 'brand_reader'@'localhost';
 GRANT SELECT ON \`$DB\`.\`brand_revisions\` TO 'brand_reader'@'localhost';

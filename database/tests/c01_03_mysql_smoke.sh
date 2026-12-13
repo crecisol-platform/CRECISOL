@@ -2,6 +2,7 @@
 # C01-03: isolated MySQL 8.4 integration and negative integrity tests.
 # Never connect to Hostinger, a real database, or an external network.
 set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_root.sh"
 
 CONTAINER="crecisol-c01-03-mysql-$RANDOM"
 DB="crecisol_c01_03_test"
@@ -11,11 +12,12 @@ B_ID="22222222222222222222222222222222"
 negatives=0
 positives=0
 
-cleanup() { docker rm -f "$CONTAINER" >/dev/null 2>&1 || true; }
+cleanup() { local status=$?; crecisol_qa_root_cleanup || status=1; exit "$status"; }
 trap cleanup EXIT
+crecisol_qa_root_create "$CONTAINER"
 
 sql() {
-  docker exec "$CONTAINER" mysql -u root --batch --skip-column-names -D "$DB" -e "$1"
+  docker exec --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -u root --batch --skip-column-names -D "$DB" -e "$1"
 }
 
 pass_equal() {
@@ -44,7 +46,11 @@ expect_denied() {
 }
 
 docker run --rm -d --network none --name "$CONTAINER" \
-  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE="$DB" mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902 >/dev/null
+  --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password -e MYSQL_DATABASE="$DB" mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902 >/dev/null
+crecisol_qa_root_prove
+CONTAINER="$CRECISOL_QA_ROOT_ID"
 
 ready=0
 for i in $(seq 1 90); do
@@ -62,7 +68,7 @@ case "$version" in 8.4.*) echo "MySQL version verified: $version" ;; *)
 esac
 
 # Import the exact reviewed schema. No live connection string, ports, or volume.
-docker exec -i "$CONTAINER" mysql -u root -D "$DB" \
+docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -u root -D "$DB" \
   < database/c01_03_brand_schema.sql
 
 pass_equal "three InnoDB tables" "3" "$(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('brand_scopes','brand_revisions','brand_publications') AND engine='InnoDB'")"

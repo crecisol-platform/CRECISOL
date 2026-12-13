@@ -4,6 +4,16 @@ on:
     branches: [dev]
     paths:
       - 'qa/c07_06_image_*.py'
+      - 'qa/c07_06_image_fixture_root_test.sh'
+      - 'database/tests/c07_06_fixture_root.sh'
+      - 'database/tests/c01_03_mysql_smoke.sh'
+      - 'database/tests/c01_04_api_mysql_smoke.sh'
+      - 'database/tests/c03_04_revision_reader_smoke.sh'
+      - 'database/tests/c03_07_outbox_mysql_smoke.sh'
+      - 'qa/c01_07_real_stack.sh'
+      - 'qa/c01_03_three_audits.py'
+      - '.github/workflows/c01-07-regression.yml'
+      - '.github/workflows/c03-07-outbox.yml'
       - 'docs/c07/C07_06_I03_PREPARACION.md'
       - 'docs/c07/C07_06_I03_TRIAGE.json'
       - '.github/workflows/c07-06-images.yml'
@@ -11,6 +21,16 @@ on:
     branches: [dev]
     paths:
       - 'qa/c07_06_image_*.py'
+      - 'qa/c07_06_image_fixture_root_test.sh'
+      - 'database/tests/c07_06_fixture_root.sh'
+      - 'database/tests/c01_03_mysql_smoke.sh'
+      - 'database/tests/c01_04_api_mysql_smoke.sh'
+      - 'database/tests/c03_04_revision_reader_smoke.sh'
+      - 'database/tests/c03_07_outbox_mysql_smoke.sh'
+      - 'qa/c01_07_real_stack.sh'
+      - 'qa/c01_03_three_audits.py'
+      - '.github/workflows/c01-07-regression.yml'
+      - '.github/workflows/c03-07-outbox.yml'
       - 'docs/c07/C07_06_I03_PREPARACION.md'
       - 'docs/c07/C07_06_I03_TRIAGE.json'
       - '.github/workflows/c07-06-images.yml'
@@ -44,7 +64,7 @@ jobs:
           else
             exit 1
           fi
-          printf 'A\t.github/workflows/c07-06-images.yml\nA\tdocs/c07/C07_06_I03_PREPARACION.md\nA\tdocs/c07/C07_06_I03_TRIAGE.json\nA\tqa/c07_06_image_config.py\nA\tqa/c07_06_image_inventory.py\nA\tqa/c07_06_image_layer.py\nA\tqa/c07_06_image_mysql_credentials.py\nA\tqa/c07_06_image_package_evidence.py\nA\tqa/c07_06_image_report.py\nA\tqa/c07_06_image_review.py\nA\tqa/c07_06_image_run.py\nA\tqa/c07_06_image_schema.py\nA\tqa/c07_06_image_transport.py\n' > "$RUNNER_TEMP/i03-expected"
+          printf 'M\t.github/workflows/c01-07-regression.yml\nM\t.github/workflows/c03-07-outbox.yml\nA\t.github/workflows/c07-06-images.yml\nM\tdatabase/tests/c01_03_mysql_smoke.sh\nM\tdatabase/tests/c01_04_api_mysql_smoke.sh\nM\tdatabase/tests/c03_04_revision_reader_smoke.sh\nM\tdatabase/tests/c03_07_outbox_mysql_smoke.sh\nA\tdatabase/tests/c07_06_fixture_root.sh\nA\tdocs/c07/C07_06_I03_PREPARACION.md\nA\tdocs/c07/C07_06_I03_TRIAGE.json\nM\tqa/c01_03_three_audits.py\nM\tqa/c01_07_real_stack.sh\nA\tqa/c07_06_image_config.py\nA\tqa/c07_06_image_fixture_root_test.sh\nA\tqa/c07_06_image_inventory.py\nA\tqa/c07_06_image_layer.py\nA\tqa/c07_06_image_mysql_credentials.py\nA\tqa/c07_06_image_package_evidence.py\nA\tqa/c07_06_image_report.py\nA\tqa/c07_06_image_review.py\nA\tqa/c07_06_image_run.py\nA\tqa/c07_06_image_schema.py\nA\tqa/c07_06_image_transport.py\n' > "$RUNNER_TEMP/i03-expected"
           git diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/i03-delta"
           cmp "$RUNNER_TEMP/i03-expected" "$RUNNER_TEMP/i03-delta"
           test "$(git rev-parse HEAD:qa/c07_06_source_guard.py)" = d9aa98a073c7a5e8cba0affaeb0ca9e472a94d62
@@ -70,3 +90,31 @@ jobs:
         if: always() && steps.scope.outcome == 'success'
         shell: bash
         run: python3 -B qa/c07_06_source_guard.py verify "$RUNNER_TEMP/i03-before.json"
+  fixture-regression:
+    name: A/C | Migrated root-file fixtures and real MySQL regressions
+    if: github.repository == 'crecisol-platform/CRECISOL' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Deterministic root lifecycle, syntax, and C01-03 security audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          for path in database/tests/c07_06_fixture_root.sh database/tests/c01_03_mysql_smoke.sh database/tests/c01_04_api_mysql_smoke.sh database/tests/c03_04_revision_reader_smoke.sh database/tests/c03_07_outbox_mysql_smoke.sh qa/c01_07_real_stack.sh qa/c07_06_image_fixture_root_test.sh; do
+            bash -n "$path"
+          done
+          bash qa/c07_06_image_fixture_root_test.sh
+          python3 -B qa/c01_03_three_audits.py B
+      - name: Real C01-03 isolated SQL integrity suite
+        run: bash database/tests/c01_03_mysql_smoke.sh
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build actual C03-04 integration tests
+        run: dotnet build backend/tests/Crecisol.Infrastructure.ContractsTests/Crecisol.Infrastructure.ContractsTests.csproj -c Release --nologo
+      - name: Real C03-04 isolated revision reader and negative SQL grants
+        run: bash database/tests/c03_04_revision_reader_smoke.sh
