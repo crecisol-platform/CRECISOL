@@ -263,6 +263,10 @@ def scope_guard(lines):
 
 
 def verify_scope(d):
+    if (ROOT / "docs/c07/C07_06_I02_SAST.md").is_file():
+        from c07_06_i02_regression_scope import verify_historical_c07_02
+        verify_historical_c07_02()
+        return
     subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT,check=True)
     event=os.environ.get("GITHUB_EVENT_NAME")
     if event=="pull_request":

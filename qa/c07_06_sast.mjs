@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // C07-06 I02: local scanner in an isolated container; no raw findings in logs.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { inspectScan, requireComplete, semanticBatches, selfTest as reportSelfTest } from './c07_06_sast_report.mjs';
 import { reconcileReviewed } from './c07_06_sast_triage.mjs';
-import { VERSION, IMAGE, RULE_COMMIT, modernCsharpFixtures, requireModernCsharpProof, selfTest as engineSelfTest } from './c07_06_sast_engine.mjs';
+import { VERSION, RULE_COMMIT, modernCsharpFixtures, requireModernCsharpProof, selfTest as engineSelfTest } from './c07_06_sast_engine.mjs';
+import { LANGS, newWork, scannerDocker } from './c07_06_sast_process.mjs';
 function need(v,m){if(!v)throw Error("C07-06 SAST NO-GO: "+m)}
 
 function sourceClass(path){
@@ -71,10 +72,10 @@ function selfTest(){
  return rejected;
 }
 
-const LANGS=['csharp','javascript','typescript','python','bash','yaml','html','json','dockerfile'];
 const MARKER='C07_06_'+'SAST_CANARY_9D17';
 function call(cmd,args,cwd,encoding='utf8',timeout=180000){
- const r=spawnSync(cmd,args,{cwd,encoding,timeout,maxBuffer:128*1024*1024,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}});
+ need(cmd==='git','unapproved child command');
+ const r=spawnSync('git',args,{cwd,encoding,timeout,maxBuffer:128*1024*1024,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}});
  need(!r.error&&r.status===0,cmd+' failed; status='+r.status);
  return r.stdout;
 }
@@ -100,29 +101,25 @@ function policy(){
   generic('privileged-container','(?im)^\\s*(?:privileged\\s*:\\s*true|network_mode\\s*:\\s*["\\x27]?host\\b)',['**/*.yml','**/*.yaml'])
  ]};
 }
-function scan(root,src,ruleDir,localPolicy,expected,reportPath,useUpstream,forceGeneric=false){
- const args=['run','--rm','--pull=never','--platform','linux/amd64','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--user',String(process.getuid())+':'+String(process.getgid()),'--pids-limit','256','--memory','4g','--cpus','2','--tmpfs','/tmp:rw,nosuid,nodev,size=768m','-e','HOME=/tmp','-e','SEMGREP_SETTINGS_FILE=/tmp/settings.yml','--mount','type=bind,source='+src+',target=/src,readonly','--mount','type=bind,source='+ruleDir+',target=/rules,readonly','--mount','type=bind,source='+localPolicy+',target=/policy.json,readonly','--workdir','/src','--entrypoint','semgrep',IMAGE,'scan','--metrics=off','--disable-version-check','--disable-nosem','--no-git-ignore','--no-rewrite-rule-ids','--max-target-bytes','0','--jobs','2','--timeout','30','--timeout-threshold','1','--strict','--json','--config','/policy.json'];
- if(forceGeneric)args.push('--scan-unknown-extensions');
- if(useUpstream)for(const lang of LANGS)args.push('--config','/rules/'+lang);
- args.push(...expected.map(r=>r.path));
- const r=spawnSync('docker',args,{cwd:root,encoding:'utf8',timeout:600000,maxBuffer:128*1024*1024});
+function scan(docker,src,ruleDir,localPolicy,expected,reportPath,useUpstream,forceGeneric=false){
+ const r=docker.scan({src,ruleDir,localPolicy,paths:expected.map(x=>x.path),useUpstream,forceGeneric});
  need(!r.error,'scanner execution timeout or output bound');
  let report;try{report=JSON.parse(r.stdout)}catch{throw Error('C07-06 SAST NO-GO: scanner did not emit valid JSON, status='+r.status)}
  writeFileSync(reportPath,r.stdout,{mode:0o600});
  console.log('C07-06 scanner receipt status='+r.status+' SHA256='+sha256(r.stdout)+' errors='+String(Array.isArray(report.errors)?report.errors.length:'invalid'));
  return inspectScan(report,expected,VERSION,r.status);
 }
-function scanPartition(root,src,rules,localPolicy,genericPolicy,rows,work,label,useUpstream){
+function scanPartition(docker,src,rules,localPolicy,genericPolicy,rows,work,label,useUpstream){
  const parts=partition(rows);
  console.log('C07-06 target partition '+label+' all='+rows.length+' semantic='+parts.semantic.length+' generic-only='+parts.genericOnly.length);
  const batches=[['generic',rows,genericPolicy,false,true],...semanticBatches(parts.semantic).map(([name,list])=>[name,list,localPolicy,useUpstream,false])];
  const combined=new Map();let complete=true,scanned=0,semanticScanned=0;
  for(const [name,list,policyPath,upstream,generic] of batches){
   try{
-   const result=scan(root,src,rules,policyPath,list,join(work,label+'-'+name+'.json'),upstream,generic);
+   const result=scan(docker,src,rules,policyPath,list,join(work,label+'-'+name+'.json'),upstream,generic);
    complete=complete&&result.complete;
    if(generic)scanned=result.scanned;else semanticScanned+=result.scanned;
-   for(const f of result.findings)combined.set(JSON.stringify(f),f);
+   for(const f of result.findings)combined.set([f.rule,f.path,f.line,f.end,f.severity,f.group].join('\0'),f);
    console.log('C07-06 batch '+label+'/'+name+' scanned='+result.scanned+'/'+list.length+' errors='+result.errors.length+' missing='+result.missing.length+' unexpected='+result.unexpected+' duplicates='+result.duplicates+' complete='+result.complete);
    for(const error of result.errors)console.log('C07-06 scanner error '+JSON.stringify({batch:name,...error}));
    for(const missing of result.missing)console.log('C07-06 missing target '+missing);
@@ -136,8 +133,12 @@ function scanPartition(root,src,rules,localPolicy,genericPolicy,rows,work,label,
 }
 function run(){
  const root=call('git',['rev-parse','--show-toplevel'],process.cwd()).trim();
- const temp=process.env.RUNNER_TEMP;need(typeof temp==='string'&&temp.startsWith('/')&&!temp.startsWith(root+'/'),'runner temp required');
- const work=join(temp,'c07-06-sast');const src=join(work,'source'),rules=join(work,'rules'),upstream=join(work,'upstream'),fixture=join(work,'fixture');
+ const work=newWork(root,process.env.RUNNER_TEMP);
+ try{runInWork(root,work)}finally{rmSync(work,{recursive:true,force:true})}
+}
+function runInWork(root,work){
+ const docker=scannerDocker(work);
+ const src=join(work,'source'),rules=join(work,'rules'),upstream=join(work,'upstream'),fixture=join(work,'fixture');
  for(const path of [src,rules,upstream,fixture])mkdirSync(path,{recursive:true});
  const actual=call('git',['rev-parse','HEAD'],root).trim();
  const rows=parseTree(call('git',['ls-tree','-r','-z','--full-tree','HEAD'],root));
@@ -167,8 +168,9 @@ function run(){
  console.log('C07-06 official rules '+RULE_COMMIT+' files='+JSON.stringify(counts)+' SHA256='+sha256(JSON.stringify(ruleManifest)));
  const localPolicy=join(work,'policy.json');writeFileSync(localPolicy,JSON.stringify(policy(),null,2)+'\n');
  const genericPolicy=join(work,'generic-policy.json');writeFileSync(genericPolicy,JSON.stringify({rules:policy().rules.filter(r=>r.languages.length===1&&r.languages[0]==='generic')},null,2)+'\n');
- call('docker',['pull','--platform','linux/amd64',IMAGE],root,'utf8',300000);
- const version=call('docker',['run','--rm','--pull=never','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--user',String(process.getuid())+':'+String(process.getgid()),'--tmpfs','/tmp:rw,nosuid,nodev,size=64m','-e','HOME=/tmp','-e','SEMGREP_SETTINGS_FILE=/tmp/settings.yml','--entrypoint','semgrep',IMAGE,'--version'],root).trim();
+ const pulled=docker.pull();need(!pulled.error&&pulled.status===0,'pinned scanner pull failed');
+ const versionResult=docker.version();need(!versionResult.error&&versionResult.status===0,'scanner version command failed');
+ const version=versionResult.stdout.trim();
  need(version===VERSION,'scanner version mismatch');
  const samples={
   'a.ts':'// '+MARKER+'\nconst x=eval("0");\n',
@@ -181,7 +183,7 @@ function run(){
  };
  for(const [path,data] of Object.entries(samples))writeFileSync(join(fixture,path),data);
  const canaries=Object.keys(samples).map(path=>({path,group:'synthetic-fixture'}));
- const proof=scanPartition(root,fixture,rules,localPolicy,genericPolicy,canaries,work,'canaries',false);
+ const proof=scanPartition(docker,fixture,rules,localPolicy,genericPolicy,canaries,work,'canaries',false);
  need(proof.complete,'incomplete scanner canary coverage');
  const expectedCanaries={'a.ts':'js-dynamic-eval','b.cs':'csharp-process-launch','c.py':'python-dynamic-eval','d.sql':'sql-global-grant','e.yml':'privileged-ci-trigger','f.yml':'privileged-container'};
  for(const [path,id] of Object.entries(expectedCanaries)){
@@ -190,7 +192,7 @@ function run(){
  need(!proof.findings.some(r=>r.path==='clean.ts'),'clean fixture falsely flagged');
  requireModernCsharpProof(proof);
  console.log('PASS C07-06 I02 scanner controls: 6 detection fixtures, two clean fixtures and both C# preprocessor branches; no code executed');
- const result=scanPartition(root,src,rules,localPolicy,genericPolicy,rows,work,'actual',true);
+ const result=scanPartition(docker,src,rules,localPolicy,genericPolicy,rows,work,'actual',true);
  for(const row of result.findings)console.log('C07-06 SAST candidate '+JSON.stringify(row));
  console.log('C07-06 SAST coverage scanned='+result.scanned+' expected='+rows.length+' candidates='+result.findings.length);
  const triage=reconcileReviewed(result.findings,rows,JSON.parse(readFileSync(join(root,'docs/c07/C07_06_I02_TRIAGE.json'),'utf8')),VERSION,RULE_COMMIT);

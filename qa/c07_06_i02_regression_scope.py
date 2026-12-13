@@ -52,6 +52,12 @@ C05_DISPATCH = (C05_ANCHOR + ' if "' + MARKER + '" in paths:\n'
                 '  from c07_06_i02_regression_scope import require_current_paths\n'
                 '  return len(require_current_paths(paths))\n')
 C05_REVIEWED = {
+    '.github/workflows/c07-01-requirements.yml': '61adb240400ec3ad3acc1153edeb45a33256f4f6',
+    '.github/workflows/c07-02-design.yml': '7426486f44e3efd3bca9cd795515c36738a33fd0',
+    'database/tests/c06_11_owner_ceiling_storage_fixture.sh': '203854449124ce14cfefbad749c8148ec0cf017c',
+    'database/tests/c04_07_idempotency_smoke.sh': '90c787c63dbee3556b5cda5010ab2b78cf1f01d9',
+    'qa/c07_06_sast.mjs': '1d5f80bd2e678c37acabd9599a98889ec6703349',
+    'qa/c07_06_sast_process.mjs': 'bb6643b81c94b7204a8ba355f1278f3c0bfce7da',
     '.github/workflows/c05-01-preparation.yml': 'a55aaac9ba5c1a779d4e63777194e2d2a7b1cce3',
     '.github/workflows/c05-institutional-ui-audits.yml': 'b51812add8f31261d88aded5308734e69e4ca441',
     'qa/c05_local_persistent.mjs': '706481e566f0c1582a75765f95299c868224c0df',
@@ -96,6 +102,7 @@ XML_ROUTES["qa/c05_01_preparation_audits.py"] += (
 XML_ROUTES["qa/c07_01_requirements_audit.py"] += (
     ("def check_scope(matrix):\n", "def check_scope(matrix):\n    if (ROOT / \"docs/c07/C07_06_I02_SAST.md\").is_file():\n        from c07_06_i02_regression_scope import verify_historical_c07_01\n        verify_historical_c07_01()\n        return\n"),
 )
+XML_ROUTES['qa/c07_02_design_audit.py'] = (("def verify_scope(d):\n", "def verify_scope(d):\n    if (ROOT / \"docs/c07/C07_06_I02_SAST.md\").is_file():\n        from c07_06_i02_regression_scope import verify_historical_c07_02\n        verify_historical_c07_02()\n        return\n"),)
 ROUTES = {**XML_ROUTES, C05: ((C05_ANCHOR, C05_DISPATCH),),
           **{p: ((COMMENT, COMMENT + DISPATCH),) for p in DIRECT},
           **{p: (('def require_exact(changed):\n', 'def require_exact(changed):\n' + DISPATCH),) for p in SCOPES},
@@ -104,14 +111,16 @@ ROUTES = {**XML_ROUTES, C05: ((C05_ANCHOR, C05_DISPATCH),),
                        (HISTORY, HISTORY + HISTORY_ROUTE), (OLD_MAIN, NEW_MAIN), (OLD_ROLE, NEW_ROLE))}
 MODIFIED = frozenset((*ROUTES, '.github/workflows/c05-institutional-ui-audits.yml',
                       '.github/workflows/c05-01-preparation.yml',
-                      'qa/c05_local_persistent.mjs', 'qa/c05_operational_flow_e2e.mjs'))
+                      'qa/c05_local_persistent.mjs', 'qa/c05_operational_flow_e2e.mjs',
+                      '.github/workflows/c07-01-requirements.yml', '.github/workflows/c07-02-design.yml',
+                      'database/tests/c06_11_owner_ceiling_storage_fixture.sh', 'database/tests/c04_07_idempotency_smoke.sh'))
 ADDED = frozenset(('.github/workflows/c07-06-sast.yml', MARKER, 'docs/c07/C07_06_I02_TRIAGE.json',
                    'qa/c07_06_mailbox_guard.mjs', 'qa/c07_06_mailbox_guard.test.mjs',
                    'qa/c07_06_preview_guard.mjs', 'qa/c07_06_preview_guard.test.mjs',
                    'qa/c07_06_sast.mjs', 'qa/c07_06_sast_engine.mjs', 'qa/c07_06_sast_native.py',
                    'qa/c07_06_sast_report.mjs', 'qa/c07_06_sast_triage.mjs',
                    'qa/c07_06_i02_regression_scope.py', 'qa/c07_06_safe_xml.py',
-                   'qa/test_c07_06_xml_successor.py'))
+                   'qa/test_c07_06_xml_successor.py', 'qa/c07_06_sast_process.mjs'))
 EXPECTED = {**dict.fromkeys(MODIFIED, 'M'), **dict.fromkeys(ADDED, 'A')}
 
 
@@ -259,6 +268,15 @@ def verify_historical_c07_01():
            '2805db1e34f2aeef1dd7d265ca8d5ab8b7fdb3a3', BASE,
            'qa/c07_01_requirements_audit.py')
     print('PASS C07-06 I02: current scope and original C07-01 documentary audit C replay', flush=True)
+
+
+def verify_historical_c07_02():
+    current_paths()
+    replay(ROOT, '55d5aa545651d1a64af0e71098b69a1283f0ea91',
+           '076533f104c0d82b96de4c6db522dda07afe46ba',
+           '3eda4dddc9c76095c8175e4926117dd42ab25f90', BASE,
+           'qa/c07_02_design_audit.py')
+    print('PASS C07-06 I02: current scope and original C07-02 design audit C replay', flush=True)
 
 
 def self_test():
