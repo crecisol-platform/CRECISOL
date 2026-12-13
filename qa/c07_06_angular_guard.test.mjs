@@ -27,6 +27,8 @@ const scan=(raw,ast=[])=>scanParsed(raw,ast,text,'synthetic');
 check(()=>assert.equal(scan([el('button',[attr('(click)','go()')])]).blocked.length,0));
 check(()=>assert.equal(scan([el('img',[attr('[src]','qr()')]),el('div',[attr('[style.--brand-primary]','color')])]).review.length,2));
 check(()=>assert.equal(scan([el('a',[attr('href','#main')]),el('a',[attr('href','/account')])]).review.length,0));
+check(()=>assert.equal(scan([el('a',[attr('href','http://example.test')])]).blocked[0].rule,'plaintext-url'));
+check(()=>assert.equal(scan([el('img',[attr('src','HtTp://example.test/a.png')])]).blocked[0].rule,'plaintext-url'));
 check(()=>assert.equal(scan([el('a',[attr('href','https://example.test')]),el('a',[attr('href','//example.test')]),el('img',[attr('srcset','a 1x, b 2x')])]).review.length,3));
 for(const tag of ['script','IFRAME','object','embed','base','style','link','meta',':svg:foreignObject'])check(()=>assert.equal(scan([el(tag)]).blocked[0].rule,'active-tag'));
 for(const name of ['onerror','ONCLICK','[innerHTML]','[attr.outerHTML]','bind-srcdoc','[(srcdoc)]','[attr.onclick]','ngNonBindable','is','[on-click]'])check(()=>assert.equal(scan([el('div',[attr(name,'x')])]).blocked[0].rule,'active-attribute'));

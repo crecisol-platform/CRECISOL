@@ -26,15 +26,18 @@ const sourceRules=new Map([
  ['arbitrary-sleep',QA_SCRIPT],
  ['html-in-template-string',/^qa\/(?:c06_06_exceptional_access_checks|c07_06_mailbox_guard|c07_06_preview_guard)\.mjs$/],
  ['unknown-value-with-script-tag',/^qa\/c07_06_preview_guard\.mjs$/],
+ ['use-defused-xml',/^qa\/(?:c07_06_safe_xml|test_c07_06_master_bytes)\.py$/],
 ]);
-const htmlDeps=new Map([
+const sourceDeps=new Map([
  ['qa/c07_06_mailbox_guard.mjs',['qa/c05_local_persistent.mjs','qa/c07_06_mailbox_guard.test.mjs']],
  ['qa/c07_06_preview_guard.mjs',['qa/c05_operational_flow_e2e.mjs','qa/c07_06_mailbox_guard.mjs','qa/c07_06_preview_guard.test.mjs']],
+ ['qa/c07_06_safe_xml.py',['qa/test_c07_06_xml_successor.py','qa/test_c07_06_master_bytes.py','qa/master_source_guard.py']],
+ ['qa/test_c07_06_master_bytes.py',['qa/c07_06_safe_xml.py','qa/master_source_guard.py']],
 ]);
 function sourceEvidence(entry){
  const paths=sourceRules.get(entry.rule);
  need(paths&&paths.test(entry.path)&&entry.dependency===undefined,'invalid source-expression review');
- const required=htmlDeps.get(entry.path)??[];
+ const required=sourceDeps.get(entry.path)??[];
  const evidence=entry.evidence??[];
  need(Array.isArray(evidence)&&evidence.length===required.length&&evidence.every(e=>e&&typeof e.path==='string'&&typeof e.blob==='string'&&HEX.test(e.blob)&&Object.keys(e).length===2&&required.includes(e.path))&&new Set(evidence.map(e=>e.path)).size===required.length,'invalid exact source evidence');
  return evidence;
@@ -137,7 +140,7 @@ export function selfTest(){
  test(()=>assert.throws(()=>exp({...expEntry,reviewKind:'approve-anything'})));
  test(()=>assert.throws(()=>run([finding],manifest,{...ledger,entries:[{...entry,reviewKind:'source-expression'}]})));
  const html={...expression,rule:'unknown-value-with-script-tag',path:'qa/c07_06_preview_guard.mjs'};
- const refs=htmlDeps.get(html.path).map((path,i)=>({path,blob:String(i+1).repeat(40)}));
+ const refs=sourceDeps.get(html.path).map((path,i)=>({path,blob:String(i+1).repeat(40)}));
  const htmlEntry={...expEntry,...html,evidence:refs};
  const htmlManifest=[{path:html.path,sha,group:html.group},...refs.map(({path,blob})=>({path,sha:blob,group:html.group}))];
  const preview=(e=htmlEntry,m=htmlManifest,f=[html])=>exp(e,m,f);
@@ -150,6 +153,16 @@ export function selfTest(){
  test(()=>assert.throws(()=>preview({...htmlEntry,evidence:[...refs.slice(0,2),{path:'qa/unreviewed.mjs',blob:'f'.repeat(40)}]})));
  test(()=>assert.throws(()=>preview({...htmlEntry,evidence:refs.map(r=>({...r,extra:'untrusted'}))})));
  test(()=>assert.equal(preview(htmlEntry,htmlManifest,[{...html,line:5,end:5}]).remaining.length,1));
+ const xml={...expression,rule:'use-defused-xml',path:'qa/c07_06_safe_xml.py',severity:'ERROR'};
+ const xmlRefs=sourceDeps.get(xml.path).map((path,i)=>({path,blob:String(i+1).repeat(40)}));
+ const xmlEntry={...expEntry,...xml,evidence:xmlRefs};
+ const xmlManifest=[{path:xml.path,sha,group:xml.group},...xmlRefs.map(({path,blob})=>({path,sha:blob,group:xml.group}))];
+ test(()=>assert.equal(exp(xmlEntry,xmlManifest,[xml]).reviewed.length,1));
+ test(()=>assert.equal(exp(xmlEntry,xmlManifest.slice(0,-1),[xml]).remaining.length,1));
+ test(()=>assert.throws(()=>exp({...xmlEntry,evidence:undefined},xmlManifest,[xml])));
+ test(()=>assert.throws(()=>exp({...xmlEntry,path:'qa/other_xml_reader.py'},xmlManifest,[xml])));
+ test(()=>assert.throws(()=>exp({...xmlEntry,rule:'use-defused-xml-parse'},xmlManifest,[xml])));
+ test(()=>assert.throws(()=>exp({...xmlEntry,evidence:xmlRefs.slice(0,2)},xmlManifest,[xml])));
  const robot={...expression,rule:'robots-denied',path:'frontend/tests/pattern-harness/index.html'};
  test(()=>assert.equal(exp({...expEntry,...robot},[{path:robot.path,sha,group:robot.group}],[robot]).reviewed.length,1));
  test(()=>assert.throws(()=>exp({...expEntry,...robot,path:'frontend/src/index.html'})));

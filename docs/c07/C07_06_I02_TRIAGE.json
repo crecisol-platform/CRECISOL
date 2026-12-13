@@ -103,7 +103,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -121,7 +121,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -157,7 +157,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -193,7 +193,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -229,7 +229,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -265,7 +265,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -301,7 +301,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -337,7 +337,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -373,7 +373,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -409,7 +409,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -445,7 +445,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -481,7 +481,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -517,7 +517,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -571,7 +571,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -607,7 +607,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -643,7 +643,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -679,7 +679,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -715,7 +715,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -751,7 +751,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -787,7 +787,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/master_source_guard.py con argumento literal --self-test, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/master_source_guard.py",
-        "blob": "2aa7be0871fed838d2f088b2a496d36a2bcce149",
+        "blob": "fc6e60b47929a63d611abca7005ad94a1d128719",
         "args": [
           "--self-test"
         ]
@@ -1217,11 +1217,11 @@
     {
       "rule": "no-stringify-keys",
       "path": "qa/c07_06_sast.mjs",
-      "line": 170,
-      "end": 170,
+      "line": 184,
+      "end": 184,
       "severity": "WARNING",
       "group": "qa-fixture",
-      "blob": "1d5f80bd2e678c37acabd9599a98889ec6703349",
+      "blob": "12508052438ebe6144edf9e571b307942ab8315c",
       "disposition": "reviewed-nonissue",
       "reviewKind": "source-expression",
       "reason": "JSON.stringify serializa objeto de clave literal rules filtrando exclusivamente las reglas de policy() escritas en codigo; no evalua datos ni genera claves dinamicas."
@@ -1237,6 +1237,78 @@
       "disposition": "reviewed-nonissue",
       "reviewKind": "source-expression",
       "reason": "Despacho por diccionario de funciones A/B/C; fallback usa lambda y generador vacio .throw(ValueError) para rechazar argumento no valido. No hay return fuera de funcion."
+    },
+    {
+      "rule": "no-stringify-keys",
+      "path": "qa/c07_06_angular_guard.mjs",
+      "line": 226,
+      "end": 226,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "704c607979b46348772ca3b91399b5115d3361c6",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Misma expresión del hallazgo real #49117469746 línea 221: serialización de claves literales y recuentos/hash de manifiesto, no HTML ejecutable ni claves dinámicas."
+    },
+    {
+      "rule": "no-stringify-keys",
+      "path": "qa/c07_06_angular_guard.mjs",
+      "line": 227,
+      "end": 227,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "704c607979b46348772ca3b91399b5115d3361c6",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Misma expresión del hallazgo real #49117469746 línea 222: JSON de ID/blob y contadores de cobertura AST validados, solo metadatos sanitizados en log."
+    },
+    {
+      "rule": "use-defused-xml",
+      "path": "qa/c07_06_safe_xml.py",
+      "line": 12,
+      "end": 12,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "a14f10b9adb9286780dd79109f405336ee56185b",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Importación deliberada del parser estándar para el wrapper acotado: target rechaza DTD antes de entregar árbol, límites de bytes/nodos/profundidad/atributos y ZIP, canonicalización de elemento validado. 43 controles reales y pruebas de los consumidores en #49117469746; no exime otros lectores ni futuras mutaciones.",
+      "evidence": [
+        {
+          "path": "qa/test_c07_06_xml_successor.py",
+          "blob": "5287cbe5bf6ed25ad44fdf8949bfc1addd3ca5ee"
+        },
+        {
+          "path": "qa/test_c07_06_master_bytes.py",
+          "blob": "f97cd96c09f67af2c47eaf60091708b67dd84d5b"
+        },
+        {
+          "path": "qa/master_source_guard.py",
+          "blob": "fc6e60b47929a63d611abca7005ad94a1d128719"
+        }
+      ]
+    },
+    {
+      "rule": "use-defused-xml",
+      "path": "qa/test_c07_06_master_bytes.py",
+      "line": 8,
+      "end": 8,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "f97cd96c09f67af2c47eaf60091708b67dd84d5b",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "ElementTree legacy se utiliza exclusivamente para construir árbol sintético y comparar C14N histórica en memoria, no para parsear documentos externos. El lector real probado usa wrapper acotado; 14 controles PASS en #49117469746.",
+      "evidence": [
+        {
+          "path": "qa/c07_06_safe_xml.py",
+          "blob": "a14f10b9adb9286780dd79109f405336ee56185b"
+        },
+        {
+          "path": "qa/master_source_guard.py",
+          "blob": "fc6e60b47929a63d611abca7005ad94a1d128719"
+        }
+      ]
     }
   ],
   "qaSourceRun": 48944929443,

@@ -1,0 +1,499 @@
+{
+  "schema": 1,
+  "compiler": "22.2.4",
+  "typescript": "6.0.3",
+  "entries": [
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/identity-guest.component.html",
+        "rule": "url-provenance",
+        "offset": 9981,
+        "end": 9999,
+        "line": 139,
+        "tag": "img",
+        "name": "src",
+        "valueSha256": "7085412855ee0465f7b01488f24efec721695161569eefcae9bff482fc79dde0"
+      },
+      "blob": "c1a6c703c86cff82f286540cbfd51bb2d27bd254",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/identity/identity-api.service.ts",
+          "blob": "5d066d8324a325ff92aae822181e285df80d5239"
+        },
+        {
+          "path": "frontend/src/app/pages/identity-flow-views.component.ts",
+          "blob": "a4a1e76c403b3ec4d8d389e11ba137602c422076"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        }
+      ],
+      "reason": "QRCode.toDataURL genera la imagen en el navegador a partir de la solicitud de vinculación; la ubicación se codifica en el QR, no se navega a ella. Revisión limitada al sink raster local del paquete fijado, no valida el contenido de la solicitud ni la autorización."
+    },
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/identity-mfa.component.html",
+        "rule": "url-provenance",
+        "offset": 686,
+        "end": 717,
+        "line": 10,
+        "tag": "img",
+        "name": "src",
+        "valueSha256": "30538a34b0e96480a62d83fa921c6c1c57630b34e0f4a2f41fca88f7001c93cd"
+      },
+      "blob": "ac7a2f3d999dd95762ec33404ed0c57cffcc8ac0",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/identity/identity-api.service.ts",
+          "blob": "5d066d8324a325ff92aae822181e285df80d5239"
+        },
+        {
+          "path": "frontend/src/app/pages/identity-flow-views.component.ts",
+          "blob": "a4a1e76c403b3ec4d8d389e11ba137602c422076"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        },
+        {
+          "path": "frontend/src/app/identity/totp-setup-qr.ts",
+          "blob": "b16ff0ac8a6b65562e6292b6f1e5dd94794cc825"
+        }
+      ],
+      "reason": "QR local generado por createTotpQr, con contrato otpauth SHA1/TOTP y salida data:image/png;base64 acotada; los guards de revisión/contexto descartan respuestas tardías. Solo procedencia del sink, no certifica autorización del backend."
+    },
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/identity-portal.component.html",
+        "rule": "url-provenance",
+        "offset": 478,
+        "end": 509,
+        "line": 8,
+        "tag": "img",
+        "name": "src",
+        "valueSha256": "363823c3bc5bf7aa2f613293d73e97caa7bc8b93d31bee5f3214cb508193c758"
+      },
+      "blob": "0cfac6f50a8aa984f9706fad0c9360347f435641",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/branding/public-brand.ts",
+          "blob": "bf1f67e65e747f4e455d49b244aee4df55bfc088"
+        },
+        {
+          "path": "frontend/src/app/branding/public-brand.service.ts",
+          "blob": "8b5fefb6802b5263782db8b4c5fddcf7be1ca954"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        },
+        {
+          "path": "frontend/src/app/pages/identity-portal.component.ts",
+          "blob": "1aed2f8c1714cc21a7b64f455e398b202e88d674"
+        }
+      ],
+      "reason": "Publicación pública del mismo origen: PublicBrandService usa GET fijo y parsePublishedPlatformBrand limita logo/favicon a rutas /assets de PNG/WebP y colores a #RRGGBB. No autoriza recursos privados ni acredita ownership de otros orígenes."
+    },
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/identity-workspace.component.html",
+        "rule": "url-provenance",
+        "offset": 2567,
+        "end": 2591,
+        "line": 47,
+        "tag": "img",
+        "name": "src",
+        "valueSha256": "493d869d9a8bb0b756302d255a1590ee259af276c329b58a596ac1b6141dd2dd"
+      },
+      "blob": "c7c80f033d9145906d801c96df04496179ea1a89",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/identity/identity-api.service.ts",
+          "blob": "5d066d8324a325ff92aae822181e285df80d5239"
+        },
+        {
+          "path": "frontend/src/app/pages/identity-flow-views.component.ts",
+          "blob": "a4a1e76c403b3ec4d8d389e11ba137602c422076"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        }
+      ],
+      "reason": "loadProfile consulta el perfil contextual y construye un prefijo fijo data:image/png;base64, con MIME y dimensiones verificadas, alfabeto base64 y límite de tamaño, guard de sesión y epoch. No demuestra validez completa del raster ni autorización del servidor."
+    },
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/platform-home.component.html",
+        "rule": "style-provenance",
+        "offset": 102,
+        "end": 152,
+        "line": 5,
+        "tag": "div",
+        "name": "style.--brand-primary",
+        "valueSha256": "579a192598f1573beddacc6e42c3c32bf50c8e1a28aa3274741ca4814ab0b1e3"
+      },
+      "blob": "3d63349707e5d5abe65f4e893b57096c70ffc8a5",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/branding/public-brand.ts",
+          "blob": "bf1f67e65e747f4e455d49b244aee4df55bfc088"
+        },
+        {
+          "path": "frontend/src/app/branding/public-brand.service.ts",
+          "blob": "8b5fefb6802b5263782db8b4c5fddcf7be1ca954"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        },
+        {
+          "path": "frontend/src/app/pages/platform-home.component.ts",
+          "blob": "e0185ad84792c8b63fa0d2899726804050f3de2a"
+        }
+      ],
+      "reason": "Publicación pública del mismo origen: PublicBrandService usa GET fijo y parsePublishedPlatformBrand limita logo/favicon a rutas /assets de PNG/WebP y colores a #RRGGBB. No autoriza recursos privados ni acredita ownership de otros orígenes."
+    },
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/platform-home.component.html",
+        "rule": "style-provenance",
+        "offset": 159,
+        "end": 207,
+        "line": 6,
+        "tag": "div",
+        "name": "style.--brand-accent",
+        "valueSha256": "8e68d72c96b2af44d8fc7f4e2f6aa3ebcd42118d806321a889b878910e691886"
+      },
+      "blob": "3d63349707e5d5abe65f4e893b57096c70ffc8a5",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/branding/public-brand.ts",
+          "blob": "bf1f67e65e747f4e455d49b244aee4df55bfc088"
+        },
+        {
+          "path": "frontend/src/app/branding/public-brand.service.ts",
+          "blob": "8b5fefb6802b5263782db8b4c5fddcf7be1ca954"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        },
+        {
+          "path": "frontend/src/app/pages/platform-home.component.ts",
+          "blob": "e0185ad84792c8b63fa0d2899726804050f3de2a"
+        }
+      ],
+      "reason": "Publicación pública del mismo origen: PublicBrandService usa GET fijo y parsePublishedPlatformBrand limita logo/favicon a rutas /assets de PNG/WebP y colores a #RRGGBB. No autoriza recursos privados ni acredita ownership de otros orígenes."
+    },
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/platform-home.component.html",
+        "rule": "url-provenance",
+        "offset": 878,
+        "end": 895,
+        "line": 18,
+        "tag": "img",
+        "name": "src",
+        "valueSha256": "e33f87f0bab0492bdc2dc7ace17d81a69cdab554d3c99df401dbedef1d539cf2"
+      },
+      "blob": "3d63349707e5d5abe65f4e893b57096c70ffc8a5",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/branding/public-brand.ts",
+          "blob": "bf1f67e65e747f4e455d49b244aee4df55bfc088"
+        },
+        {
+          "path": "frontend/src/app/branding/public-brand.service.ts",
+          "blob": "8b5fefb6802b5263782db8b4c5fddcf7be1ca954"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        },
+        {
+          "path": "frontend/src/app/pages/platform-home.component.ts",
+          "blob": "e0185ad84792c8b63fa0d2899726804050f3de2a"
+        }
+      ],
+      "reason": "Publicación pública del mismo origen: PublicBrandService usa GET fijo y parsePublishedPlatformBrand limita logo/favicon a rutas /assets de PNG/WebP y colores a #RRGGBB. No autoriza recursos privados ni acredita ownership de otros orígenes."
+    },
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/platform-home.component.html",
+        "rule": "url-provenance",
+        "offset": 2940,
+        "end": 2967,
+        "line": 62,
+        "tag": "img",
+        "name": "src",
+        "valueSha256": "4af4f803a5bd0adb4e51b9250f22b0654fbf7b286fd85eda46a0354bfbe2185a"
+      },
+      "blob": "3d63349707e5d5abe65f4e893b57096c70ffc8a5",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/branding/public-brand.ts",
+          "blob": "bf1f67e65e747f4e455d49b244aee4df55bfc088"
+        },
+        {
+          "path": "frontend/src/app/branding/public-brand.service.ts",
+          "blob": "8b5fefb6802b5263782db8b4c5fddcf7be1ca954"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        },
+        {
+          "path": "frontend/src/app/pages/platform-home.component.ts",
+          "blob": "e0185ad84792c8b63fa0d2899726804050f3de2a"
+        }
+      ],
+      "reason": "Publicación pública del mismo origen: PublicBrandService usa GET fijo y parsePublishedPlatformBrand limita logo/favicon a rutas /assets de PNG/WebP y colores a #RRGGBB. No autoriza recursos privados ni acredita ownership de otros orígenes."
+    },
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/platform-identity-panel.component.html",
+        "rule": "url-provenance",
+        "offset": 5039,
+        "end": 5076,
+        "line": 57,
+        "tag": "img",
+        "name": "src",
+        "valueSha256": "c7a1fd0ca25981c4200078fbb74a694342a86dec7b62c2236685df91a488e48b"
+      },
+      "blob": "015a5a1ff71740bc789d28fb8aebad9d80a2ac68",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/identity/platform-identity-api.service.ts",
+          "blob": "0b63b63eb822dd51a240e31c4b77333ba9039653"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        },
+        {
+          "path": "frontend/src/app/identity/totp-setup-qr.ts",
+          "blob": "b16ff0ac8a6b65562e6292b6f1e5dd94794cc825"
+        },
+        {
+          "path": "frontend/src/app/pages/platform-identity-panel.component.ts",
+          "blob": "72b10734e45425d12a2a56fef075998f8a0aec5e"
+        }
+      ],
+      "reason": "QR local generado por createTotpQr, con contrato otpauth SHA1/TOTP y salida data:image/png;base64 acotada; los guards de revisión/contexto descartan respuestas tardías. Solo procedencia del sink, no certifica autorización del backend."
+    },
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/platform-operator-profile.component.html",
+        "rule": "url-provenance",
+        "offset": 934,
+        "end": 958,
+        "line": 16,
+        "tag": "img",
+        "name": "src",
+        "valueSha256": "43f3e9930229992fefb98d41d9db1997db6b7641d50680b3f207addd4c3ccda6"
+      },
+      "blob": "db9e70c589a7ce943dbfb90d8a957c489bf3b857",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/identity/platform-identity-api.service.ts",
+          "blob": "0b63b63eb822dd51a240e31c4b77333ba9039653"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        },
+        {
+          "path": "frontend/src/app/pages/platform-operator-views.component.ts",
+          "blob": "9dd116bc8b9892098829e049ca952d45e2e5ddf4"
+        }
+      ],
+      "reason": "loadProfile del realm operador usa prefijo fijo data:image/png;base64, valida alfabeto base64 y longitud; elimina foto previa y descarta respuestas fuera de contexto/revisión. No acredita validación completa del raster ni permisos del backend."
+    },
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/platform-operator-security.component.html",
+        "rule": "url-provenance",
+        "offset": 7069,
+        "end": 7096,
+        "line": 76,
+        "tag": "img",
+        "name": "src",
+        "valueSha256": "e2a935ffb5a3d3dd427259f3a4e4ec690f961e04b9d75e456cdf7e9fe2f94dba"
+      },
+      "blob": "e5debe6a8cdf8b793c3fcd5bef76f7b349138ac7",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/identity/platform-identity-api.service.ts",
+          "blob": "0b63b63eb822dd51a240e31c4b77333ba9039653"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        },
+        {
+          "path": "frontend/src/app/identity/totp-setup-qr.ts",
+          "blob": "b16ff0ac8a6b65562e6292b6f1e5dd94794cc825"
+        },
+        {
+          "path": "frontend/src/app/pages/platform-operator-views.component.ts",
+          "blob": "9dd116bc8b9892098829e049ca952d45e2e5ddf4"
+        }
+      ],
+      "reason": "QR local generado por createTotpQr, con contrato otpauth SHA1/TOTP y salida data:image/png;base64 acotada; los guards de revisión/contexto descartan respuestas tardías. Solo procedencia del sink, no certifica autorización del backend."
+    },
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/privacy-requests.component.html",
+        "rule": "url-provenance",
+        "offset": 5941,
+        "end": 5979,
+        "line": 80,
+        "tag": "img",
+        "name": "src",
+        "valueSha256": "e3b2a146049fc0de8219f0965312ccf8e70d9806830622746f8015be7b2c11d9"
+      },
+      "blob": "43f67efb98778384869b54d99b22e5a8a1f9e803",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/identity/identity-api.service.ts",
+          "blob": "5d066d8324a325ff92aae822181e285df80d5239"
+        },
+        {
+          "path": "frontend/src/app/identity/privacy-profile-access-client.model.ts",
+          "blob": "f6370f4fd1542859f31fbabe11f2051444de83e2"
+        },
+        {
+          "path": "frontend/src/app/pages/privacy-requests.component.ts",
+          "blob": "e47efa7c1946315afcc5683a545333a5ee593548"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        }
+      ],
+      "reason": "El acceso propio pasa por decodePrivacyProfileAccess, enlaza requestId y valida base64 canónico, estructura PNG RGBA 64x64, CRC y ausencia de bytes sobrantes; el componente aplica revisión/visibilidad y añade prefijo PNG fijo. No concede permisos adicionales."
+    },
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/public-information.component.html",
+        "rule": "style-provenance",
+        "offset": 94,
+        "end": 144,
+        "line": 4,
+        "tag": "div",
+        "name": "style.--brand-primary",
+        "valueSha256": "579a192598f1573beddacc6e42c3c32bf50c8e1a28aa3274741ca4814ab0b1e3"
+      },
+      "blob": "005606805d57ddeab0ba18bf9bb28f8c89fdfb1f",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/branding/public-brand.ts",
+          "blob": "bf1f67e65e747f4e455d49b244aee4df55bfc088"
+        },
+        {
+          "path": "frontend/src/app/branding/public-brand.service.ts",
+          "blob": "8b5fefb6802b5263782db8b4c5fddcf7be1ca954"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        },
+        {
+          "path": "frontend/src/app/pages/public-information.component.ts",
+          "blob": "d7410fb7cf0c5d82f3030668043c7cc989479b87"
+        }
+      ],
+      "reason": "Publicación pública del mismo origen: PublicBrandService usa GET fijo y parsePublishedPlatformBrand limita logo/favicon a rutas /assets de PNG/WebP y colores a #RRGGBB. No autoriza recursos privados ni acredita ownership de otros orígenes."
+    },
+    {
+      "binding": {
+        "id": "frontend/src/app/pages/public-information.component.html",
+        "rule": "style-provenance",
+        "offset": 151,
+        "end": 199,
+        "line": 5,
+        "tag": "div",
+        "name": "style.--brand-accent",
+        "valueSha256": "8e68d72c96b2af44d8fc7f4e2f6aa3ebcd42118d806321a889b878910e691886"
+      },
+      "blob": "005606805d57ddeab0ba18bf9bb28f8c89fdfb1f",
+      "dependencies": [
+        {
+          "path": "frontend/src/app/branding/public-brand.ts",
+          "blob": "bf1f67e65e747f4e455d49b244aee4df55bfc088"
+        },
+        {
+          "path": "frontend/src/app/branding/public-brand.service.ts",
+          "blob": "8b5fefb6802b5263782db8b4c5fddcf7be1ca954"
+        },
+        {
+          "path": "frontend/package.json",
+          "blob": "6c641f73c2d289f29c072ae2b4d05556b856c29a"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "blob": "bb1e7847664a6ea1ffa284ceb68d6858b6d2cdfb"
+        },
+        {
+          "path": "frontend/src/app/pages/public-information.component.ts",
+          "blob": "d7410fb7cf0c5d82f3030668043c7cc989479b87"
+        }
+      ],
+      "reason": "Publicación pública del mismo origen: PublicBrandService usa GET fijo y parsePublishedPlatformBrand limita logo/favicon a rutas /assets de PNG/WebP y colores a #RRGGBB. No autoriza recursos privados ni acredita ownership de otros orígenes."
+    }
+  ]
+}

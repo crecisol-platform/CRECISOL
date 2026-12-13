@@ -8,6 +8,8 @@ import { inspectScan, requireComplete, semanticBatches, selfTest as reportSelfTe
 import { reconcileReviewed } from './c07_06_sast_triage.mjs';
 import { VERSION, RULE_COMMIT, modernCsharpFixtures, requireModernCsharpProof, selfTest as engineSelfTest } from './c07_06_sast_engine.mjs';
 import { LANGS, newWork, scannerDocker } from './c07_06_sast_process.mjs';
+import { runAngularAudit } from './c07_06_angular_guard.mjs';
+import { assignAngular, selfTest as htmlRouteSelfTest } from './c07_06_sast_html_route.mjs';
 function need(v,m){if(!v)throw Error("C07-06 SAST NO-GO: "+m)}
 
 function sourceClass(path){
@@ -109,14 +111,20 @@ function scan(docker,src,ruleDir,localPolicy,expected,reportPath,useUpstream,for
  console.log('C07-06 scanner receipt status='+r.status+' SHA256='+sha256(r.stdout)+' errors='+String(Array.isArray(report.errors)?report.errors.length:'invalid'));
  return inspectScan(report,expected,VERSION,r.status);
 }
-function scanPartition(docker,src,rules,localPolicy,genericPolicy,rows,work,label,useUpstream){
+function scanPartition(docker,src,rules,localPolicy,genericPolicy,rows,work,label,useUpstream,angularRoute=null){
  const parts=partition(rows);
  console.log('C07-06 target partition '+label+' all='+rows.length+' semantic='+parts.semantic.length+' generic-only='+parts.genericOnly.length);
- const batches=[['generic',rows,genericPolicy,false,true],...semanticBatches(parts.semantic).map(([name,list])=>[name,list,localPolicy,useUpstream,false])];
+ const assigned=angularRoute?assignAngular(parts.semantic,angularRoute.proof,angularRoute.commit):{remaining:parts.semantic,angular:[]};
+ const batches=[['generic',rows,genericPolicy,false,true,rules],...semanticBatches(assigned.remaining).map(([name,list])=>[name,list,localPolicy,useUpstream,false,rules])];
+ if(angularRoute){
+  need(useUpstream&&assigned.angular.length>0,'invalid Angular raw scanner route');
+  batches.push(['angular-raw',assigned.angular,localPolicy,true,false,angularRoute.rules]);
+  console.log('C07-06 semantic assignment: Angular native='+assigned.angular.length+'; full upstream Semgrep='+assigned.remaining.length+'; raw Angular rules remain enabled');
+ }
  const combined=new Map();let complete=true,scanned=0,semanticScanned=0;
- for(const [name,list,policyPath,upstream,generic] of batches){
+ for(const [name,list,policyPath,upstream,generic,rulePath] of batches){
   try{
-   const result=scan(docker,src,rules,policyPath,list,join(work,label+'-'+name+'.json'),upstream,generic);
+   const result=scan(docker,src,rulePath,policyPath,list,join(work,label+'-'+name+'.json'),upstream,generic);
    complete=complete&&result.complete;
    if(generic)scanned=result.scanned;else semanticScanned+=result.scanned;
    for(const f of result.findings)combined.set([f.rule,f.path,f.line,f.end,f.severity,f.group].join('\0'),f);
@@ -131,16 +139,17 @@ function scanPartition(docker,src,rules,localPolicy,genericPolicy,rows,work,labe
  console.log('C07-06 partition coverage '+label+' generic='+scanned+'/'+rows.length+' semantic='+semanticScanned+'/'+parts.semantic.length+' complete='+complete);
  return {complete,scanned,semanticScanned,findings:[...combined.values()]};
 }
-function run(){
+async function run(){
  const root=call('git',['rev-parse','--show-toplevel'],process.cwd()).trim();
  const work=newWork(root,process.env.RUNNER_TEMP);
- try{runInWork(root,work)}finally{rmSync(work,{recursive:true,force:true})}
+ try{await runInWork(root,work)}finally{rmSync(work,{recursive:true,force:true})}
 }
-function runInWork(root,work){
+async function runInWork(root,work){
  const docker=scannerDocker(work);
  const src=join(work,'source'),rules=join(work,'rules'),upstream=join(work,'upstream'),fixture=join(work,'fixture');
  for(const path of [src,rules,upstream,fixture])mkdirSync(path,{recursive:true});
  const actual=call('git',['rev-parse','HEAD'],root).trim();
+ const angularProof=await runAngularAudit(root);
  const rows=parseTree(call('git',['ls-tree','-r','-z','--full-tree','HEAD'],root));
  const product=rows.filter(r=>r.group==='product-or-local-operation');
  need(product.some(r=>r.path.endsWith('.cs'))&&product.some(r=>r.path.endsWith('.ts'))&&product.some(r=>r.path.endsWith('.sql')),'product layer coverage missing');
@@ -166,6 +175,11 @@ function runInWork(root,work){
  }
  need(Object.values(counts).every(n=>n>0),'required rule family missing');
  console.log('C07-06 official rules '+RULE_COMMIT+' files='+JSON.stringify(counts)+' SHA256='+sha256(JSON.stringify(ruleManifest)));
+ const ruleManifestPath=join(work,'rules-manifest.json');writeFileSync(ruleManifestPath,JSON.stringify(ruleManifest));
+ const angularRules=join(work,'angular-raw-rules');
+ const route=spawnSync('python3',['-B',join(root,'qa/c07_06_sast_html_rules.py'),'--route',rules,angularRules,ruleManifestPath],{cwd:root,encoding:'utf8',timeout:120000,maxBuffer:4*1024*1024});
+ if(route.stdout)process.stdout.write(route.stdout);
+ need(!route.error&&route.status===0,'HTML rule family identity/assignment proof failed');
  const localPolicy=join(work,'policy.json');writeFileSync(localPolicy,JSON.stringify(policy(),null,2)+'\n');
  const genericPolicy=join(work,'generic-policy.json');writeFileSync(genericPolicy,JSON.stringify({rules:policy().rules.filter(r=>r.languages.length===1&&r.languages[0]==='generic')},null,2)+'\n');
  const pulled=docker.pull();need(!pulled.error&&pulled.status===0,'pinned scanner pull failed');
@@ -192,7 +206,7 @@ function runInWork(root,work){
  need(!proof.findings.some(r=>r.path==='clean.ts'),'clean fixture falsely flagged');
  requireModernCsharpProof(proof);
  console.log('PASS C07-06 I02 scanner controls: 6 detection fixtures, two clean fixtures and both C# preprocessor branches; no code executed');
- const result=scanPartition(docker,src,rules,localPolicy,genericPolicy,rows,work,'actual',true);
+ const result=scanPartition(docker,src,rules,localPolicy,genericPolicy,rows,work,'actual',true,{proof:angularProof,commit:actual,rules:angularRules});
  for(const row of result.findings)console.log('C07-06 SAST candidate '+JSON.stringify(row));
  console.log('C07-06 SAST coverage scanned='+result.scanned+' expected='+rows.length+' candidates='+result.findings.length);
  const triage=reconcileReviewed(result.findings,rows,JSON.parse(readFileSync(join(root,'docs/c07/C07_06_I02_TRIAGE.json'),'utf8')),VERSION,RULE_COMMIT);
@@ -200,14 +214,15 @@ function runInWork(root,work){
  const native=spawnSync('python3',['-B',join(root,'qa/c07_06_sast_native.py'),'--run',src,join(work,'targets.json'),work],{cwd:root,encoding:'utf8',timeout:600000,maxBuffer:16*1024*1024});
  if(native.stdout)process.stdout.write(native.stdout);
  need(!native.error&&native.status===0,'independent native syntax proof failed');
- need(result.complete,'incomplete scanner coverage; native syntax is not a SAST substitute');
+ need(result.complete,'incomplete assigned scanner coverage; no parser errors or omissions accepted');
  need(triage.remaining.length===0,'untriaged static candidates; review each by rule and path');
- console.log('PASS C07-06 I02 static scan: all selected tracked targets, no untriaged candidates; language and rule limits apply');
+ console.log('PASS C07-06 I02 static scan: all assigned tracked targets, exact rule routing and no untriaged candidates; language and rule limits apply');
 }
 try{
  console.log('PASS C07-06 I02 report oracle: '+selfTest()+' hostile inputs rejected');
  console.log('PASS C07-06 report and batches: '+reportSelfTest()+' controls');
  console.log('PASS C07-06 modern C# oracle: '+engineSelfTest()+' controls');
+ console.log('PASS C07-06 Angular semantic route oracle: '+htmlRouteSelfTest()+' controls');
  const args=process.argv.slice(2);need(args.length===1&&['--self-test','--run'].includes(args[0]),'invalid mode');
- if(args[0]==='--run')run();
+ if(args[0]==='--run')await run();
 }catch(e){console.error(e instanceof Error&&e.message.startsWith('C07-06 SAST NO-GO:')?e.message:'C07-06 SAST NO-GO: malformed input or scanner failure');process.exitCode=1}

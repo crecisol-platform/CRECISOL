@@ -95,8 +95,14 @@ def audit_b():
 
 
 def version(command):
-    done = subprocess.run(command, capture_output=True, text=True,
-                          check=False, timeout=15)
+    if command == ["node", "--version"]:
+        done = subprocess.run(["node", "--version"], capture_output=True, text=True,
+                              check=False, timeout=15)
+    elif command == ["dotnet", "--list-sdks"]:
+        done = subprocess.run(["dotnet", "--list-sdks"], capture_output=True, text=True,
+                              check=False, timeout=15)
+    else:
+        raise AssertionError("Unapproved tool version command")
     need(done.returncode == 0, "Tool version command failed: " + command[0])
     return done.stdout.strip()
 

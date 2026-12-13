@@ -6,6 +6,7 @@ import { readFileSync, realpathSync, lstatSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, dirname, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { reconcileProvenance } from './c07_06_angular_provenance.mjs';
 
 const MAX = 2 * 1024 * 1024;
 const ANGULAR = '22.2.4';
@@ -151,6 +152,7 @@ export function scanParsed(rawNodes, templateNodes, text, id) {
      const dynamic=bound||a.value.includes('{{');
      if(urlNames.has(name)) {
       if(!dynamic&&dangerousUrl(a.value))issue(blocked,'active-url',a,{tag,name});
+      else if(!dynamic&&/^http:\/\//i.test(a.value.replace(/[\u0000-\u0020\u007f-\u009f]/g,'')))issue(blocked,'plaintext-url',a,{tag,name});
       else if(dynamic||name==='srcset'||name==='ping'||!safeStaticUrl(a.value))issue(review,'url-provenance',a,{tag,name,valueSha256:hash(a.value)});
      }
      if(name==='style'||name.startsWith('style.'))issue(review,'style-provenance',a,{tag,name,valueSha256:hash(a.value)});
@@ -195,7 +197,9 @@ export function realCanaries(compiler) {
  // Rejection may occur in either real parser or in the security policy.
  for(const s of ['<script>alert(1)</script>','<iframe srcdoc="synthetic"></iframe>','<img src="x" onerror="bad()">',
   '<a href="java&#x73;cript:bad()">x</a>','<div [innerHTML]="raw"></div>',
-  '<div [attr.srcdoc]="raw"></div>','<p>{{ bypassSecurityTrustHtml(raw) }}</p>','<p>{{ value + }}</p>']) {
+  '<div [attr.srcdoc]="raw"></div>','<p>{{ bypassSecurityTrustHtml(raw) }}</p>','<p>{{ value + }}</p>',
+  '<a href="http://example.test/">x</a>','<meta https-equiv="refresh" content="0">',
+  '<script>document.body.innerHTML = value;</script>','<script>eval(value);</script>','<link href="https://example.test/a.css" rel="stylesheet">']) {
   let rejected=false;try{rejected=scanTemplate(compiler,s,'negative-canary').blocked.length>0;}catch(e){
    rejected=e instanceof Error&&/^C07-06 Angular security NO-GO: (?:raw Angular parser error|Angular binding parser error): negative-canary$/.test(e.message);
   }
@@ -203,7 +207,7 @@ export function realCanaries(compiler) {
  }
  return count;
 }
-async function run(root) {
+export async function runAngularAudit(root) {
  root=realpathSync(root);const rows=sourceTree(root);
  const pkg=JSON.parse(readExact(root,rows,'frontend/package.json'));
  const lock=JSON.parse(readExact(root,rows,'frontend/package-lock.json'));
@@ -214,7 +218,8 @@ async function run(root) {
  const resolved=name=>{const p=realpathSync(req.resolve(name));need(p.startsWith(installed+'/'),'parser resolved outside locked node_modules');return p;};
  const ts=req(resolved('typescript')),compiler=await import(pathToFileURL(resolved('@angular/compiler')).href);
  need(ts.version===TYPESCRIPT&&compiler.VERSION?.full===ANGULAR,'actual parser version mismatch');
- console.log('PASS C07-06 Angular real parser canaries: '+realCanaries(compiler));
+ const nativeCanaries=realCanaries(compiler);
+ console.log('PASS C07-06 Angular real parser canaries: '+nativeCanaries);
  const inv=inventory(ts,[...rows.keys()],p=>textOf(readExact(root,rows,p)));
  const results=[...inv.external.map(p=>scanTemplate(compiler,textOf(readExact(root,rows,p)),p)),...inv.inline.map(x=>scanTemplate(compiler,x.text,x.id))];
  const blockers=results.flatMap(x=>x.blocked),reviews=results.flatMap(x=>x.review);
@@ -223,9 +228,19 @@ async function run(root) {
  for(const row of blockers)console.log('C07-06 Angular blocked '+JSON.stringify(row));
  for(const row of reviews)console.log('C07-06 Angular provenance review '+JSON.stringify(row));
  need(blockers.length===0,'unsafe Angular AST construct');
- console.log('PASS C07-06 Angular native security checks; provenance review and Semgrep reconciliation remain separate');
+ const ledgerPath='docs/c07/C07_06_I02_ANGULAR_PROVENANCE.json';
+ const ledgerFile=join(root,ledgerPath), ledgerStat=lstatSync(ledgerFile);
+ need(ledgerStat.isFile()&&!ledgerStat.isSymbolicLink()&&realpathSync(ledgerFile)===ledgerFile&&ledgerStat.size<=MAX,'unsafe provenance ledger');
+ const ledgerBytes=readFileSync(ledgerFile);
+ need(blobHash(ledgerBytes)===git(root,['rev-parse','HEAD:'+ledgerPath]).trim(),'uncommitted provenance ledger');
+ const proof=reconcileProvenance(reviews,JSON.parse(textOf(ledgerBytes)),rows,p=>readExact(root,rows,p));
+ console.log('PASS C07-06 Angular exact provenance: '+JSON.stringify(proof));
+ console.log('PASS C07-06 Angular native security checks and reviewed bindings; Semgrep reconciliation remains separate');
+ return {commit:git(root,['rev-parse','HEAD']).trim(),compiler:ANGULAR,typescript:TYPESCRIPT,nativeCanaries,blocked:blockers.length,reviewed:proof.reviewed,
+  htmlSemantics:['https-equiv','eval-detected','insecure-document-method','plaintext-http-link'],
+  external:inv.external.map(path=>({path,sha:rows.get(path)}))};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
- try{need(process.argv.length===4&&process.argv[2]==='--run','invalid mode');await run(process.argv[3]);}
- catch(e){console.error(e instanceof Error&&e.message.startsWith('C07-06 Angular security NO-GO:')?e.message:'C07-06 Angular security NO-GO: parser, source or runtime failure');process.exitCode=1;}
+ try{need(process.argv.length===4&&process.argv[2]==='--run','invalid mode');await runAngularAudit(process.argv[3]);}
+ catch(e){console.error(e instanceof Error&&/^C07-06 Angular (?:security|provenance) NO-GO:/.test(e.message)?e.message:'C07-06 Angular security NO-GO: parser, source or runtime failure');process.exitCode=1;}
 }

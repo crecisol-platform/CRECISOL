@@ -112,9 +112,12 @@ def run(root, manifest, work):
         (p / "Program.cs").write_text(CS, encoding="utf-8")
         (p / "NuGet.Config").write_text('<configuration><packageSources><clear /></packageSources></configuration>', encoding="utf-8")
         (p / "paths.json").write_text(json.dumps(paths["cs"]), encoding="utf-8")
-        for cmd in [["dotnet", "restore", "Native.csproj", "--configfile", "NuGet.Config"], ["dotnet", "build", "Native.csproj", "-c", "Release", "--no-restore"]]:
-            result = subprocess.run(cmd, cwd=p, capture_output=True, timeout=180)
-            require(result.returncode == 0, "native Roslyn harness build/restore failed")
+        restore = subprocess.run(["dotnet", "restore", "Native.csproj", "--configfile", "NuGet.Config"],
+                                 cwd=p, capture_output=True, timeout=180)
+        require(restore.returncode == 0, "native Roslyn harness restore failed")
+        build = subprocess.run(["dotnet", "build", "Native.csproj", "-c", "Release", "--no-restore"],
+                               cwd=p, capture_output=True, timeout=180)
+        require(build.returncode == 0, "native Roslyn harness build failed")
         result = subprocess.run(["dotnet", str(p / "bin/Release/net10.0/Native.dll"), str(root), str(p / "paths.json")], cwd=p, timeout=180)
         require(result.returncode == 0 and not failures, "native syntax check failed")
     print("PASS C07-06 native C#/YAML syntax; independent supplemental proof only", flush=True)
