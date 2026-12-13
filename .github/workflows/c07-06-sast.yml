@@ -37,6 +37,7 @@ on:
       - 'qa/c07_06_sast_triage.mjs'
       - 'docs/c07/C07_06_I02_TRIAGE.json'
       - '.github/workflows/c05-institutional-ui-audits.yml'
+      - '.github/workflows/c05-01-preparation.yml'
       - 'qa/c07_06_sast_native.py'
       - 'docs/c07/C07_06_I02_SAST.md'
       - '.github/workflows/c07-06-sast.yml'
@@ -77,6 +78,7 @@ on:
       - 'qa/c07_06_sast_triage.mjs'
       - 'docs/c07/C07_06_I02_TRIAGE.json'
       - '.github/workflows/c05-institutional-ui-audits.yml'
+      - '.github/workflows/c05-01-preparation.yml'
       - 'qa/c07_06_sast_native.py'
       - 'docs/c07/C07_06_I02_SAST.md'
       - '.github/workflows/c07-06-sast.yml'
@@ -111,7 +113,7 @@ jobs:
           else
             exit 1
           fi
-          printf 'M\t.github/workflows/c05-institutional-ui-audits.yml\nA\t.github/workflows/c07-06-sast.yml\nA\tdocs/c07/C07_06_I02_SAST.md\nA\tdocs/c07/C07_06_I02_TRIAGE.json\nM\tqa/c01_06_logo_candidate.py\nM\tqa/c01_verify_source.py\nM\tqa/c02_01_source.py\nM\tqa/c03_01_source.py\nM\tqa/c03_02_domain_audits.py\nM\tqa/c03_03_application_audits.py\nM\tqa/c03_04_infrastructure_audits.py\nM\tqa/c03_05_api_audits.py\nM\tqa/c03_06_module_audits.py\nM\tqa/c03_07_outbox_audits.py\nM\tqa/c03_08_local_config_audits.py\nM\tqa/c03_09_local_baseline.py\nM\tqa/c04_01_normative_inventory.py\nM\tqa/c04_01_preparation_audits.py\nM\tqa/c05_01_preparation_audits.py\nM\tqa/c05_local_persistent.mjs\nM\tqa/c05_operational_flow_e2e.mjs\nM\tqa/c05_sha1_exclusive_audits.py\nM\tqa/c06_01_permissions_catalog_audit.py\nM\tqa/c06_02_role_model_audit.py\nM\tqa/c06_03_context_audits.py\nM\tqa/c06_04_abac_audits.py\nM\tqa/c06_05_stepup_audits.py\nM\tqa/c06_06_exceptional_scope.py\nM\tqa/c06_07_privacy_audits.py\nM\tqa/c06_07_privacy_scope.py\nM\tqa/c06_08_query_scope.py\nM\tqa/c06_09_delivery_scope.py\nM\tqa/c06_10_offensive_scope.py\nM\tqa/c06_11_delegated_role_scope.py\nM\tqa/c07_01_requirements_audit.py\nA\tqa/c07_06_i02_regression_scope.py\nA\tqa/c07_06_mailbox_guard.mjs\nA\tqa/c07_06_mailbox_guard.test.mjs\nA\tqa/c07_06_preview_guard.mjs\nA\tqa/c07_06_preview_guard.test.mjs\nA\tqa/c07_06_safe_xml.py\nA\tqa/c07_06_sast.mjs\nA\tqa/c07_06_sast_engine.mjs\nA\tqa/c07_06_sast_native.py\nA\tqa/c07_06_sast_report.mjs\nA\tqa/c07_06_sast_triage.mjs\nM\tqa/commercial_master_audits.py\nA\tqa/test_c07_06_xml_successor.py\n' > "$RUNNER_TEMP/i02-expected"
+          printf 'M\t.github/workflows/c05-01-preparation.yml\nM\t.github/workflows/c05-institutional-ui-audits.yml\nA\t.github/workflows/c07-06-sast.yml\nA\tdocs/c07/C07_06_I02_SAST.md\nA\tdocs/c07/C07_06_I02_TRIAGE.json\nM\tqa/c01_06_logo_candidate.py\nM\tqa/c01_verify_source.py\nM\tqa/c02_01_source.py\nM\tqa/c03_01_source.py\nM\tqa/c03_02_domain_audits.py\nM\tqa/c03_03_application_audits.py\nM\tqa/c03_04_infrastructure_audits.py\nM\tqa/c03_05_api_audits.py\nM\tqa/c03_06_module_audits.py\nM\tqa/c03_07_outbox_audits.py\nM\tqa/c03_08_local_config_audits.py\nM\tqa/c03_09_local_baseline.py\nM\tqa/c04_01_normative_inventory.py\nM\tqa/c04_01_preparation_audits.py\nM\tqa/c05_01_preparation_audits.py\nM\tqa/c05_local_persistent.mjs\nM\tqa/c05_operational_flow_e2e.mjs\nM\tqa/c05_sha1_exclusive_audits.py\nM\tqa/c06_01_permissions_catalog_audit.py\nM\tqa/c06_02_role_model_audit.py\nM\tqa/c06_03_context_audits.py\nM\tqa/c06_04_abac_audits.py\nM\tqa/c06_05_stepup_audits.py\nM\tqa/c06_06_exceptional_scope.py\nM\tqa/c06_07_privacy_audits.py\nM\tqa/c06_07_privacy_scope.py\nM\tqa/c06_08_query_scope.py\nM\tqa/c06_09_delivery_scope.py\nM\tqa/c06_10_offensive_scope.py\nM\tqa/c06_11_delegated_role_scope.py\nM\tqa/c07_01_requirements_audit.py\nA\tqa/c07_06_i02_regression_scope.py\nA\tqa/c07_06_mailbox_guard.mjs\nA\tqa/c07_06_mailbox_guard.test.mjs\nA\tqa/c07_06_preview_guard.mjs\nA\tqa/c07_06_preview_guard.test.mjs\nA\tqa/c07_06_safe_xml.py\nA\tqa/c07_06_sast.mjs\nA\tqa/c07_06_sast_engine.mjs\nA\tqa/c07_06_sast_native.py\nA\tqa/c07_06_sast_report.mjs\nA\tqa/c07_06_sast_triage.mjs\nM\tqa/commercial_master_audits.py\nA\tqa/test_c07_06_xml_successor.py\n' > "$RUNNER_TEMP/i02-expected"
           git diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/i02-delta"
           cmp "$RUNNER_TEMP/i02-expected" "$RUNNER_TEMP/i02-delta"
           git diff --quiet "$baseline" HEAD -- frontend/src backend/src database/migrations database/operations

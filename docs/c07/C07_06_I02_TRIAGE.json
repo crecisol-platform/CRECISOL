@@ -139,7 +139,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_01_preparation_audits.py con argumento literal source, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/c05_01_preparation_audits.py",
-        "blob": "4a917d5a5aff48f5dcdb42713197197bd07b217a",
+        "blob": "56b8f2699a723be708448c2c640e5c9e8862b573",
         "args": [
           "source"
         ]
@@ -211,7 +211,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_01_preparation_audits.py con argumento literal source, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/c05_01_preparation_audits.py",
-        "blob": "4a917d5a5aff48f5dcdb42713197197bd07b217a",
+        "blob": "56b8f2699a723be708448c2c640e5c9e8862b573",
         "args": [
           "source"
         ]
@@ -283,7 +283,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_01_preparation_audits.py con argumento literal source, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/c05_01_preparation_audits.py",
-        "blob": "4a917d5a5aff48f5dcdb42713197197bd07b217a",
+        "blob": "56b8f2699a723be708448c2c640e5c9e8862b573",
         "args": [
           "source"
         ]
@@ -1300,6 +1300,34 @@
         "boundPath": "qa/c03_02_domain_audits.py",
         "before": "092cfd24edfd566fde3ca8bdbafc1f91c1053ab2",
         "after": "3b20d21b25e86432c09b4c7cbec2c282cf7732a5"
+      }
+    ]
+  },
+  "successorProvenanceRebind": {
+    "sourceRun": 49099559179,
+    "previousLedgerBlob": "d2a7e46beb7a9817f7bed459dd521d69d40aede1",
+    "reason": "Tres invocaciones fijas conservan sus argumentos; solo cambia el control de procedencia de auditoría C del script hijo. No aprueba nuevos hallazgos ni sustituye nueva reconciliación SAST.",
+    "bindings": [
+      {
+        "path": "qa/c05_02_scope_closure_audits.py",
+        "rule": "dangerous-subprocess-use-audit",
+        "line": 148,
+        "before": "4a917d5a5aff48f5dcdb42713197197bd07b217a",
+        "after": "56b8f2699a723be708448c2c640e5c9e8862b573"
+      },
+      {
+        "path": "qa/c05_03_password_audits.py",
+        "rule": "dangerous-subprocess-use-audit",
+        "line": 201,
+        "before": "4a917d5a5aff48f5dcdb42713197197bd07b217a",
+        "after": "56b8f2699a723be708448c2c640e5c9e8862b573"
+      },
+      {
+        "path": "qa/c05_04_contextual_login_audits.py",
+        "rule": "dangerous-subprocess-use-audit",
+        "line": 204,
+        "before": "4a917d5a5aff48f5dcdb42713197197bd07b217a",
+        "after": "56b8f2699a723be708448c2c640e5c9e8862b573"
       }
     ]
   }

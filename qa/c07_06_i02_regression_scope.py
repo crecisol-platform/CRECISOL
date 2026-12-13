@@ -52,6 +52,7 @@ C05_DISPATCH = (C05_ANCHOR + ' if "' + MARKER + '" in paths:\n'
                 '  from c07_06_i02_regression_scope import require_current_paths\n'
                 '  return len(require_current_paths(paths))\n')
 C05_REVIEWED = {
+    '.github/workflows/c05-01-preparation.yml': 'a55aaac9ba5c1a779d4e63777194e2d2a7b1cce3',
     '.github/workflows/c05-institutional-ui-audits.yml': 'b51812add8f31261d88aded5308734e69e4ca441',
     'qa/c05_local_persistent.mjs': '706481e566f0c1582a75765f95299c868224c0df',
     'qa/c05_operational_flow_e2e.mjs': '2ee10f15c7adc3efe83d185443de3b46491616d7',
@@ -88,6 +89,13 @@ XML_ROUTES.update({
     "qa/c07_01_requirements_audit.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"), ("ET.fromstring(z.read(\"word/document.xml\"))", "ET.from_zip(z, \"word/document.xml\")"),),
     "qa/commercial_master_audits.py": (("from xml.etree import ElementTree as ET\n", "import c07_06_safe_xml as ET\n"), ("ET.fromstring(z.read(\"word/document.xml\"))", "ET.from_zip(z, \"word/document.xml\")"),),
 })
+XML_ROUTES["qa/c05_01_preparation_audits.py"] += (
+    ("    event_name = os.environ.get(\"GITHUB_EVENT_NAME\", \"\")\n", "    successor = (ROOT / \"docs/c07/C07_06_I02_SAST.md\").is_file()\n    if successor:\n        from c07_06_i02_regression_scope import current_paths\n        current_paths()\n    event_name = os.environ.get(\"GITHUB_EVENT_NAME\", \"\")\n"),
+    ("        require(base.get(\"ref\") == \"dev\" and\n                head.get(\"ref\") == \"feature/c05-01-preparacion-identidad-20261112\",\n                \"Unexpected PR base/head refs\")", "        expected_head = (\"feature/c07-06-i02-sast\" if successor else\n                         \"feature/c05-01-preparacion-identidad-20261112\")\n        require(base.get(\"ref\") == \"dev\" and head.get(\"ref\") == expected_head,\n                \"Unexpected PR base/head refs\")"),
+)
+XML_ROUTES["qa/c07_01_requirements_audit.py"] += (
+    ("def check_scope(matrix):\n", "def check_scope(matrix):\n    if (ROOT / \"docs/c07/C07_06_I02_SAST.md\").is_file():\n        from c07_06_i02_regression_scope import verify_historical_c07_01\n        verify_historical_c07_01()\n        return\n"),
+)
 ROUTES = {**XML_ROUTES, C05: ((C05_ANCHOR, C05_DISPATCH),),
           **{p: ((COMMENT, COMMENT + DISPATCH),) for p in DIRECT},
           **{p: (('def require_exact(changed):\n', 'def require_exact(changed):\n' + DISPATCH),) for p in SCOPES},
@@ -95,6 +103,7 @@ ROUTES = {**XML_ROUTES, C05: ((C05_ANCHOR, C05_DISPATCH),),
           DELEGATION: (('def require_exact(paths):\n', 'def require_exact(paths):\n' + DELEGATION_DISPATCH),
                        (HISTORY, HISTORY + HISTORY_ROUTE), (OLD_MAIN, NEW_MAIN), (OLD_ROLE, NEW_ROLE))}
 MODIFIED = frozenset((*ROUTES, '.github/workflows/c05-institutional-ui-audits.yml',
+                      '.github/workflows/c05-01-preparation.yml',
                       'qa/c05_local_persistent.mjs', 'qa/c05_operational_flow_e2e.mjs'))
 ADDED = frozenset(('.github/workflows/c07-06-sast.yml', MARKER, 'docs/c07/C07_06_I02_TRIAGE.json',
                    'qa/c07_06_mailbox_guard.mjs', 'qa/c07_06_mailbox_guard.test.mjs',
@@ -241,6 +250,15 @@ def verify_historical_i19():
              'protected historical source drift: ' + path)
     replay_i19()
     print('PASS C07-06 I02: exact current QA scope and original I19/I16 historical replay', flush=True)
+
+
+def verify_historical_c07_01():
+    current_paths()
+    replay(ROOT, 'd7b88b6ddc299e1e3fad205684055790fd616fe6',
+           '8e4997332507c3cb8baf0e6a33df28ae8c78b9c0',
+           '2805db1e34f2aeef1dd7d265ca8d5ab8b7fdb3a3', BASE,
+           'qa/c07_01_requirements_audit.py')
+    print('PASS C07-06 I02: current scope and original C07-01 documentary audit C replay', flush=True)
 
 
 def self_test():
