@@ -5,7 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 import sys
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 
 import c03_01_source as c03
 import c03_05_api_audits as c05
@@ -168,7 +168,7 @@ def audit_c():
         path = PROOF / item
         require(path.is_file() and path.read_text(encoding="utf-8").strip() == "PASS: " + item,
                 "Real C03-06 CI step proof missing: " + item)
-    target = ET.fromstring(read(CS_PROJ))
+    target = ET.parse(CS_PROJ).getroot()
     require(target.findtext(".//TargetFramework") == "net10.0" and
             target.findtext(".//TreatWarningsAsErrors") == "true",
             "Module tests require .NET10 warnings as errors")

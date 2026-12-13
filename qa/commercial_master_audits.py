@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 from zipfile import ZipFile
-from xml.etree import ElementTree as ET
+import c07_06_safe_xml as ET
 
 from master_source_guard import canonical_active_word, CURRENT_WORD_SHA, CURRENT_PDF_SHA
 
@@ -35,7 +35,7 @@ def require(cond, message):
 
 def get_doc():
     with ZipFile(WORD) as z:
-        body = ET.fromstring(z.read("word/document.xml")).find(W + "body")
+        body = ET.from_zip(z, "word/document.xml").find(W + "body")
     return list(body)
 
 

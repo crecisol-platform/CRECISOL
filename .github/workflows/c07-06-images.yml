@@ -31,8 +31,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          baseline=9071c84f3d2927a6d2f80e1d5ef5917a2a67aaef
-          test "$(git rev-parse "$baseline^{tree}")" = fa7bf9172f23524ebea94f5bb0b124092d212714
+          baseline=960bed0d986b66a955950f7dd1f509a8c2f80658
+          test "$(git rev-parse "$baseline^{tree}")" = b00f534a6b71ac99280b7c79b13ec3abde7f7ddc
           test "$(git rev-parse HEAD^1)" = "$baseline"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             test "$GITHUB_BASE_REF" = dev
@@ -44,7 +44,7 @@ jobs:
           else
             exit 1
           fi
-          printf 'A\t.github/workflows/c07-06-images.yml\nA\tdocs/c07/C07_06_I03_PREPARACION.md\nA\tdocs/c07/C07_06_I03_TRIAGE.json\nA\tqa/c07_06_image_config.py\nA\tqa/c07_06_image_inventory.py\nA\tqa/c07_06_image_layer.py\nA\tqa/c07_06_image_mysql_credentials.py\nA\tqa/c07_06_image_package_evidence.py\nA\tqa/c07_06_image_report.py\nA\tqa/c07_06_image_review.py\nA\tqa/c07_06_image_run.py\nA\tqa/c07_06_image_schema.py\n' > "$RUNNER_TEMP/i03-expected"
+          printf 'A\t.github/workflows/c07-06-images.yml\nA\tdocs/c07/C07_06_I03_PREPARACION.md\nA\tdocs/c07/C07_06_I03_TRIAGE.json\nA\tqa/c07_06_image_config.py\nA\tqa/c07_06_image_inventory.py\nA\tqa/c07_06_image_layer.py\nA\tqa/c07_06_image_mysql_credentials.py\nA\tqa/c07_06_image_package_evidence.py\nA\tqa/c07_06_image_report.py\nA\tqa/c07_06_image_review.py\nA\tqa/c07_06_image_run.py\nA\tqa/c07_06_image_schema.py\nA\tqa/c07_06_image_transport.py\n' > "$RUNNER_TEMP/i03-expected"
           git diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/i03-delta"
           cmp "$RUNNER_TEMP/i03-expected" "$RUNNER_TEMP/i03-delta"
           test "$(git rev-parse HEAD:qa/c07_06_source_guard.py)" = d9aa98a073c7a5e8cba0affaeb0ca9e472a94d62
@@ -59,6 +59,7 @@ jobs:
           python3 -B qa/c07_06_image_layer.py --self-test
           python3 -B qa/c07_06_image_schema.py --self-test
           python3 -B qa/c07_06_image_package_evidence.py --self-test
+          python3 -B qa/c07_06_image_transport.py --self-test
           python3 -B qa/c07_06_image_mysql_credentials.py --self-test
           python3 -B qa/c07_06_image_report.py --self-test
           python3 -B qa/c07_06_image_review.py --self-test

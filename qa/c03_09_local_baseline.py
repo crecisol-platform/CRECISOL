@@ -17,7 +17,7 @@ import signal
 import tempfile
 import statistics
 import subprocess
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 import sys
 import time
 
@@ -37,11 +37,27 @@ def safe_env():
 
 
 def version(args, timeout=8):
-    if not shutil.which(args[0]):
+    if type(args) not in (list, tuple) or not all(type(x) is str for x in args) or type(timeout) not in (int, float) or not 0 < timeout <= 12:
         return ""
+    command = tuple(args)
+    options = dict(cwd=ROOT, env=safe_env(), capture_output=True, text=True, timeout=timeout, check=False)
     try:
-        p = subprocess.run(args, cwd=ROOT, env=safe_env(), capture_output=True,
-                           text=True, timeout=timeout, check=False)
+        if command == ("node", "--version"):
+            p = subprocess.run(["node", "--version"], **options)
+        elif command == ("dotnet", "--list-sdks"):
+            p = subprocess.run(["dotnet", "--list-sdks"], **options)
+        elif command == ("npm", "--version"):
+            p = subprocess.run(["npm", "--version"], **options)
+        elif command == ("docker", "--version"):
+            p = subprocess.run(["docker", "--version"], **options)
+        elif command == ("docker", "image", "inspect", MYSQL_IMAGE, "--format", "{{.Id}}") and sys.platform.startswith("linux"):
+            p = subprocess.run(["docker", "--host", "unix:///var/run/docker.sock", "image", "inspect", MYSQL_IMAGE, "--format", "{{.Id}}"], **options)
+        elif command == ("docker", "info", "--format", "{{.ServerVersion}}") and sys.platform.startswith("linux"):
+            p = subprocess.run(["docker", "--host", "unix:///var/run/docker.sock", "info", "--format", "{{.ServerVersion}}"], **options)
+        elif command == ("git", "rev-parse", "HEAD"):
+            p = subprocess.run(["git", "rev-parse", "HEAD"], **options)
+        else:
+            return ""
         return p.stdout.strip() if p.returncode == 0 else ""
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -118,14 +134,24 @@ def run_fixed(label, args, timeout):
     The only supported runtime is local Linux/WSL2. Child process groups are
     explicitly killed on timeout; stderr is hashed, not printed or persisted.
     """
-    if not args or args[0] not in ("dotnet", "npm", "bash"):
-        raise RuntimeError(f"{label} uses an unapproved command")
+    if type(label) is not str or type(args) not in (list, tuple) or not all(type(x) is str for x in args) or type(timeout) not in (int, float) or not 0 < timeout <= 480:
+        raise RuntimeError("unapproved command or timeout")
+    command = tuple(args)
     start = time.perf_counter()
     with tempfile.TemporaryFile() as errors:
+        options = dict(cwd=ROOT, env=safe_env(), stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=errors, start_new_session=True)
         try:
-            child = subprocess.Popen(
-                args, cwd=ROOT, env=safe_env(), stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=errors, start_new_session=True)
+            if label == "dotnet_api_release_incremental_build" and command == ("dotnet", "build", "backend/src/Crecisol.Api/Crecisol.Api.csproj", "-c", "Release", "--no-restore", "-warnaserror"):
+                child = subprocess.Popen(["dotnet", "build", "backend/src/Crecisol.Api/Crecisol.Api.csproj", "-c", "Release", "--no-restore", "-warnaserror"], **options)
+            elif label == "angular22_production_incremental_build" and command == ("npm", "run", "build", "--prefix", "frontend"):
+                child = subprocess.Popen(["npm", "run", "build", "--prefix", "frontend"], **options)
+            elif label == "dotnet_outbox_contract_build" and command == ("dotnet", "build", "backend/tests/Crecisol.Outbox.ContractsTests/Crecisol.Outbox.ContractsTests.csproj", "-c", "Release", "--no-restore", "-warnaserror"):
+                child = subprocess.Popen(["dotnet", "build", "backend/tests/Crecisol.Outbox.ContractsTests/Crecisol.Outbox.ContractsTests.csproj", "-c", "Release", "--no-restore", "-warnaserror"], **options)
+            elif label == "mysql84_disposable_outbox_smoke" and command == ("bash", "database/tests/c03_07_outbox_mysql_smoke.sh"):
+                child = subprocess.Popen(["bash", "database/tests/c03_07_outbox_mysql_smoke.sh"], **options)
+            else:
+                raise RuntimeError("unapproved command")
         except OSError as exc:
             raise RuntimeError(f"{label} could not start ({type(exc).__name__})") from exc
         try:

@@ -13,7 +13,7 @@ import os
 import re
 import sys
 import unicodedata
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 import zipfile
 
 from master_source_guard import canonical_active_word, CURRENT_WORD_SHA, CURRENT_PDF_SHA
@@ -70,7 +70,7 @@ def chapter_sections() -> tuple[str, int, int, int, list[str]]:
     """
     with zipfile.ZipFile(WORD, "r") as z:
         need(z.testzip() is None, "Corrupt canonical Word ZIP")
-        root = ET.fromstring(z.read("word/document.xml"))
+        root = ET.from_zip(z, "word/document.xml")
     paras = []
     for p in root.findall(".//" + NS + "p"):
         value = "".join((t.text or "") for t in p.iter(NS + "t")).strip()

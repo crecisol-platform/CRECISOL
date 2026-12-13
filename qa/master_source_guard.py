@@ -7,7 +7,8 @@ Historical SHA constants remain tied to C01/C02/C03 certification artifacts.
 from hashlib import sha1, sha256
 from pathlib import Path
 from zipfile import ZipFile
-from xml.etree import ElementTree as ET
+from io import BytesIO
+import c07_06_safe_xml as ET
 import re
 import sys
 
@@ -41,12 +42,16 @@ def git_blob_sha(payload):
 def legacy_fingerprint(elements):
     h = sha256()
     for el in elements:
-        h.update(ET.canonicalize(ET.tostring(el, encoding="unicode")).encode("utf-8"))
+        h.update(ET.canonicalize_element(el).encode("utf-8"))
     return h.hexdigest()
 
 
 def validate_document_xml(xml):
-    body = ET.fromstring(xml).find(W + "body")
+    validate_document_root(ET.fromstring(xml))
+
+
+def validate_document_root(root):
+    body = root.find(W + "body")
     require(body is not None, "Missing Word body")
     elements = list(body)
     require(len(elements) == CURRENT_BODY_ELEMENTS, "Word element count changed")
@@ -76,11 +81,19 @@ def validate_document_xml(xml):
     require(len(chapter_titles) == 37, "Master 37 chapter headings changed")
 
 
+def verified_word_bytes():
+    require(WORD.is_file() and not WORD.is_symlink(), "Canonical Word must be a regular file")
+    with WORD.open("rb") as stream:
+        data = stream.read(ET.MAX_BYTES + 1)
+    require(len(data) <= ET.MAX_BYTES and sha256(data).hexdigest() == CURRENT_WORD_SHA,
+            "Current canonical Word differs from approved commercial edition")
+    require(git_blob_sha(data) == CURRENT_WORD_BLOB, "Canonical Word Git blob mismatch")
+    return data
+
+
 def canonical_active_word(historical_sha=HISTORICAL_WORD_SHA):
     require(historical_sha == HISTORICAL_WORD_SHA, "Historic certification SHA pointer altered")
-    word_bytes, pdf_bytes = WORD.read_bytes(), PDF.read_bytes()
-    require(sha256(word_bytes).hexdigest() == CURRENT_WORD_SHA,
-            "Current canonical Word differs from approved commercial edition")
+    word_bytes, pdf_bytes = verified_word_bytes(), PDF.read_bytes()
     require(sha256(pdf_bytes).hexdigest() == CURRENT_PDF_SHA,
             "Current derived PDF differs from current Word edition")
     require(git_blob_sha(word_bytes) == CURRENT_WORD_BLOB and
@@ -91,12 +104,12 @@ def canonical_active_word(historical_sha=HISTORICAL_WORD_SHA):
                 CURRENT_WORD_SHA, CURRENT_PDF_SHA, CURRENT_WORD_BLOB, CURRENT_PDF_BLOB,
                 HISTORICAL_BODY_FINGERPRINT):
         require(pin in master, "MASTER_REFERENCE missing historical/current pin: " + pin)
-    with ZipFile(WORD) as archive:
+    with ZipFile(BytesIO(word_bytes)) as archive:
         require(archive.testzip() is None, "Corrupt canonical DOCX ZIP")
         image = archive.read("word/media/image1.png")
         require(sha256(image).hexdigest() == HISTORICAL_LOGO_SHA,
                 "Official CRECISOL logo changed")
-        validate_document_xml(archive.read("word/document.xml"))
+        validate_document_root(ET.from_zip(archive, "word/document.xml"))
     return True
 
 
@@ -104,8 +117,8 @@ def self_test():
     canonical_active_word()
     require(git_blob_sha(b"test") != CURRENT_WORD_BLOB,
             "Mutated blob incorrectly accepted")
-    with ZipFile(WORD) as archive:
-        root = ET.fromstring(archive.read("word/document.xml"))
+    with ZipFile(BytesIO(verified_word_bytes())) as archive:
+        root = ET.from_zip(archive, "word/document.xml")
     body = root.find(W + "body")
     original = body[25]
     oldhash = legacy_fingerprint(list(body)[:HISTORICAL_BODY_ELEMENTS])

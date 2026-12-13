@@ -18,6 +18,7 @@ from c07_06_image_review import reconcile_inventory
 from c07_06_image_layer import hash_layer, failure_record, MAX_EXPANDED
 from c07_06_image_schema import schema_failure
 from c07_06_image_mysql_credentials import prove as prove_mysql_credentials
+from c07_06_image_transport import authorized, execute
 from c07_06_image_report import SCANNER, VERSION, digest, need, load, reconcile, stamp
 
 MYSQL = 'docker.io/library/mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902'
@@ -173,14 +174,12 @@ def compare_mysql(results):
 
 
 def collect(root, work):
-    need(os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted' and os.environ.get('GITHUB_REPOSITORY') == 'crecisol-platform/CRECISOL', 'disposable CRECISOL runner required')
+    need(authorized(os.environ), 'disposable CRECISOL runner required')
     need(not work.is_relative_to(root), 'work must be outside checkout')
     cache = work / 'cache'; cache.mkdir(mode=0o700)
     docker_config = work / 'docker-config'; docker_config.mkdir(mode=0o700)
-    env = {k: v for k, v in os.environ.items() if not k.startswith('DOCKER_') and not k.startswith('TRIVY_')}
     def docker(args, timeout=300, output=None):
-        cmd = ['docker', '--host', 'unix:///var/run/docker.sock', '--config', str(docker_config), *args]
-        result = subprocess.run(cmd, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=output if output is not None else subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+        result = execute(docker_config, work, args, timeout, output)
         need(result.returncode == 0, 'Docker or scanner operation failed: ' + args[0])
         return result.stdout
     inv = inventory(root, 'HEAD')
@@ -353,5 +352,5 @@ if __name__ == '__main__':
             with tempfile.TemporaryDirectory(prefix='c07-06-images-', dir=temp) as work:
                 collect(root, Path(work))
     except Exception as error:
-        print('C07-06 I03 NO-GO: ' + (str(error) if type(error) is ValueError and not isinstance(error, UnicodeError) else 'runtime or evidence failure'), file=sys.stderr)
+        print('C07-06 I03 NO-GO: runtime or evidence gate failed; see sanitized stage receipts', file=sys.stderr)
         sys.exit(1)

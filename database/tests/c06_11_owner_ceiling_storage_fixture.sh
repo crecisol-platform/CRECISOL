@@ -66,7 +66,8 @@ sql "INSERT INTO c05_identity_account(account_id,login_lookup_hmac,mailbox_ciphe
 use_a() { tenant="$T"; owner="$A"; owner_member="$MA"; recipient="$E"; recipient_member="$MR"; step_factor="$FA"; session="$SA"; resource_owner="$B"; }
 use_b() { tenant="$U"; owner="$C"; owner_member="$MC"; recipient="$F"; recipient_member="$MR"; step_factor="$FC"; session="$SC"; resource_owner="$C"; }
 issue_proof() {
-  local h="$1" assign="${2:-1}" revoke="${3:-0}" root="${4:-$ROOTREF}" source="${5:-$SOURCE}" until="${6:-UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE}"
+  local h="$1" assign="${2:-1}" revoke="${3:-0}" root="${4:-$ROOTREF}" source="${5:-$SOURCE}" until="${6:-}"
+  if [[ -z $until ]]; then until='UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE'; fi
   local ra="${7:-$recipient}" rm="${8:-$recipient_member}" authority="${9:-$AUTH}" approval="${10:-$APP}"
   printf '%s' "INSERT INTO c06_owner_ceiling_confirmation
  (tenant_id,challenge_hmac,owner_account_id,owner_membership_id,session_id,session_revision,account_revision,membership_revision,factor_id,factor_revision,host_revision,catalog_revision,authority_id,approval_ref,authority_revision,entitlement_revision,recipient_account_id,recipient_membership_id,recipient_account_revision,recipient_membership_revision,branch_id,resource_id,action_id,command_code,expected_revision,prior_issue_event_id,parent_revision,root_approval_ref,source_grant_id,source_revision,resource_owner_account_id,may_assign,may_revoke,ceiling_until_utc,binding_hmac,issued_at_utc,expires_at_utc)

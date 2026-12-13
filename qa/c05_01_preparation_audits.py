@@ -9,7 +9,7 @@ import os
 import re
 import sys
 import unicodedata
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 import zipfile
 from pathlib import Path
 
@@ -61,7 +61,7 @@ def canonical_c05_source() -> tuple[str, list[str], int, int]:
     require(canonical_active_word(), "Canonical Word/PDF integrity failed")
     with zipfile.ZipFile(WORD) as z:
         require(z.testzip() is None, "Word ZIP corrupted")
-        doc = ET.fromstring(z.read("word/document.xml"))
+        doc = ET.from_zip(z, "word/document.xml")
     paras = []
     for p in doc.findall(".//" + W + "p"):
         value = "".join(t.text or "" for t in p.iter(W + "t")).strip()
@@ -167,6 +167,10 @@ def audit_c() -> None:
             "Wrong repository actor or identity")
     tested = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     require(tested == sha, "Checkout commit and GitHub run SHA differ")
+    successor = (ROOT / "docs/c07/C07_06_I02_SAST.md").is_file()
+    if successor:
+        from c07_06_i02_regression_scope import current_paths
+        current_paths()
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
     if event_name == "pull_request":
         event_path = Path(os.environ.get("GITHUB_EVENT_PATH", ""))
@@ -174,8 +178,9 @@ def audit_c() -> None:
         event = json.loads(event_path.read_text(encoding="utf-8"))
         pr = event.get("pull_request") or {}
         base, head = pr.get("base") or {}, pr.get("head") or {}
-        require(base.get("ref") == "dev" and
-                head.get("ref") == "feature/c05-01-preparacion-identidad-20261112",
+        expected_head = ("feature/c07-06-i02-sast" if successor else
+                         "feature/c05-01-preparacion-identidad-20261112")
+        require(base.get("ref") == "dev" and head.get("ref") == expected_head,
                 "Unexpected PR base/head refs")
         require((base.get("repo") or {}).get("full_name") == "crecisol-platform/CRECISOL" and
                 (head.get("repo") or {}).get("full_name") == "crecisol-platform/CRECISOL",

@@ -9,7 +9,7 @@ import struct
 import sys
 import tempfile
 from zipfile import ZipFile
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 import zlib
 
 from master_source_guard import CURRENT_WORD_SHA, canonical_active_word
@@ -105,8 +105,8 @@ def candidate(path, expected):
     check(sha256(path.read_bytes()).hexdigest() == expected, "Canonical Word SHA mismatch")
     with ZipFile(path) as z:
         check(z.testzip() is None, "Corrupted DOCX")
-        doc = ET.fromstring(z.read("word/document.xml"))
-        rels = ET.fromstring(z.read("word/_rels/document.xml.rels"))
+        doc = ET.from_zip(z, "word/document.xml")
+        rels = ET.from_zip(z, "word/_rels/document.xml.rels")
         refs = set(x.get(RN+"embed") for x in doc.findall(".//"+AN+"blip") if x.get(RN+"embed"))
         check(len(refs) == 1, "Embedded image reference must be unique")
         matches = [x for x in rels.findall(PN+"Relationship") if x.get("Id") in refs]

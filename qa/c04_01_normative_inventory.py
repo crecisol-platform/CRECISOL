@@ -4,7 +4,7 @@ import hashlib
 import re
 import sys
 import unicodedata
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 from zipfile import ZipFile
 from c04_01_preparation_audits import ROOT, WORD, canonical_active_word
 
@@ -17,7 +17,7 @@ def fold(v: str) -> str:
 
 def paragraphs() -> list[str]:
     with ZipFile(WORD) as z:
-        doc = ET.fromstring(z.read("word/document.xml"))
+        doc = ET.from_zip(z, "word/document.xml")
     return ["".join((t.text or "") for t in p.iter(N+"t")).strip()
             for p in doc.findall(".//"+N+"p")
             if "".join((t.text or "") for t in p.iter(N+"t")).strip()]

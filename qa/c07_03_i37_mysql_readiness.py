@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Offline regression of the reviewed C05 shell readiness blocks; no Docker/DB."""
 from pathlib import Path
-import os
 import subprocess
 import sys
 import tempfile
@@ -13,6 +12,23 @@ PATHS = (
 )
 START = '# Socket readiness can match the entrypoint\'s temporary --skip-networking\n'
 END = "  echo 'FAIL: final MySQL TCP listener did not become ready' >&2\n  exit 1\nfi\n"
+
+# Only this reviewed readiness program and its four explicit mutations may run.
+APPROVED_BLOCK = r'''# Socket readiness can match the entrypoint's temporary --skip-networking
+# server. Require the final authenticated TCP listener for every test query.
+db() { MYSQL_PWD="$PASS" docker exec -i -e MYSQL_PWD "$NAME" mysql --protocol=TCP -h127.0.0.1 --connect-timeout=2 -uroot -N -B -D crecisol_c05 -e "$1"; }
+apply() { MYSQL_PWD="$PASS" docker exec -i -e MYSQL_PWD "$NAME" mysql --protocol=TCP -h127.0.0.1 --connect-timeout=2 -uroot -D crecisol_c05 < "$1"; }
+ready=0
+for _ in $(seq 1 120); do
+  if probe="$(db 'SELECT 1' 2>/dev/null)" && [ "$probe" = '1' ]; then ready=1; break; fi
+  sleep 1
+done
+if [ "$ready" -ne 1 ]; then
+  echo 'FAIL: final MySQL TCP listener did not become ready' >&2
+  exit 1
+fi
+'''
+BASH_ENVIRONMENT = {'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'}
 
 MOCK = r'''
 set -euo pipefail
@@ -62,23 +78,51 @@ def require(value, message):
         raise AssertionError(message)
 
 
-def extract(path):
-    subprocess.run(['bash', '-n', str(path)], check=True)
-    source = path.read_text(encoding='utf-8')
+def extract_block(source):
     require(source.count(START) == source.count(END) == 1, 'ambiguous readiness block')
     start = source.index(START)
-    return source[start:source.index(END, start) + len(END)]
+    end = source.index(END, start) + len(END)
+    block = source[start:end]
+    require(block == APPROVED_BLOCK, 'unreviewed readiness block')
+    return block
+
+
+def extract(path):
+    require(path in PATHS and path.is_file() and path.resolve(strict=True) == path,
+            'only canonical readiness sources are permitted')
+    with path.open('rb') as stream:
+        raw = stream.read(1024 * 1024 + 1)
+    require(len(raw) <= 1024 * 1024, 'oversized readiness source')
+    source = raw.decode('utf-8')
+    block = extract_block(source)
+    subprocess.run(['/bin/bash', '--noprofile', '--norc', '-n'], input=source,
+                   text=True, env=BASH_ENVIRONMENT, cwd=ROOT, timeout=15, check=True)
+    return block
+
+
+def approved_mutations():
+    block = APPROVED_BLOCK
+    return (
+        (block.replace('--protocol=TCP', '--protocol=SOCKET', 1), CASES[0]),
+        (block.replace(' && [ "$probe" = \'1\' ]', '', 1), CASES[1]),
+        (block.replace("probe=\"$(db 'SELECT 1' 2>/dev/null)\"", "probe=\"$(db 'SELECT 1' 2>/dev/null || true)\"", 1), CASES[2]),
+        (block.replace('--protocol=TCP -h127.0.0.1 --connect-timeout=2 -uroot -D', '-uroot -D', 1), CASES[3]),
+    )
 
 
 def check(block, case):
+    require((block == APPROVED_BLOCK and case in CASES) or
+            (block, case) in approved_mutations(), 'unreviewed shell fixture')
     mode, probes, migrated, status = case
     with tempfile.TemporaryDirectory(prefix='crecisol-i37-') as temp:
         root = Path(temp)
         track, marker, fixture = (root / n for n in ('probe', 'applied', 'fixture'))
         track.write_text('0')
         fixture.write_text('synthetic migration\n')
-        env = dict(os.environ, MODE=mode, TRACK=str(track), MIGRATED=str(marker), FIXTURE=str(fixture))
-        result = subprocess.run(['bash', '-c', MOCK + block + '\napply "$FIXTURE"\n'],
+        env = dict(BASH_ENVIRONMENT, HOME=str(root), MODE=mode, TRACK=str(track),
+                   MIGRATED=str(marker), FIXTURE=str(fixture))
+        result = subprocess.run(['/bin/bash', '--noprofile', '--norc', '-s'],
+                                input=MOCK + block + '\napply "$FIXTURE"\n', cwd=root,
                                 env=env, capture_output=True, text=True, timeout=15)
         require(result.returncode == status, f'{mode}: wrong exit status {result.returncode}')
         require(track.read_text() == str(probes), f'{mode}: wrong number of authenticated TCP probes')
@@ -88,18 +132,35 @@ def check(block, case):
                     f'{mode}: missing bounded failure diagnostic')
 
 
-def main(paths):
-    blocks = [extract(p) for p in paths]
-    require(len(blocks) == 2 and blocks[0] == blocks[1], 'C05 readiness implementations differ')
+def boundary_self_test():
+    negatives = (
+        lambda: extract(Path('/tmp/unapproved-readiness.sh')),
+        lambda: extract_block(APPROVED_BLOCK.replace('ready=0', 'ready=1')),
+        lambda: extract_block(APPROVED_BLOCK + APPROVED_BLOCK),
+        lambda: extract_block(APPROVED_BLOCK.replace(END, '')),
+        lambda: check(APPROVED_BLOCK + '\nprintf hostile\n', CASES[0]),
+        lambda: check(APPROVED_BLOCK, ('unknown', 1, True, 0)),
+        lambda: check(approved_mutations()[0][0], CASES[1]),
+    )
+    for probe in negatives:
+        try:
+            probe()
+        except (AssertionError, ValueError):
+            continue
+        raise AssertionError('unsafe shell fixture accepted')
+    print(f'PASS I37 shell boundary: {len(negatives)} hostile fixture inputs rejected')
+
+
+def main():
+    require(not sys.argv[1:], 'I37 does not accept alternate shell sources')
+    boundary_self_test()
+    blocks = [extract(p) for p in PATHS]
+    require(len(blocks) == 2 and blocks[0] == blocks[1] == APPROVED_BLOCK,
+            'C05 readiness implementations differ')
     for block in blocks:
         for case in CASES:
             check(block, case)
-    mutations = (
-        (blocks[0].replace('--protocol=TCP', '--protocol=SOCKET', 1), CASES[0]),
-        (blocks[0].replace(' && [ "$probe" = \'1\' ]', '', 1), CASES[1]),
-        (blocks[0].replace("probe=\"$(db 'SELECT 1' 2>/dev/null)\"", "probe=\"$(db 'SELECT 1' 2>/dev/null || true)\"", 1), CASES[2]),
-        (blocks[0].replace('--protocol=TCP -h127.0.0.1 --connect-timeout=2 -uroot -D', '-uroot -D', 1), CASES[3]),
-    )
+    mutations = approved_mutations()
     rejected = 0
     for mutated, case in mutations:
         require(mutated != blocks[0], 'ineffective mutation')
@@ -113,4 +174,4 @@ def main(paths):
 
 
 if __name__ == '__main__':
-    main(tuple(Path(p) for p in sys.argv[1:]) if len(sys.argv) > 1 else PATHS)
+    main()

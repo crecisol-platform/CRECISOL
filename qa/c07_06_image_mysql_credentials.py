@@ -10,12 +10,11 @@ import os
 import re
 import secrets
 import stat
-import subprocess
 import sys
 import tempfile
 import time
 
-SOCKET = 'unix:///var/run/docker.sock'
+from c07_06_image_transport import authorized, execute
 MOUNT = '/run/crecisol-qa-credentials'
 LABEL = 'io.crecisol.qa.credential-proof'
 MYSQL_REFS = frozenset((
@@ -98,16 +97,6 @@ def inspect_identity(info, nonce, container, image_id, directory):
     return True
 
 
-def execute(config, work, args, timeout=30):
-    # Docker endpoint and configuration are fixed; do not inherit service tokens.
-    env = {k:v for k,v in os.environ.items() if k in ('PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL')}
-    result = subprocess.run(['docker', '--host', SOCKET, '--config', str(config), *args],
-                            cwd=work, env=env, stdin=subprocess.DEVNULL,
-                            capture_output=True, timeout=timeout, check=False)
-    need(len(result.stdout) <= 4*1024**2 and len(result.stderr) <= 4*1024**2, 'Docker response limit')
-    return result
-
-
 def success(result, reason):
     need(result.returncode == 0, reason)
     return result.stdout
@@ -134,14 +123,6 @@ def cleanup(docker, nonce, cidfile):
         success(docker(['rm', '-f', '-v', container]), 'container cleanup failed')
     final = success(docker(['ps', '-aq', '--no-trunc', '--filter', 'label=' + LABEL + '=' + nonce]), 'cleanup confirmation failed')
     need(not final.strip(), 'container remains after cleanup')
-
-
-def authorized(env):
-    return (env.get('GITHUB_ACTIONS') == 'true' and env.get('RUNNER_OS') == 'Linux' and
-            env.get('RUNNER_ENVIRONMENT') == 'github-hosted' and
-            env.get('GITHUB_REPOSITORY') == 'crecisol-platform/CRECISOL' and
-            ((env.get('GITHUB_EVENT_NAME') == 'pull_request' and env.get('GITHUB_BASE_REF') == 'dev') or
-             (env.get('GITHUB_EVENT_NAME') == 'push' and env.get('GITHUB_REF') == 'refs/heads/dev')))
 
 
 def prove(work, config, reference, image_id):
