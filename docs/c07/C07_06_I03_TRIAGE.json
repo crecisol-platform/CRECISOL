@@ -475,6 +475,48 @@
       "blob": "cc8f25a28a91285a94a2e99f9c9e0ed31118427d",
       "disposition": "inert-source-text",
       "reason": "Contenido inerte escrito a un archivo no versionado en repositorio Git temporal; no se ejecuta."
+    },
+    {
+      "path": "qa/c05_02_invitations_audits.py",
+      "category": "launch",
+      "line": 165,
+      "rule": "launch",
+      "blob": "7f1741264b134fc6a94318eba77468144a0819a6",
+      "disposition": "inert-source-text",
+      "reason": "Literal del diccionario GUARDS.sqltest; guard comprueba presencia en el texto SQL_TEST y las mutaciones negativas, no ejecuta esa cadena."
+    },
+    {
+      "path": "qa/c05_02_mailbox_bound_audits.py",
+      "category": "launch",
+      "line": 223,
+      "rule": "launch",
+      "blob": "bd8fe51d3b226b8fc2a5fb3fd701b9058ea715ba",
+      "disposition": "inert-source-text",
+      "reason": "Literal del diccionario MARKERS de script; invariants comprueba presencia en data[k] y las mutaciones, no entrega esa cadena a Docker."
+    },
+    {
+      "path": "qa/c05_02_mysql_adapter_audits.py",
+      "category": "launch",
+      "line": 117,
+      "rule": "launch",
+      "blob": "8f20b2ea4bf025616d599bdcd2aca11b73652821",
+      "disposition": "inert-source-text",
+      "reason": "Literal del diccionario GUARDS.script; guard contrasta cada marcador con data[name], no usa la cadena como comando."
+    },
+    {
+      "path": "qa/c05_02_signed_recipient_audits.py",
+      "category": "launch",
+      "line": 244,
+      "rule": "launch",
+      "blob": "3ed0932fb0c5d80a41a76680e404af0ca20281fb",
+      "disposition": "inert-source-text",
+      "reason": "Literal del diccionario MARKERS para el script; invariants contrasta marcador en data[category] y las mutaciones, sin ejecutar el literal."
     }
-  ]
+  ],
+  "additionalSource": {
+    "run": 49030847252,
+    "job": 150814195292,
+    "commit": "1b4bfd696d32da115bb6a838fb33a18b554b1cee",
+    "entries": 4
+  }
 }

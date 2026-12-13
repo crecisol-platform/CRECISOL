@@ -238,13 +238,19 @@ def collect(root, work):
                 print('C07-06 I03 vulnerability ' + json.dumps({'reference': ref, **finding}, ensure_ascii=True), flush=True)
         except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, tarfile.TarError) as error:
             failures.append(ref)
-            print('C07-06 I03 image NO-GO ' + json.dumps({'reference':ref, **failure_record(stage,error), **schema_failure(error)}, sort_keys=True), flush=True)
+            evidence = schema_failure(error)
+            for row in evidence.pop('partial_matched_findings', []):
+                print('C07-06 I03 partial matched vulnerability ' + json.dumps({'reference':ref, **row}, ensure_ascii=True), flush=True)
+            for row in evidence.pop('partial_unresolved_findings', []):
+                print('C07-06 I03 partial unresolved vulnerability ' + json.dumps({'reference':ref, **row}, ensure_ascii=True), flush=True)
+            print('C07-06 I03 image NO-GO ' + json.dumps({'reference':ref, **failure_record(stage,error), **evidence}, sort_keys=True), flush=True)
         finally:
             (folder / 'image.tar').unlink(missing_ok=True)
     findings = sum(len(x['findings']) for x in all_results)
     print(f'C07-06 I03 actual image evidence {len(all_results)}/{len(refs)} reconciled; vulnerabilities={findings}; failures={len(failures)}; review-sites={len(unknown)+len(launches)+len(configs)}', flush=True)
+    if {MYSQL, MYSQL_CANDIDATE} <= {row['reference'] for row in all_results}:
+        print('C07-06 I03 MySQL comparison ' + json.dumps(compare_mysql(all_results), sort_keys=True), flush=True)
     need(not failures and len(all_results) == len(refs), 'incomplete actual image scan')
-    print('C07-06 I03 MySQL comparison ' + json.dumps(compare_mysql(all_results), sort_keys=True), flush=True)
     need(not findings and not unknown and not review['remaining'], 'untriaged image vulnerabilities or configuration candidates')
     print('PASS C07-06 I03 image and configuration gate', flush=True)
 

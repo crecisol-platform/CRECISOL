@@ -13,7 +13,8 @@ import re
 import sys
 from pathlib import Path
 
-from c07_06_image_schema import SEVERITIES, token, require_schema, schema_failure
+from c07_06_image_schema import SEVERITIES, token, require_schema, schema_failure, ReportSchemaError
+from c07_06_image_package_evidence import MISSING_VERSION, reconcile_packages, partial_summary
 
 VERSION = '0.77.0'
 SCANNER = 'ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
@@ -54,20 +55,15 @@ def load(raw):
     return json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_constant)
 
 
-def versions(pkg):
-    v = pkg['Version']
-    release = pkg.get('Release', '')
-    epoch = pkg.get('Epoch', 0)
-    need(token(v) and (release == '' or token(release)) and type(epoch) is int and epoch >= 0, 'bad package version')
-    forms = {v, v + '-' + release} if release else {v}
-    if epoch:
-        forms = forms | {str(epoch) + ':' + x for x in forms}
-    return forms
-
-
 def reconcile(raw, receipt):
     report = load(raw)
-    require_schema(report, receipt)
+    schema = None
+    try:
+        require_schema(report, receipt)
+    except ReportSchemaError as error:
+        if set(error.summary['issues']) != {MISSING_VERSION}:
+            raise
+        schema = error.summary
     need(receipt['scanner'] == SCANNER and receipt['version'] == VERSION and receipt['exit_status'] == 0, 'scanner provenance or status')
     need(receipt['report_sha256'] == hashlib.sha256(raw).hexdigest(), 'report hash mismatch')
     reference = receipt['reference']
@@ -95,39 +91,31 @@ def reconcile(raw, receipt):
         need(reference in meta['RepoDigests'], 'report repository digest mismatch')
     seen = set()
     findings = []
+    parts = []
     count = 0
     os_count = 0
     targets = report['Results']
     need(isinstance(targets, list) and targets, 'missing scan results')
-    for result in targets:
+    for target_index, result in enumerate(targets):
         target, kind, family = result['Target'], result['Class'], result['Type']
         need(token(target) and token(family) and kind in ('os-pkgs', 'lang-pkgs'), 'unsupported scan target')
         key = (target, kind, family)
         need(key not in seen, 'duplicate scan target')
         seen.add(key)
         need(not result.get('ExperimentalModifiedFindings'), 'filtered or modified findings')
-        packages = result.get('Packages')
-        need(isinstance(packages, list) and packages, 'package inventory missing')
-        by_name = {}
-        for pkg in packages:
-            need(token(pkg['Name']), 'invalid package name')
-            pv = versions(pkg)
-            by_name.setdefault(pkg['Name'], []).append((pkg.get('ID'), pv))
-        count += len(packages)
+        part = reconcile_packages(result, target_index, allow_missing_version=schema is not None)
+        parts.append(part)
+        count += part['packages']
         if kind == 'os-pkgs':
             need(family == meta['OS']['Family'], 'OS package family mismatch')
-            os_count += len(packages)
-        vulnerabilities = result.get('Vulnerabilities', [])
-        need(isinstance(vulnerabilities, list), 'invalid vulnerability list')
-        for vuln in vulnerabilities:
-            name, installed, vid, severity = (vuln[k] for k in ('PkgName', 'InstalledVersion', 'VulnerabilityID', 'Severity'))
-            need(all(token(x) for x in (name, installed, vid)) and severity in SEVERITIES, 'invalid vulnerability identity')
-            need(any(installed in pv and (not vuln.get('PkgID') or pid == vuln['PkgID']) for pid, pv in by_name.get(name, [])), 'vulnerability not reconciled to package')
-            fixed = vuln.get('FixedVersion', '')
-            need(fixed == '' or token(fixed), 'invalid fixed version')
-            findings.append({'target': target, 'class': kind, 'package': name, 'installed': installed, 'id': vid, 'severity': severity, 'fixed': fixed})
+            os_count += part['packages']
+        findings.extend(part['matched'])
     need(os_count > 0 and count >= os_count, 'no OS package coverage')
-    return {'reference': reference, 'platform': receipt['platform'], 'image_id': image['Id'], 'report_sha256': receipt['report_sha256'], 'database_digest': db['digest'], 'targets': len(targets), 'packages': count, 'os_packages': os_count, 'counts': {s: sum(f['severity'] == s for f in findings) for s in SEVERITIES}, 'findings': findings}
+    identity = {'reference': reference, 'platform': receipt['platform'], 'image_id': image['Id'], 'report_sha256': receipt['report_sha256'], 'database_digest': db['digest']}
+    if schema is not None:
+        # Never promote partial evidence to a successful image receipt.
+        raise ReportSchemaError(partial_summary(schema, parts, identity))
+    return {**identity, 'targets': len(targets), 'packages': count, 'os_packages': os_count, 'counts': {s: sum(f['severity'] == s for f in findings) for s in SEVERITIES}, 'findings': findings}
 
 
 def self_test():
@@ -199,7 +187,35 @@ def self_test():
         assert evidence['unverified_package_records'] == 2 and evidence['unverified_reported_counts']['HIGH'] == 1
         assert 'PRIVATE-CONTENT' not in json.dumps(evidence)
     else: raise AssertionError('incomplete package evidence accepted')
-    print(f'PASS C07-06 I03 image report: {len(mutations)+len(invalid)+5} controls; synthetic reports only')
+    partial = deepcopy(hit)
+    partial['Results'][0]['Packages'].append({'Name':'PRIVATE-CONTENT'})
+    def rejected(r=partial, e=receipt, hash_ok=True):
+        try: check(r,e,hash_ok)
+        except ValueError as error: return schema_failure(error)
+        raise AssertionError('partial scan was accepted')
+    evidence = rejected()
+    assert evidence['image_identity_verified'] and evidence['scan_complete'] is False
+    assert evidence['matched_advisory_records'] == 1 and evidence['unresolved_advisory_records'] == 0
+    assert evidence['partial_image_identity']['reference'] == ref and evidence['versioned_package_records'] == 1
+    assert 'PRIVATE-CONTENT' not in json.dumps(evidence)
+    assert not rejected(hash_ok=False)
+    for mutate in (lambda r,e: r['Metadata'].update(ImageID=h('e')),
+                   lambda r,e: e['database'].update(UpdatedAt='2026-12-01T00:00:00Z'),
+                   lambda r,e: e.update(version='other'),
+                   lambda r,e: r['Results'][0]['Vulnerabilities'][0].update(PkgName='other')):
+        r,e = deepcopy(partial),deepcopy(receipt)
+        mutate(r,e)
+        assert not rejected(r,e)
+    r=deepcopy(partial); r['Results'][0]['Packages'][-1].pop('Name')
+    assert 'image_identity_verified' not in rejected(r)
+    r=deepcopy(partial); r['Results'][0]['Packages'][-1]['Name']='fixture'
+    evidence=rejected(r)
+    assert evidence['unresolved_advisory_records']==1 and not evidence['partial_matched_findings']
+    r=deepcopy(partial); del r['Results'][0]['Vulnerabilities']
+    assert rejected(r)['scan_complete'] is False
+    r=deepcopy(partial); r['Results'][0]['Packages'][-1].update(Name='fixture',ID='fixture@2')
+    assert rejected(r)['matched_advisory_records']==1
+    print(f'PASS C07-06 I03 image report: {len(mutations)+len(invalid)+18} controls; synthetic reports only')
 
 
 if __name__ == '__main__':
