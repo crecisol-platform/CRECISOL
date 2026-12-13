@@ -851,6 +851,392 @@
         "run": 49000529397,
         "reason": "Solo inserción de tres líneas de despacho a gate exacto; invocación y blob hijo sin cambios. Requiere coincidencia exacta en próximo escaneo."
       }
+    },
+    {
+      "rule": "robots-denied",
+      "path": "frontend/tests/institutional-harness/index.html",
+      "line": 7,
+      "end": 7,
+      "severity": "INFO",
+      "group": "qa-fixture",
+      "blob": "3042b3d9d1406ec91405f93d75a944a72c53158b",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Meta robots noindex,nofollow deliberado en laboratorio institucional F02; no se utiliza como control de acceso."
+    },
+    {
+      "rule": "robots-denied",
+      "path": "frontend/tests/pattern-harness/index.html",
+      "line": 4,
+      "end": 4,
+      "severity": "INFO",
+      "group": "qa-fixture",
+      "blob": "49a58fda5b83df6e868d8ff1a16b6e2f1c7a422f",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Meta robots noindex,nofollow deliberado en el arnes sintetico C02-06; no sustituye autorizacion."
+    },
+    {
+      "rule": "missing-template-string-indicator",
+      "path": "frontend/tests/pattern-harness/pattern-harness.component.ts",
+      "line": 34,
+      "end": 56,
+      "severity": "INFO",
+      "group": "qa-fixture",
+      "blob": "ee572af56fbcd8ce3c05be0936e9cca41b63df2c",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Literal styles de Angular contiene CSS fijo de dimensionamiento, dialogo y grid; no se pretende interpolar datos en la plantilla CSS."
+    },
+    {
+      "rule": "string-concat-in-list",
+      "path": "qa/c03_02_domain_audits.py",
+      "line": 84,
+      "end": 85,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "092cfd24edfd566fde3ca8bdbafc1f91c1053ab2",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Concatenacion implicita intencional de dos literales adyacentes como tercer campo de una tupla; genera el XML sintetico PackageReference para una mutacion negativa."
+    },
+    {
+      "rule": "string-concat-in-list",
+      "path": "qa/c03_02_domain_audits.py",
+      "line": 86,
+      "end": 87,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "092cfd24edfd566fde3ca8bdbafc1f91c1053ab2",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Concatenacion implicita intencional de dos literales adyacentes como tercer campo de una tupla; genera ProjectReference prohibido para el oraculo negativo."
+    },
+    {
+      "rule": "no-replaceall",
+      "path": "qa/c05_local_persistent.mjs",
+      "line": 410,
+      "end": 410,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "706481e566f0c1582a75765f95299c868224c0df",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Uso explicito de replaceAll con CRLF literal por LF para normalizar todas las lineas del documento privado; no hay regex dinamica ni se emite el contenido."
+    },
+    {
+      "rule": "no-replaceall",
+      "path": "qa/c05_operational_flow_e2e.mjs",
+      "line": 361,
+      "end": 361,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "2ee10f15c7adc3efe83d185443de3b46491616d7",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "replaceAll elimina todos los guiones de la referencia UUID antes de la conversion binaria para la comprobacion del digest; no construye una expresion regular."
+    },
+    {
+      "rule": "no-stringify-keys",
+      "path": "qa/c05_sha1_local_operator_rekey.mjs",
+      "line": 103,
+      "end": 103,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "4dbf494cf7458e5dccc70663b63c2648d06d89d6",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "JSON.stringify serializa objeto con claves literales Mailbox y OperatorId para stdin del provisionador; los valores se serializan como JSON y no como instrucciones de shell."
+    },
+    {
+      "rule": "no-replaceall",
+      "path": "qa/c05_sha1_local_operator_rekey.mjs",
+      "line": 112,
+      "end": 112,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "4dbf494cf7458e5dccc70663b63c2648d06d89d6",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Las tres direcciones sinteticas accounts son constantes; replaceAll escapa sus puntos literales para una expresion regular que reconoce bloques del documento local."
+    },
+    {
+      "rule": "html-in-template-string",
+      "path": "qa/c06_06_exceptional_access_checks.mjs",
+      "line": 90,
+      "end": 92,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "e623ec6b327922021a53901a3981564a996e8d2e",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Literal entregado a sql para validar una prueba de expiracion; el operador relacional SQL < no constituye HTML ni se envia a un sumidero HTML. Este dictamen no cubre inyeccion SQL."
+    },
+    {
+      "rule": "no-replaceall",
+      "path": "qa/c06_08_query_checks.mjs",
+      "line": 5,
+      "end": 5,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "02f5860b0805fe476ca18f13e5940545b7452006",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "replaceAll elimina todos los guiones del UUID generado por randomUUID para construir identificadores hexadecimales sinteticos."
+    },
+    {
+      "rule": "no-replaceall",
+      "path": "qa/c06_08_query_checks.mjs",
+      "line": 16,
+      "end": 16,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "02f5860b0805fe476ca18f13e5940545b7452006",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Normalizacion de identificador mediante eliminacion de todos los guiones y conversion a minusculas para comparacion de filas sinteticas."
+    },
+    {
+      "rule": "no-replaceall",
+      "path": "qa/c06_08_query_checks.mjs",
+      "line": 112,
+      "end": 112,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "02f5860b0805fe476ca18f13e5940545b7452006",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "UUID sintetico producido por randomUUID y normalizado eliminando todos los guiones en la prueba de paginacion real."
+    },
+    {
+      "rule": "no-replaceall",
+      "path": "qa/c06_09_delivery_checks.mjs",
+      "line": 4,
+      "end": 4,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "d69785368b479ef46cc4b59ee77ee0ded7788947",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "UUID sintetico generado localmente; replaceAll elimina todos los guiones, sin expresion regular ni interpolacion externa."
+    },
+    {
+      "rule": "arbitrary-sleep",
+      "path": "qa/c07_03_i11_live_composition.py",
+      "line": 82,
+      "end": 82,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "ef5221be149583cb5677a6aebf7fd5a3ecf113d2",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Espera de 50 ms dentro de sondeo con plazo monotonic de 20 s; el exito exige proceso vivo y listener IPv4 loopback propio, no depende de una pausa fija."
+    },
+    {
+      "rule": "arbitrary-sleep",
+      "path": "qa/c07_03_i13_live_egress.py",
+      "line": 73,
+      "end": 73,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "18ec9036edf2e777dd08e92365cd2e680346ca56",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Sondeo de 10 ms acotado por monotonic a dos segundos; el oraculo exige incremento real del contador del sentinel autorizado y contador ajeno inalterado."
+    },
+    {
+      "rule": "no-replaceall",
+      "path": "qa/c07_04_audit_exact.mjs",
+      "line": 31,
+      "end": 31,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "0872036d8218749462da566ab73f7943e1cc1e54",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "UUID aleatorio de sentinel sintetico; replaceAll elimina todos los guiones antes de UNHEX. No contiene una expresion regular ni texto externo."
+    },
+    {
+      "rule": "is-function-without-parentheses",
+      "path": "qa/c07_04_db_boundary.py",
+      "line": 66,
+      "end": 66,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "8bb660e52baca5a42208d93fe0f7512f79ffdccb",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "IPv4Address.is_loopback, is_multicast e is_unspecified son propiedades booleanas de ipaddress, no metodos; se rechazan direcciones globales invalidas."
+    },
+    {
+      "rule": "arbitrary-sleep",
+      "path": "qa/c07_04_db_boundary.py",
+      "line": 234,
+      "end": 234,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "8bb660e52baca5a42208d93fe0f7512f79ffdccb",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Pausa de un segundo entre intentos de handshake MySQL, plazo monotonic de 120 s y socket con timeout; el exito depende de greeting valido."
+    },
+    {
+      "rule": "arbitrary-sleep",
+      "path": "qa/c07_04_quota_measure.py",
+      "line": 297,
+      "end": 297,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "ca26269f32e35abafe8885754bae884db77e36bf",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Sondeo de inicializacion MySQL acotado a 120 s; verifica marcador de inicio y SELECT de version 8.4 antes de continuar, no aprueba por tiempo transcurrido."
+    },
+    {
+      "rule": "html-in-template-string",
+      "path": "qa/c07_06_mailbox_guard.mjs",
+      "line": 45,
+      "end": 45,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "004c4c9c7543ecd79f087ef45dbb111765578497",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Las cuatro celdas se escapan con escapeMailboxText antes de construir HTML en contexto de texto; cinco entidades escapadas, prueba HTTP hostil, sin atributo dinamico.",
+      "evidence": [
+        {
+          "path": "qa/c05_local_persistent.mjs",
+          "blob": "706481e566f0c1582a75765f95299c868224c0df"
+        },
+        {
+          "path": "qa/c07_06_mailbox_guard.test.mjs",
+          "blob": "d4103e5ee733ecf9369d334ef316ec6fb1c57110"
+        }
+      ]
+    },
+    {
+      "rule": "html-in-template-string",
+      "path": "qa/c07_06_mailbox_guard.mjs",
+      "line": 47,
+      "end": 47,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "004c4c9c7543ecd79f087ef45dbb111765578497",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "HTML fijo salvo celdas ya escapadas y uiPort entero validado en rango; CSP deny-all, control de acceso y enlace loopback. Supervisor y test quedan vinculados.",
+      "evidence": [
+        {
+          "path": "qa/c05_local_persistent.mjs",
+          "blob": "706481e566f0c1582a75765f95299c868224c0df"
+        },
+        {
+          "path": "qa/c07_06_mailbox_guard.test.mjs",
+          "blob": "d4103e5ee733ecf9369d334ef316ec6fb1c57110"
+        }
+      ]
+    },
+    {
+      "rule": "html-in-template-string",
+      "path": "qa/c07_06_preview_guard.mjs",
+      "line": 45,
+      "end": 45,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "99924d1df1df97e623a206c74279ba121839d9bb",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Las cuatro celdas se construyen exclusivamente desde valores transformados por escapeMailboxText del modulo compartido; se vinculan helper, supervisor y pruebas.",
+      "evidence": [
+        {
+          "path": "qa/c05_operational_flow_e2e.mjs",
+          "blob": "2ee10f15c7adc3efe83d185443de3b46491616d7"
+        },
+        {
+          "path": "qa/c07_06_mailbox_guard.mjs",
+          "blob": "004c4c9c7543ecd79f087ef45dbb111765578497"
+        },
+        {
+          "path": "qa/c07_06_preview_guard.test.mjs",
+          "blob": "3434656a997661d9085b74eefc82528e29f91e8e"
+        }
+      ]
+    },
+    {
+      "rule": "html-in-template-string",
+      "path": "qa/c07_06_preview_guard.mjs",
+      "line": 48,
+      "end": 48,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "99924d1df1df97e623a206c74279ba121839d9bb",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Celdas y membresias escapadas, uiPort entero validado, script y estilo constantes; CSP autoriza solo hashes exactos y prueba HTTP comprueba texto hostil.",
+      "evidence": [
+        {
+          "path": "qa/c05_operational_flow_e2e.mjs",
+          "blob": "2ee10f15c7adc3efe83d185443de3b46491616d7"
+        },
+        {
+          "path": "qa/c07_06_mailbox_guard.mjs",
+          "blob": "004c4c9c7543ecd79f087ef45dbb111765578497"
+        },
+        {
+          "path": "qa/c07_06_preview_guard.test.mjs",
+          "blob": "3434656a997661d9085b74eefc82528e29f91e8e"
+        }
+      ]
+    },
+    {
+      "rule": "unknown-value-with-script-tag",
+      "path": "qa/c07_06_preview_guard.mjs",
+      "line": 48,
+      "end": 48,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "99924d1df1df97e623a206c74279ba121839d9bb",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "La variable script es const literal de codigo fijo del boton Detener, sin datos de recibos ni usuarios; hash SHA256 de la misma cadena se fija en CSP. La prueba recalcula hash.",
+      "evidence": [
+        {
+          "path": "qa/c05_operational_flow_e2e.mjs",
+          "blob": "2ee10f15c7adc3efe83d185443de3b46491616d7"
+        },
+        {
+          "path": "qa/c07_06_mailbox_guard.mjs",
+          "blob": "004c4c9c7543ecd79f087ef45dbb111765578497"
+        },
+        {
+          "path": "qa/c07_06_preview_guard.test.mjs",
+          "blob": "3434656a997661d9085b74eefc82528e29f91e8e"
+        }
+      ]
+    },
+    {
+      "rule": "no-stringify-keys",
+      "path": "qa/c07_06_sast.mjs",
+      "line": 169,
+      "end": 169,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "b7f698d4b3bac6cbd57cfa48ba680dbf41cd4c06",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "JSON.stringify serializa objeto de clave literal rules filtrando exclusivamente las reglas de policy() escritas en codigo; no evalua datos ni genera claves dinamicas."
+    },
+    {
+      "rule": "return-not-in-function",
+      "path": "qa/institutional_c06_04_act_audits.py",
+      "line": 369,
+      "end": 369,
+      "severity": "WARNING",
+      "group": "qa-fixture",
+      "blob": "fc48cab749e5261bb3e144edbee8281b93e7287b",
+      "disposition": "reviewed-nonissue",
+      "reviewKind": "source-expression",
+      "reason": "Despacho por diccionario de funciones A/B/C; fallback usa lambda y generador vacio .throw(ValueError) para rechazar argumento no valido. No hay return fuera de funcion."
     }
   ],
   "qaSourceRun": 48944929443,
@@ -862,5 +1248,12 @@
     "job": 150547333173,
     "exactRecordsReconciled": 50,
     "basis": "Dictámenes manuales reemitidos sobre idénticos blobs y reglas; no constituyen evidencia de ejecución de la nueva versión. Solo se aplican al hallazgo exacto que esta reproduzca; cualquier cambio de identidad o fuente queda pendiente."
+  },
+  "expressionSource": {
+    "run": 49030538306,
+    "job": 150813208374,
+    "commit": "1677b8cd0f18724cd8ef46862c9b9c108867fb63",
+    "entries": 27,
+    "basis": "Revision individual de expresiones y contextos exactos; las dependencias HTML deben coincidir; no implica seguridad general del arnes."
   }
 }

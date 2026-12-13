@@ -6,6 +6,33 @@ import { VERSION, RULE_COMMIT as RULES } from './c07_06_sast_engine.mjs';
 function need(ok,message){if(!ok)throw Error('C07-06 SAST NO-GO: '+message)}
 const fields=['rule','path','line','end','severity','group'];
 const key=x=>JSON.stringify(fields.map(f=>x[f]));
+const QA_SCRIPT=/^qa\/[a-z0-9_]+\.py$/;
+const QA_MODULE=/^qa\/[a-z0-9_]+\.mjs$/;
+const HEX=/^[0-9a-f]{40}$/;
+const sourceRules=new Map([
+ ['robots-denied',/^frontend\/tests\/(?:institutional-harness|pattern-harness)\/index\.html$/],
+ ['missing-template-string-indicator',/^frontend\/tests\/pattern-harness\/pattern-harness\.component\.ts$/],
+ ['string-concat-in-list',QA_SCRIPT],
+ ['no-replaceall',QA_MODULE],
+ ['no-stringify-keys',QA_MODULE],
+ ['is-function-without-parentheses',QA_SCRIPT],
+ ['return-not-in-function',QA_SCRIPT],
+ ['arbitrary-sleep',QA_SCRIPT],
+ ['html-in-template-string',/^qa\/(?:c06_06_exceptional_access_checks|c07_06_mailbox_guard|c07_06_preview_guard)\.mjs$/],
+ ['unknown-value-with-script-tag',/^qa\/c07_06_preview_guard\.mjs$/],
+]);
+const htmlDeps=new Map([
+ ['qa/c07_06_mailbox_guard.mjs',['qa/c05_local_persistent.mjs','qa/c07_06_mailbox_guard.test.mjs']],
+ ['qa/c07_06_preview_guard.mjs',['qa/c05_operational_flow_e2e.mjs','qa/c07_06_mailbox_guard.mjs','qa/c07_06_preview_guard.test.mjs']],
+]);
+function sourceEvidence(entry){
+ const paths=sourceRules.get(entry.rule);
+ need(paths&&paths.test(entry.path)&&entry.dependency===undefined,'invalid source-expression review');
+ const required=htmlDeps.get(entry.path)??[];
+ const evidence=entry.evidence??[];
+ need(Array.isArray(evidence)&&evidence.length===required.length&&evidence.every(e=>e&&typeof e.path==='string'&&typeof e.blob==='string'&&HEX.test(e.blob)&&Object.keys(e).length===2&&required.includes(e.path))&&new Set(evidence.map(e=>e.path)).size===required.length,'invalid exact source evidence');
+ return evidence;
+}
 export function reconcileReviewed(findings,manifest,ledger,version,rules){
  need(version===VERSION&&rules===RULES&&ledger?.version===version&&ledger?.rules===rules&&Array.isArray(ledger.entries),'triage provenance mismatch');
  const sources=new Map(manifest.map(x=>[x.path,x]));
@@ -13,24 +40,31 @@ export function reconcileReviewed(findings,manifest,ledger,version,rules){
  const decisions=new Map();
  const approvedArgs=new Set(['--self-test','A','B','source']);
  for(const entry of ledger.entries){
-  need(entry&&['product-or-local-operation','qa-fixture'].includes(entry.group)&&entry.disposition==='reviewed-nonissue'&&typeof entry.reason==='string'&&entry.reason.trim().length>=40&&/^[0-9a-f]{40}$/.test(entry.blob),'invalid review record');
+  need(entry&&['product-or-local-operation','qa-fixture'].includes(entry.group)&&entry.disposition==='reviewed-nonissue'&&typeof entry.reason==='string'&&entry.reason.trim().length>=40&&typeof entry.blob==='string'&&HEX.test(entry.blob),'invalid review record');
   need(typeof entry.rule==='string'&&typeof entry.path==='string'&&Number.isSafeInteger(entry.line)&&entry.line>0&&Number.isSafeInteger(entry.end)&&entry.end>=entry.line,'invalid review identity');
+  let evidence=[];
   if(entry.group==='qa-fixture'){
-   const dep=entry.dependency;
-   need(entry.rule==='dangerous-subprocess-use-audit'&&/^qa\/[a-z0-9_]+\.py$/.test(entry.path)&&dep&&typeof dep.path==='string'&&/^qa\/[a-z0-9_]+\.py$/.test(dep.path)&&/^[0-9a-f]{40}$/.test(dep.blob)&&Array.isArray(dep.args)&&dep.args.length<=1&&dep.args.every(a=>approvedArgs.has(a)),'invalid fixed-script review');
-  }else{need(entry.dependency===undefined,'unexpected product review dependency');}
+   if(entry.reviewKind==='source-expression'){
+    evidence=sourceEvidence(entry);
+   }else{
+    const dep=entry.dependency;
+    need(entry.reviewKind===undefined&&entry.evidence===undefined&&entry.rule==='dangerous-subprocess-use-audit'&&QA_SCRIPT.test(entry.path)&&dep&&typeof dep.path==='string'&&QA_SCRIPT.test(dep.path)&&typeof dep.blob==='string'&&HEX.test(dep.blob)&&Array.isArray(dep.args)&&dep.args.length<=1&&dep.args.every(a=>approvedArgs.has(a)),'invalid fixed-script review');
+    evidence=[dep];
+   }
+  }else{need(entry.dependency===undefined&&entry.reviewKind===undefined&&entry.evidence===undefined,'unexpected product review dependency');}
   const k=key(entry);need(!decisions.has(k),'duplicate review record');
-  decisions.set(k,entry);
+  decisions.set(k,{entry,evidence});
  }
  const reviewed=[],remaining=[];const seen=new Set();
  for(const finding of findings){
   const k=key(finding);need(!seen.has(k),'duplicate finding');seen.add(k);
   const row=decisions.get(k),source=sources.get(finding.path);
   need(source&&source.group===finding.group,'finding outside source manifest');
-  const dep=row?.dependency;
-  const target=dep?sources.get(dep.path):undefined;
-  const dependencyMatches=!dep||(target?.sha===dep.blob&&target.group==='qa-fixture');
-  if(row&&row.blob===source.sha&&dependencyMatches){reviewed.push({finding,reason:row.reason});}else{remaining.push(finding);}
+  const dependencyMatches=row?.evidence.every(dep=>{
+   const target=sources.get(dep.path);
+   return target?.sha===dep.blob&&target.group==='qa-fixture';
+  });
+  if(row&&row.entry.blob===source.sha&&dependencyMatches){reviewed.push({finding,reason:row.entry.reason});}else{remaining.push(finding);}
  }
  return {reviewed,remaining,notReproduced:[...decisions.keys()].filter(k=>!seen.has(k)).length};
 }
@@ -73,6 +107,37 @@ export function selfTest(){
  test(()=>assert.equal(checkQa(qaManifest,qaLedger,[{...qa,line:3}]).remaining.length,1));
  test(()=>assert.throws(()=>run([finding],manifest,{...ledger,entries:[{...entry,dependency:qaEntry.dependency}]})));
  test(()=>assert.throws(()=>run([finding],manifest,{...ledger,version:'1.188.0'})));
+ const expression={...qa,rule:'no-replaceall',path:'qa/fixture.mjs',severity:'WARNING'};
+ const expEntry={...entry,...expression,reviewKind:'source-expression'};
+ const expManifest=[{path:expression.path,sha,group:expression.group}];
+ const exp=(e=expEntry,m=expManifest,f=[expression])=>run(f,m,{...ledger,entries:[e]});
+ test(()=>assert.equal(exp().reviewed.length,1));
+ test(()=>assert.equal(exp(expEntry,expManifest,[{...expression,end:3}]).remaining.length,1));
+ test(()=>assert.equal(exp(expEntry,[{...expManifest[0],sha:'b'.repeat(40)}]).remaining.length,1));
+ test(()=>assert.throws(()=>exp({...expEntry,rule:'dangerous-subprocess-use-audit'})));
+ test(()=>assert.throws(()=>exp({...expEntry,rule:'use-defused-xml'})));
+ test(()=>assert.throws(()=>exp({...expEntry,path:'backend/src/fixture.mjs'})));
+ test(()=>assert.throws(()=>exp({...expEntry,evidence:[{path:child.path,blob:child.sha}]})));
+ test(()=>assert.throws(()=>exp({...expEntry,dependency:qaEntry.dependency})));
+ test(()=>assert.throws(()=>exp({...expEntry,reviewKind:'approve-anything'})));
+ test(()=>assert.throws(()=>run([finding],manifest,{...ledger,entries:[{...entry,reviewKind:'source-expression'}]})));
+ const html={...expression,rule:'unknown-value-with-script-tag',path:'qa/c07_06_preview_guard.mjs'};
+ const refs=htmlDeps.get(html.path).map((path,i)=>({path,blob:String(i+1).repeat(40)}));
+ const htmlEntry={...expEntry,...html,evidence:refs};
+ const htmlManifest=[{path:html.path,sha,group:html.group},...refs.map(({path,blob})=>({path,sha:blob,group:html.group}))];
+ const preview=(e=htmlEntry,m=htmlManifest,f=[html])=>exp(e,m,f);
+ test(()=>assert.equal(preview().reviewed.length,1));
+ test(()=>assert.equal(preview(htmlEntry,htmlManifest.slice(0,-1)).remaining.length,1));
+ test(()=>assert.equal(preview(htmlEntry,htmlManifest.map((r,i)=>i===1?{...r,sha:'f'.repeat(40)}:r)).remaining.length,1));
+ test(()=>assert.equal(preview(htmlEntry,htmlManifest.map((r,i)=>i===1?{...r,group:'configuration'}:r)).remaining.length,1));
+ test(()=>assert.throws(()=>preview({...htmlEntry,evidence:undefined})));
+ test(()=>assert.throws(()=>preview({...htmlEntry,evidence:[refs[0],refs[0],refs[2]]})));
+ test(()=>assert.throws(()=>preview({...htmlEntry,evidence:[...refs.slice(0,2),{path:'qa/unreviewed.mjs',blob:'f'.repeat(40)}]})));
+ test(()=>assert.throws(()=>preview({...htmlEntry,evidence:refs.map(r=>({...r,extra:'untrusted'}))})));
+ test(()=>assert.equal(preview(htmlEntry,htmlManifest,[{...html,line:5}]).remaining.length,1));
+ const robot={...expression,rule:'robots-denied',path:'frontend/tests/pattern-harness/index.html'};
+ test(()=>assert.equal(exp({...expEntry,...robot},[{path:robot.path,sha,group:robot.group}],[robot]).reviewed.length,1));
+ test(()=>assert.throws(()=>exp({...expEntry,...robot,path:'frontend/src/index.html'})));
  return n;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)console.log('PASS C07-06 exact triage: '+selfTest()+' controls');
