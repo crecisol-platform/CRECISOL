@@ -67,7 +67,7 @@ export function selfTest(){
   test(()=>assert.equal(lstatSync(work).mode&0o777,0o700));
   test(()=>assert.throws(()=>scannerDocker(outside+'/missing')));
   // Exercise actual child process and environment transport with a fake executable.
-  writeFileSync(join(bin,'docker'),`#!/usr/bin/env node\nconsole.log(JSON.stringify({args:process.argv.slice(2),env:process.env,cwd:process.cwd()}));\n`,{mode:0o700});
+  writeFileSync(join(bin,'docker'),'#!/usr/bin/env node\nconsole.log(JSON.stringify({args:process.argv.slice(2),env:process.env,cwd:process.cwd()}));\n',{mode:0o700});
   Object.assign(process.env,{PATH:bin+':'+original.PATH,DOCKER_HOST:'tcp://fixture.test:2376',DOCKER_CONTEXT:'foreign',DOCKER_CONFIG:'/foreign',DOCKER_TLS_VERIFY:'1',DOCKER_CERT_PATH:'/foreign',DOCKER_API_VERSION:'1.0',GITHUB_TOKEN:'synthetic',HTTP_PROXY:'http://fixture.test'});
   const docker=scannerDocker(work);const parse=x=>{assert.equal(x.status,0);assert.equal(x.error,undefined);return JSON.parse(x.stdout)};
   const pull=parse(docker.pull()),version=parse(docker.version());

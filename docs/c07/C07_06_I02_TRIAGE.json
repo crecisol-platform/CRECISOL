@@ -1217,11 +1217,11 @@
     {
       "rule": "no-stringify-keys",
       "path": "qa/c07_06_sast.mjs",
-      "line": 169,
-      "end": 169,
+      "line": 170,
+      "end": 170,
       "severity": "WARNING",
       "group": "qa-fixture",
-      "blob": "b7f698d4b3bac6cbd57cfa48ba680dbf41cd4c06",
+      "blob": "1d5f80bd2e678c37acabd9599a98889ec6703349",
       "disposition": "reviewed-nonissue",
       "reviewKind": "source-expression",
       "reason": "JSON.stringify serializa objeto de clave literal rules filtrando exclusivamente las reglas de policy() escritas en codigo; no evalua datos ni genera claves dinamicas."

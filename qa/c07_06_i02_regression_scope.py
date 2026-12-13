@@ -52,12 +52,16 @@ C05_DISPATCH = (C05_ANCHOR + ' if "' + MARKER + '" in paths:\n'
                 '  from c07_06_i02_regression_scope import require_current_paths\n'
                 '  return len(require_current_paths(paths))\n')
 C05_REVIEWED = {
+    'qa/c07_06_angular_guard.mjs': '47ccb592b60ec7913dad800f1c86d45e67b94751',
+    'qa/c07_06_angular_guard.test.mjs': 'd3c7d1946ebd6abba29f26d469b0610a7b7c5083',
+    'qa/master_source_guard.py': 'fc6e60b47929a63d611abca7005ad94a1d128719',
+    'qa/test_c07_06_master_bytes.py': 'f97cd96c09f67af2c47eaf60091708b67dd84d5b',
     '.github/workflows/c07-01-requirements.yml': '61adb240400ec3ad3acc1153edeb45a33256f4f6',
     '.github/workflows/c07-02-design.yml': '7426486f44e3efd3bca9cd795515c36738a33fd0',
     'database/tests/c06_11_owner_ceiling_storage_fixture.sh': '203854449124ce14cfefbad749c8148ec0cf017c',
     'database/tests/c04_07_idempotency_smoke.sh': '90c787c63dbee3556b5cda5010ab2b78cf1f01d9',
     'qa/c07_06_sast.mjs': '1d5f80bd2e678c37acabd9599a98889ec6703349',
-    'qa/c07_06_sast_process.mjs': 'bb6643b81c94b7204a8ba355f1278f3c0bfce7da',
+    'qa/c07_06_sast_process.mjs': 'f804b1194f6929a72d061053fdf3f3a41bb22a12',
     '.github/workflows/c05-01-preparation.yml': 'a55aaac9ba5c1a779d4e63777194e2d2a7b1cce3',
     '.github/workflows/c05-institutional-ui-audits.yml': 'b51812add8f31261d88aded5308734e69e4ca441',
     'qa/c05_local_persistent.mjs': '706481e566f0c1582a75765f95299c868224c0df',
@@ -109,12 +113,13 @@ ROUTES = {**XML_ROUTES, C05: ((C05_ANCHOR, C05_DISPATCH),),
           PRIVACY: ((PRIVACY_END, PRIVACY_END.replace(')) else', ',"' + MARKER + '")) else')),),
           DELEGATION: (('def require_exact(paths):\n', 'def require_exact(paths):\n' + DELEGATION_DISPATCH),
                        (HISTORY, HISTORY + HISTORY_ROUTE), (OLD_MAIN, NEW_MAIN), (OLD_ROLE, NEW_ROLE))}
-MODIFIED = frozenset((*ROUTES, '.github/workflows/c05-institutional-ui-audits.yml',
+MODIFIED = frozenset((*ROUTES, 'qa/master_source_guard.py', '.github/workflows/c05-institutional-ui-audits.yml',
                       '.github/workflows/c05-01-preparation.yml',
                       'qa/c05_local_persistent.mjs', 'qa/c05_operational_flow_e2e.mjs',
                       '.github/workflows/c07-01-requirements.yml', '.github/workflows/c07-02-design.yml',
                       'database/tests/c06_11_owner_ceiling_storage_fixture.sh', 'database/tests/c04_07_idempotency_smoke.sh'))
-ADDED = frozenset(('.github/workflows/c07-06-sast.yml', MARKER, 'docs/c07/C07_06_I02_TRIAGE.json',
+ADDED = frozenset(('qa/c07_06_angular_guard.mjs', 'qa/c07_06_angular_guard.test.mjs',
+                   'qa/test_c07_06_master_bytes.py', '.github/workflows/c07-06-sast.yml', MARKER, 'docs/c07/C07_06_I02_TRIAGE.json',
                    'qa/c07_06_mailbox_guard.mjs', 'qa/c07_06_mailbox_guard.test.mjs',
                    'qa/c07_06_preview_guard.mjs', 'qa/c07_06_preview_guard.test.mjs',
                    'qa/c07_06_sast.mjs', 'qa/c07_06_sast_engine.mjs', 'qa/c07_06_sast_native.py',
@@ -207,7 +212,7 @@ def current_paths():
         need(git(ROOT, 'show', 'HEAD:'+path) == expected and (ROOT/path).read_bytes() == expected,
              'historical auditor changed beyond exact routing: ' + path)
     verify_pinned(ROOT, C05_REVIEWED)
-    verify_pinned(ROOT, {'qa/c07_06_safe_xml.py': '13fde98c4b6b1ea12cdf0c44244b01a79d4ae68d',
+    verify_pinned(ROOT, {'qa/c07_06_safe_xml.py': 'a14f10b9adb9286780dd79109f405336ee56185b',
                          'qa/test_c07_06_xml_successor.py': '5287cbe5bf6ed25ad44fdf8949bfc1addd3ca5ee'})
     return paths
 

@@ -64,6 +64,19 @@ def fromstring(data):
     return _parse(data)
 
 
+def tostring(element, encoding='utf-8'):
+    if not isinstance(element, Element) or encoding not in ('utf-8', 'unicode'):
+        raise ParseError('Invalid QA XML serialization')
+    data = _et.tostring(element, encoding=encoding)
+    _parse(data)  # No DTD, invalid XML or structural overrun may be re-parsed.
+    return data
+
+
+def canonicalize_element(element):
+    # Preserve the original C14N output, only after bounded validation.
+    return _et.canonicalize(tostring(element, encoding='unicode'))
+
+
 def _read_bounded(stream, limit):
     data = stream.read(limit + 1)
     if not isinstance(data, bytes) or len(data) > limit:
@@ -115,6 +128,10 @@ def self_test():
     normal = '<w:document xmlns:w="urn:word"><w:p x="1">a &amp; b</w:p><w:p>c</w:p></w:document>'
     root = fromstring(normal)
     check(root.tag == '{urn:word}document')
+    check(canonicalize_element(root) == _et.canonicalize(_et.tostring(root, encoding='unicode')))
+    check(fromstring(tostring(root)).tag == root.tag)
+    reject(lambda: tostring('not-an-element'))
+    reject(lambda: tostring(root, encoding='utf-16'))
     check(root.find('{urn:word}p').text == 'a & b')
     check(root.find('{urn:word}p').get('x') == '1')
     check(len(root.findall('{urn:word}p')) == 2)

@@ -10,6 +10,10 @@ on:
       - 'qa/c07_06_mailbox_guard.mjs'
       - 'qa/c07_06_mailbox_guard.test.mjs'
       - 'qa/c07_06_sast.mjs'
+      - 'qa/c07_06_angular_guard.mjs'
+      - 'qa/c07_06_angular_guard.test.mjs'
+      - 'qa/master_source_guard.py'
+      - 'qa/test_c07_06_master_bytes.py'
       - '.github/workflows/c07-01-requirements.yml'
       - '.github/workflows/c07-02-design.yml'
       - 'database/tests/c06_11_owner_ceiling_storage_fixture.sh'
@@ -57,6 +61,10 @@ on:
       - 'qa/c07_06_mailbox_guard.mjs'
       - 'qa/c07_06_mailbox_guard.test.mjs'
       - 'qa/c07_06_sast.mjs'
+      - 'qa/c07_06_angular_guard.mjs'
+      - 'qa/c07_06_angular_guard.test.mjs'
+      - 'qa/master_source_guard.py'
+      - 'qa/test_c07_06_master_bytes.py'
       - '.github/workflows/c07-01-requirements.yml'
       - '.github/workflows/c07-02-design.yml'
       - 'database/tests/c06_11_owner_ceiling_storage_fixture.sh'
@@ -97,7 +105,40 @@ on:
 permissions:
   contents: read
 jobs:
+  angular-native:
+    name: B | Angular native template AST security and provenance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact candidate and source preservation
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B qa/c07_06_i02_regression_scope.py --current
+          python3 -B qa/c07_06_source_guard.py snapshot "$RUNNER_TEMP/i02-angular-before.json"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24.15.0'
+      - name: Install locked parser dependencies without lifecycle scripts
+        working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund --engine-strict
+      - name: Actual Angular and TypeScript AST checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          node qa/c07_06_angular_guard.test.mjs "$PWD/frontend/node_modules/typescript"
+          node qa/c07_06_angular_guard.mjs --run "$PWD"
+      - name: Verify tracked bytes and index unchanged
+        if: always() && steps.scope.outcome == 'success'
+        shell: bash
+        run: python3 -B qa/c07_06_source_guard.py verify "$RUNNER_TEMP/i02-angular-before.json"
   sast:
+    needs: angular-native
     name: B | Offline pinned SAST, complete target manifest and triage
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -125,7 +166,7 @@ jobs:
           else
             exit 1
           fi
-          printf 'M\t.github/workflows/c05-01-preparation.yml\nM\t.github/workflows/c05-institutional-ui-audits.yml\nM\t.github/workflows/c07-01-requirements.yml\nM\t.github/workflows/c07-02-design.yml\nA\t.github/workflows/c07-06-sast.yml\nM\tdatabase/tests/c04_07_idempotency_smoke.sh\nM\tdatabase/tests/c06_11_owner_ceiling_storage_fixture.sh\nA\tdocs/c07/C07_06_I02_SAST.md\nA\tdocs/c07/C07_06_I02_TRIAGE.json\nM\tqa/c01_06_logo_candidate.py\nM\tqa/c01_verify_source.py\nM\tqa/c02_01_source.py\nM\tqa/c03_01_source.py\nM\tqa/c03_02_domain_audits.py\nM\tqa/c03_03_application_audits.py\nM\tqa/c03_04_infrastructure_audits.py\nM\tqa/c03_05_api_audits.py\nM\tqa/c03_06_module_audits.py\nM\tqa/c03_07_outbox_audits.py\nM\tqa/c03_08_local_config_audits.py\nM\tqa/c03_09_local_baseline.py\nM\tqa/c04_01_normative_inventory.py\nM\tqa/c04_01_preparation_audits.py\nM\tqa/c05_01_preparation_audits.py\nM\tqa/c05_local_persistent.mjs\nM\tqa/c05_operational_flow_e2e.mjs\nM\tqa/c05_sha1_exclusive_audits.py\nM\tqa/c06_01_permissions_catalog_audit.py\nM\tqa/c06_02_role_model_audit.py\nM\tqa/c06_03_context_audits.py\nM\tqa/c06_04_abac_audits.py\nM\tqa/c06_05_stepup_audits.py\nM\tqa/c06_06_exceptional_scope.py\nM\tqa/c06_07_privacy_audits.py\nM\tqa/c06_07_privacy_scope.py\nM\tqa/c06_08_query_scope.py\nM\tqa/c06_09_delivery_scope.py\nM\tqa/c06_10_offensive_scope.py\nM\tqa/c06_11_delegated_role_scope.py\nM\tqa/c07_01_requirements_audit.py\nM\tqa/c07_02_design_audit.py\nA\tqa/c07_06_i02_regression_scope.py\nA\tqa/c07_06_mailbox_guard.mjs\nA\tqa/c07_06_mailbox_guard.test.mjs\nA\tqa/c07_06_preview_guard.mjs\nA\tqa/c07_06_preview_guard.test.mjs\nA\tqa/c07_06_safe_xml.py\nA\tqa/c07_06_sast.mjs\nA\tqa/c07_06_sast_engine.mjs\nA\tqa/c07_06_sast_native.py\nA\tqa/c07_06_sast_process.mjs\nA\tqa/c07_06_sast_report.mjs\nA\tqa/c07_06_sast_triage.mjs\nM\tqa/commercial_master_audits.py\nA\tqa/test_c07_06_xml_successor.py\n' > "$RUNNER_TEMP/i02-expected"
+          printf 'M\t.github/workflows/c05-01-preparation.yml\nM\t.github/workflows/c05-institutional-ui-audits.yml\nM\t.github/workflows/c07-01-requirements.yml\nM\t.github/workflows/c07-02-design.yml\nA\t.github/workflows/c07-06-sast.yml\nM\tdatabase/tests/c04_07_idempotency_smoke.sh\nM\tdatabase/tests/c06_11_owner_ceiling_storage_fixture.sh\nA\tdocs/c07/C07_06_I02_SAST.md\nA\tdocs/c07/C07_06_I02_TRIAGE.json\nM\tqa/c01_06_logo_candidate.py\nM\tqa/c01_verify_source.py\nM\tqa/c02_01_source.py\nM\tqa/c03_01_source.py\nM\tqa/c03_02_domain_audits.py\nM\tqa/c03_03_application_audits.py\nM\tqa/c03_04_infrastructure_audits.py\nM\tqa/c03_05_api_audits.py\nM\tqa/c03_06_module_audits.py\nM\tqa/c03_07_outbox_audits.py\nM\tqa/c03_08_local_config_audits.py\nM\tqa/c03_09_local_baseline.py\nM\tqa/c04_01_normative_inventory.py\nM\tqa/c04_01_preparation_audits.py\nM\tqa/c05_01_preparation_audits.py\nM\tqa/c05_local_persistent.mjs\nM\tqa/c05_operational_flow_e2e.mjs\nM\tqa/c05_sha1_exclusive_audits.py\nM\tqa/c06_01_permissions_catalog_audit.py\nM\tqa/c06_02_role_model_audit.py\nM\tqa/c06_03_context_audits.py\nM\tqa/c06_04_abac_audits.py\nM\tqa/c06_05_stepup_audits.py\nM\tqa/c06_06_exceptional_scope.py\nM\tqa/c06_07_privacy_audits.py\nM\tqa/c06_07_privacy_scope.py\nM\tqa/c06_08_query_scope.py\nM\tqa/c06_09_delivery_scope.py\nM\tqa/c06_10_offensive_scope.py\nM\tqa/c06_11_delegated_role_scope.py\nM\tqa/c07_01_requirements_audit.py\nM\tqa/c07_02_design_audit.py\nA\tqa/c07_06_angular_guard.mjs\nA\tqa/c07_06_angular_guard.test.mjs\nA\tqa/c07_06_i02_regression_scope.py\nA\tqa/c07_06_mailbox_guard.mjs\nA\tqa/c07_06_mailbox_guard.test.mjs\nA\tqa/c07_06_preview_guard.mjs\nA\tqa/c07_06_preview_guard.test.mjs\nA\tqa/c07_06_safe_xml.py\nA\tqa/c07_06_sast.mjs\nA\tqa/c07_06_sast_engine.mjs\nA\tqa/c07_06_sast_native.py\nA\tqa/c07_06_sast_process.mjs\nA\tqa/c07_06_sast_report.mjs\nA\tqa/c07_06_sast_triage.mjs\nM\tqa/commercial_master_audits.py\nM\tqa/master_source_guard.py\nA\tqa/test_c07_06_master_bytes.py\nA\tqa/test_c07_06_xml_successor.py\n' > "$RUNNER_TEMP/i02-expected"
           git diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/i02-delta"
           cmp "$RUNNER_TEMP/i02-expected" "$RUNNER_TEMP/i02-delta"
           git diff --quiet "$baseline" HEAD -- frontend/src backend/src database/migrations database/operations
@@ -145,6 +186,7 @@ jobs:
           python3 -B qa/c07_06_i02_regression_scope.py --self-test
           python3 -B qa/c07_06_i02_regression_scope.py --current
           python3 -B qa/c07_06_safe_xml.py --self-test
+          python3 -B qa/test_c07_06_master_bytes.py
           python3 -B qa/test_c07_06_xml_successor.py --current
           python3 -B qa/c01_06_logo_candidate.py --tests
           python3 -B qa/c01_verify_source.py
