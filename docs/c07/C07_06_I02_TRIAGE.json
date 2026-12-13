@@ -1309,6 +1309,249 @@
           "blob": "fc6e60b47929a63d611abca7005ad94a1d128719"
         }
       ]
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c03_09_dev_db_tls_probe.py",
+      "line": 86,
+      "end": 89,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "aeab1e2e8d78a6fad6be41a777ffc444deaca5c6",
+      "disposition": "reviewed-nonissue",
+      "reason": "Llamada CLI opt-in DEV con confirmación explícita; ejecutable mysql resuelto por PATH del operador de confianza, argv sin shell, SQL literal de metadatos, CA regular externa validada, login-path privado fijo y TLS VERIFY_IDENTITY. Entorno reducido; timeout y errores neutros. No certifica destino ni credenciales ni implica conexión remota ejecutada.",
+      "reviewKind": "bounded-process",
+      "evidence": []
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c07_03_i11_live_composition.py",
+      "line": 205,
+      "end": 206,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "ef5221be149583cb5677a6aebf7fd5a3ecf113d2",
+      "disposition": "reviewed-nonissue",
+      "reason": "Startup negativo deliberado de Kestrel: command() devuelve dotnet del runner de confianza, DLL absoluta fija y --urls loopback:0; cambios de entorno se limitan a casos literales de laboratorio. Sin shell, con timeout, stdout capturado y verificación de fallo. No autoriza ejecución de binarios ajenos.",
+      "reviewKind": "bounded-process",
+      "evidence": [
+        {
+          "path": ".github/workflows/c07-03-i11-composition-http.yml",
+          "blob": "fd42fec27db8b8e59c9c09b63dea77ac2ae143f4",
+          "group": "configuration"
+        }
+      ]
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c07_03_i11_live_composition.py",
+      "line": 222,
+      "end": 223,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "ef5221be149583cb5677a6aebf7fd5a3ecf113d2",
+      "disposition": "reviewed-nonissue",
+      "reason": "Startup positivo del mismo DLL fijo en directorio temporal, entorno aislado sin DSN externo, red explícitamente desactivada por configuración, listener de loopback verificado por PID y terminación/limpieza en finally. argv sin shell; ningún valor HTTP determina comando.",
+      "reviewKind": "bounded-process",
+      "evidence": [
+        {
+          "path": ".github/workflows/c07-03-i11-composition-http.yml",
+          "blob": "fd42fec27db8b8e59c9c09b63dea77ac2ae143f4",
+          "group": "configuration"
+        }
+      ]
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c07_03_i13_live_egress.py",
+      "line": 130,
+      "end": 131,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "18ec9036edf2e777dd08e92365cd2e680346ca56",
+      "disposition": "reviewed-nonissue",
+      "reason": "Lanza el command() fijo de I11 con entorno de laboratorio y dos sentinelas propios loopback, DSN y proxies sintéticos. Oráculo verifica dueño del listener y destino, cierra proceso en finally. Sin shell ni destino derivado de solicitud; dependencia I11 y workflow exactos.",
+      "reviewKind": "bounded-process",
+      "evidence": [
+        {
+          "path": "qa/c07_03_i11_live_composition.py",
+          "blob": "ef5221be149583cb5677a6aebf7fd5a3ecf113d2",
+          "group": "qa-fixture"
+        },
+        {
+          "path": ".github/workflows/c07-03-i13-egress.yml",
+          "blob": "122744f56ae91fefa3030fe2cc0385a240f5edc7",
+          "group": "configuration"
+        }
+      ]
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c07_03_i16_scope.py",
+      "line": 110,
+      "end": 110,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "07a123ab8abe58456bc718527ce8a463b1c9588d",
+      "disposition": "reviewed-nonissue",
+      "reason": "Replay I10 B de un candidato aprobado inmutable: commit 4ca319731fff1ae2c61baa88d3e6738771adf59c, árbol y merge verificados, auditor qa/c07_03_i10_scope.py blob 8a9a4a484443780caa50e2b6cfb950647fc9f0a8 cotejado contra HEAD, worktree temporal y cleanup. Intérprete y argumento B fijos, argv sin shell; no declara seguridad del hijo ni revalida automáticamente resultados históricos.",
+      "reviewKind": "bounded-process",
+      "evidence": [
+        {
+          "path": "qa/c07_03_i10_scope.py",
+          "blob": "8a9a4a484443780caa50e2b6cfb950647fc9f0a8",
+          "group": "qa-fixture"
+        }
+      ]
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c07_03_i16_scope.py",
+      "line": 127,
+      "end": 127,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "07a123ab8abe58456bc718527ce8a463b1c9588d",
+      "disposition": "reviewed-nonissue",
+      "reason": "Replay I03 desde candidato a36169ef06cbd4dec927fe9597d1f55569a63524 y merge con árbol idéntico; OLD_AUDIT literal, blob histórico db5f2fd92166fd5bf5d3ac3cebf1aefeaadbb099 comprobado contra BASE. Modo A/B/C del auditor, un argumento sin shell, worktree desechable. La vinculación del blob vigente invalida el dictamen por deriva; no se confunde con el hijo histórico.",
+      "reviewKind": "bounded-process",
+      "evidence": [
+        {
+          "path": "qa/c07_03_i03_scope.py",
+          "blob": "0c7b1220cf2ff1b94d5027c2e697dd310deb3f5b",
+          "group": "qa-fixture"
+        }
+      ]
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c07_03_i19_scope.py",
+      "line": 105,
+      "end": 105,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "6906af1679a9b81f5833160c675ee280bafd4e00",
+      "disposition": "reviewed-nonissue",
+      "reason": "Invocación fija de I37 en modo B, sys.executable y ruta literal, sin argumentos CLI ni shell del padre. El hijo histórico ea195634f17e94261e1ec1500379253c10d04c21 está fijado por SHA256 antes de ejecución. El I37 actual endurecido se valida por separado; el dictamen no autoriza Bash arbitrario ni sustituye los controles I37.",
+      "reviewKind": "bounded-process",
+      "evidence": [
+        {
+          "path": "qa/c07_03_i37_mysql_readiness.py",
+          "blob": "2ca1bf62e33dc069557427f1c1521c15617942ed",
+          "group": "qa-fixture"
+        }
+      ]
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c07_03_i19_scope.py",
+      "line": 136,
+      "end": 136,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "6906af1679a9b81f5833160c675ee280bafd4e00",
+      "disposition": "reviewed-nonissue",
+      "reason": "Replay I16 con modo A/B/C expresamente validado, candidato 9fc4799b9fb37c8eb7585dc293909b9f0c0c3f3c y merge/árbol exactos; hijo histórico 4109fe61d997c2e392846eeec3450faba5e62377, ruta literal dentro de worktree temporal, argv sin shell y cleanup. Blob vigente ligado por deriva; no aprueba código histórico completo.",
+      "reviewKind": "bounded-process",
+      "evidence": [
+        {
+          "path": "qa/c07_03_i16_scope.py",
+          "blob": "07a123ab8abe58456bc718527ce8a463b1c9588d",
+          "group": "qa-fixture"
+        }
+      ]
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c07_04_db_boundary.py",
+      "line": 211,
+      "end": 212,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "8bb660e52baca5a42208d93fe0f7512f79ffdccb",
+      "disposition": "reviewed-nonissue",
+      "reason": "Wrapper interno de prueba hospedada desechable: CLI docker con socket Unix fijo, argv formado exclusivamente por sitios internos de run, imagen fijada, nombre/label sintéticos, puerto loopback, identidad y configuración verificadas y eliminación de ID propio. Sin shell ni entrada HTTP. La revisión de inyección de comandos no aprueba la imagen, Docker daemon ni CVE, que siguen en I03.",
+      "reviewKind": "bounded-process",
+      "evidence": [
+        {
+          "path": ".github/workflows/c07-04-db-boundary.yml",
+          "blob": "2973e5a59343840345e56366f07f3a0bb0690b9d",
+          "group": "configuration"
+        }
+      ]
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c07_04_quota_measure.py",
+      "line": 274,
+      "end": 274,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "ca26269f32e35abafe8885754bae884db77e36bf",
+      "disposition": "reviewed-nonissue",
+      "reason": "Wrapper interno del runner hospedado, socket Unix fijo, lista argv sin shell y argumentos de sitios internos; SQL por stdin, DDL y operación fijados por blobs, valores de fixtures sintéticos y parámetros de medida acotados. Contenedor network none, sin puertos, verificación de ID/config y limpieza propia. No exime privilegios del daemon ni hallazgos CVE/I03.",
+      "reviewKind": "bounded-process",
+      "evidence": [
+        {
+          "path": ".github/workflows/c07-04-quota-measure.yml",
+          "blob": "c7448940ba636ff86f45421f8f8923b006ad7b79",
+          "group": "configuration"
+        },
+        {
+          "path": "database/migrations/001_c05_identity_operational.sql",
+          "blob": "b551e8896f61c38af4896b6b4adf05027ddb05cb",
+          "group": "product-or-local-operation"
+        },
+        {
+          "path": "database/migrations/006_c05_operational_identity_flow.sql",
+          "blob": "8693bd5ecc648c029cf3b6de4adfd68716edfa10",
+          "group": "product-or-local-operation"
+        },
+        {
+          "path": "database/migrations/011_c05_platform_recovery.sql",
+          "blob": "91ab028d1425905e0cc7f7aad05167c57f3bed31",
+          "group": "product-or-local-operation"
+        },
+        {
+          "path": "database/migrations/013_c05_abuse_signals.sql",
+          "blob": "f39f023725a2d98cfee46cc94500f03cefaecd50",
+          "group": "product-or-local-operation"
+        },
+        {
+          "path": "database/operations/c07_quota_maintenance_local.sql",
+          "blob": "294debaba35217aa5c8f2cdc0b68b0cb9d6f27e4",
+          "group": "product-or-local-operation"
+        }
+      ]
+    },
+    {
+      "rule": "dangerous-subprocess-use-audit",
+      "path": "qa/c07_06_i02_regression_scope.py",
+      "line": 278,
+      "end": 279,
+      "severity": "ERROR",
+      "group": "qa-fixture",
+      "blob": "7b3203f46efe7d29625a3b634746a30b36362993",
+      "disposition": "reviewed-nonissue",
+      "reason": "Correctivo de replay: únicamente tres tuplas candidato/merge/árbol/ruta autorizadas en ROOT, BASE fijo, identidad de checkout y ruta regular dentro de worktree, modo Git y hash de bytes verificados antes de lanzar. Fixture fuera de ROOT restringido a dos rutas de ensayo. Intérprete y modo C fijos, timeout y limpieza. Nueva localización tras transformación exacta del candidato; exige reproducción real.",
+      "reviewKind": "bounded-process",
+      "evidence": [
+        {
+          "path": "qa/c07_03_i19_scope.py",
+          "blob": "6906af1679a9b81f5833160c675ee280bafd4e00",
+          "group": "qa-fixture"
+        },
+        {
+          "path": "qa/c07_01_requirements_audit.py",
+          "blob": "f4faf16666cac9e4c162ebfaaedf3c24dd274334",
+          "group": "qa-fixture"
+        },
+        {
+          "path": "qa/c07_02_design_audit.py",
+          "blob": "a6aec654e6106faa52f666eb5391189ea95915f6",
+          "group": "qa-fixture"
+        }
+      ]
     }
   ],
   "qaSourceRun": 48944929443,
@@ -1402,5 +1645,29 @@
         "after": "56b8f2699a723be708448c2c640e5c9e8862b573"
       }
     ]
+  },
+  "boundedProcessSource": {
+    "sourceRun": 49129770157,
+    "sourceJob": 151129873112,
+    "sourceCommit": "162ba529afa5f3e8398efe954ce4410662cb48f1",
+    "previousLedgerBlob": "08bb08671d3d15322bf94af73135af053b76d12c",
+    "observedCandidates": 94,
+    "previousMatched": 81,
+    "previousUntriaged": 13,
+    "reviewedProcessSites": 11,
+    "correctedXmlSites": 2,
+    "replayPrevious": {
+      "path": "qa/c07_06_i02_regression_scope.py",
+      "line": 256,
+      "end": 257,
+      "blob": "95a4ad06c749f1b20cf30a2c161f2418f7cf5293"
+    },
+    "replayCandidate": {
+      "path": "qa/c07_06_i02_regression_scope.py",
+      "line": 278,
+      "end": 279,
+      "blob": "7b3203f46efe7d29625a3b634746a30b36362993"
+    },
+    "reason": "Dictamen individual para inyección de comandos dentro de QA controlada. No exime vulnerabilidades del hijo, herramientas, imágenes, credenciales, configuración o producto. Nueva CI debe reproducir resultados y validar alcance; sin certificación anticipada."
   }
 }

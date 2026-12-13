@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { VERSION, RULE_COMMIT as RULES } from './c07_06_sast_engine.mjs';
+import { processEvidence } from './c07_06_process_review.mjs';
 
 // Review records apply only to the precise scanner, rule set, location and blob.
 function need(ok,message){if(!ok)throw Error('C07-06 SAST NO-GO: '+message)}
@@ -55,6 +56,8 @@ export function reconcileReviewed(findings,manifest,ledger,version,rules){
   if(entry.group==='qa-fixture'){
    if(entry.reviewKind==='source-expression'){
     evidence=sourceEvidence(entry);
+   }else if(entry.reviewKind==='bounded-process'){
+    evidence=processEvidence(entry);
    }else{
     const dep=entry.dependency;
     need(entry.reviewKind===undefined&&entry.evidence===undefined&&entry.rule==='dangerous-subprocess-use-audit'&&QA_SCRIPT.test(entry.path)&&dep&&typeof dep.path==='string'&&QA_SCRIPT.test(dep.path)&&typeof dep.blob==='string'&&HEX.test(dep.blob)&&Array.isArray(dep.args)&&dep.args.length<=1&&dep.args.every(a=>approvedArgs.has(a)),'invalid fixed-script review');
@@ -71,7 +74,7 @@ export function reconcileReviewed(findings,manifest,ledger,version,rules){
   need(source&&source.group===finding.group,'finding outside source manifest');
   const dependencyMatches=row?.evidence.every(dep=>{
    const target=sources.get(dep.path);
-   return target?.sha===dep.blob&&target.group==='qa-fixture';
+   return target?.sha===dep.blob&&target.group===(row.entry.reviewKind==='bounded-process'?dep.group:'qa-fixture');
   });
   if(row&&row.entry.blob===source.sha&&dependencyMatches){reviewed.push({finding,reason:row.entry.reason});}else{remaining.push(finding);}
  }
@@ -166,6 +169,21 @@ export function selfTest(){
  const robot={...expression,rule:'robots-denied',path:'frontend/tests/pattern-harness/index.html'};
  test(()=>assert.equal(exp({...expEntry,...robot},[{path:robot.path,sha,group:robot.group}],[robot]).reviewed.length,1));
  test(()=>assert.throws(()=>exp({...expEntry,...robot,path:'frontend/src/index.html'})));
+ const bounded={...qa,path:'qa/c07_03_i13_live_egress.py',line:130,end:131};
+ const boundEvidence=[{path:'qa/c07_03_i11_live_composition.py',blob:'b'.repeat(40),group:'qa-fixture'},
+  {path:'.github/workflows/c07-03-i13-egress.yml',blob:'c'.repeat(40),group:'configuration'}];
+ const boundEntry={...entry,...bounded,reviewKind:'bounded-process',evidence:boundEvidence};
+ const boundManifest=[{path:bounded.path,sha,group:bounded.group},...boundEvidence.map(({path,blob,group})=>({path,sha:blob,group}))];
+ const bound=(e=boundEntry,m=boundManifest,f=[bounded])=>run(f,m,{...ledger,entries:[e]});
+ test(()=>assert.equal(bound().reviewed.length,1));
+ test(()=>assert.equal(bound(boundEntry,boundManifest.slice(0,-1)).remaining.length,1));
+ test(()=>assert.equal(bound(boundEntry,boundManifest.map((r,i)=>i===0?{...r,sha:'f'.repeat(40)}:r)).remaining.length,1));
+ test(()=>assert.equal(bound(boundEntry,boundManifest.map((r,i)=>i===1?{...r,sha:'f'.repeat(40)}:r)).remaining.length,1));
+ test(()=>assert.equal(bound(boundEntry,boundManifest.map((r,i)=>i===2?{...r,group:'qa-fixture'}:r)).remaining.length,1));
+ test(()=>assert.equal(bound(boundEntry,boundManifest,[{...bounded,end:132}]).remaining.length,1));
+ test(()=>assert.throws(()=>bound({...boundEntry,evidence:boundEvidence.slice(1)})));
+ test(()=>assert.throws(()=>bound({...boundEntry,rule:'different-rule'})));
+ test(()=>assert.equal(checkQa([qaManifest[0],{...child,group:'configuration'}],{...qaLedger,entries:[{...qaEntry,dependency:{...qaEntry.dependency,group:'configuration'}}]}).remaining.length,1));
  return n;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)console.log('PASS C07-06 exact triage: '+selfTest()+' controls');

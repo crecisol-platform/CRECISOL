@@ -52,6 +52,7 @@ C05_DISPATCH = (C05_ANCHOR + ' if "' + MARKER + '" in paths:\n'
                 '  from c07_06_i02_regression_scope import require_current_paths\n'
                 '  return len(require_current_paths(paths))\n')
 C05_REVIEWED = {
+    'qa/c07_06_process_review.mjs': 'e39e59d316c43d6788ece8dd02c535a3dafbe703',
     'qa/c07_03_i37_mysql_readiness.py': '2ca1bf62e33dc069557427f1c1521c15617942ed',
     'qa/c03_09_local_baseline.py': 'fb9f7ebcc321f37d1b679647f4b4061fc460ccd0',
     'qa/test_c03_09_local_baseline.py': 'd4ea4022120bd92a28305a1048c57bc384057d1b',
@@ -62,7 +63,7 @@ C05_REVIEWED = {
     'qa/c07_06_sast_html_route.mjs': '975340609ea6721f82b0c94fed221a361dad0ed5',
     'qa/c03_10_integral_audits.py': '91adddbcc94aac8a7eb86d2d5c77b494ec2818c1',
     'qa/c07_06_sast_native.py': '112772d83124ffe2071bcfce422e409ce9b9d0ea',
-    'qa/c07_06_sast_triage.mjs': '6bfacc2926cacbadd41ee135901376fbe5939fcc',
+    'qa/c07_06_sast_triage.mjs': 'b56f82876b18b3c6662a24e46f77620273c27cab',
     'qa/c07_06_angular_guard.mjs': '704c607979b46348772ca3b91399b5115d3361c6',
     'qa/c07_06_angular_guard.test.mjs': '76c9f15ca8781eaf1886c14a93d09c067424bbdc',
     'qa/master_source_guard.py': 'fc6e60b47929a63d611abca7005ad94a1d128719',
@@ -117,6 +118,10 @@ XML_ROUTES["qa/c07_01_requirements_audit.py"] += (
     ("def check_scope(matrix):\n", "def check_scope(matrix):\n    if (ROOT / \"docs/c07/C07_06_I02_SAST.md\").is_file():\n        from c07_06_i02_regression_scope import verify_historical_c07_01\n        verify_historical_c07_01()\n        return\n"),
 )
 XML_ROUTES['qa/c07_02_design_audit.py'] = (("def verify_scope(d):\n", "def verify_scope(d):\n    if (ROOT / \"docs/c07/C07_06_I02_SAST.md\").is_file():\n        from c07_06_i02_regression_scope import verify_historical_c07_02\n        verify_historical_c07_02()\n        return\n"),)
+XML_ROUTES['qa/c07_03_i13_scope.py'] = (
+    ("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),
+    ("    for path in PATHS:\n        need(git(\"rev-parse\", first + \":\" + path) == git(\"rev-parse\", \"HEAD:\" + path),\n             \"I13 audit drift requires explicit review \" + path)\n", "    for path in PATHS:\n        original = git(\"rev-parse\", first + \":\" + path)\n        current = git(\"rev-parse\", \"HEAD:\" + path)\n        if (path == \"qa/c07_03_i13_scope.py\" and original != current and\n                (ROOT / \"docs/c07/C07_06_I02_SAST.md\").is_file()):\n            from c07_06_i02_regression_scope import BASE as successor_base, current_paths\n            need(git(\"rev-parse\", successor_base + \":\" + path) == original,\n                 \"I13 original auditor differs from approved successor baseline\")\n            need(path in current_paths(), \"I13 bounded XML successor not verified\")\n        else:\n            need(original == current, \"I13 audit drift requires explicit review \" + path)\n"),
+)
 ROUTES = {**XML_ROUTES, C05: ((C05_ANCHOR, C05_DISPATCH),),
           **{p: ((COMMENT, COMMENT + DISPATCH),) for p in DIRECT},
           **{p: (('def require_exact(changed):\n', 'def require_exact(changed):\n' + DISPATCH),) for p in SCOPES},
@@ -134,7 +139,7 @@ ADDED = frozenset(('qa/c07_06_angular_provenance.mjs', 'qa/c07_06_angular_proven
                    'qa/c07_06_mailbox_guard.mjs', 'qa/c07_06_mailbox_guard.test.mjs',
                    'qa/c07_06_preview_guard.mjs', 'qa/c07_06_preview_guard.test.mjs',
                    'qa/c07_06_sast.mjs', 'qa/c07_06_sast_engine.mjs', 'qa/c07_06_sast_native.py',
-                   'qa/c07_06_sast_report.mjs', 'qa/c07_06_sast_triage.mjs',
+                   'qa/c07_06_sast_report.mjs', 'qa/c07_06_sast_triage.mjs', 'qa/c07_06_process_review.mjs',
                    'qa/c07_06_i02_regression_scope.py', 'qa/c07_06_safe_xml.py',
                    'qa/test_c07_06_xml_successor.py', 'qa/c07_06_sast_process.mjs'))
 EXPECTED = {**dict.fromkeys(MODIFIED, 'M'), **dict.fromkeys(ADDED, 'A')}
@@ -241,6 +246,15 @@ def historical_route_text(path):
 
 
 def replay(root, candidate, merge, tree, base, audit):
+    if root.resolve() == ROOT.resolve():
+        approved = {
+            'qa/c07_03_i19_scope.py': (I19_CANDIDATE, I19_MERGE, I19_TREE),
+            'qa/c07_01_requirements_audit.py': ('d7b88b6ddc299e1e3fad205684055790fd616fe6', '8e4997332507c3cb8baf0e6a33df28ae8c78b9c0', '2805db1e34f2aeef1dd7d265ca8d5ab8b7fdb3a3'),
+            'qa/c07_02_design_audit.py': ('55d5aa545651d1a64af0e71098b69a1283f0ea91', '076533f104c0d82b96de4c6db522dda07afe46ba', '3eda4dddc9c76095c8175e4926117dd42ab25f90'),
+        }
+        need(base == BASE and approved.get(audit) == (candidate, merge, tree), 'unapproved historical replay')
+    else:
+        need(audit in ('qa/audit.py', 'qa/missing.py'), 'unapproved replay fixture')
     need(git(root, 'merge-base', merge, base).decode().strip() == merge and
          rev(root, merge+'^2') == candidate and rev(root, merge+'^{tree}') == tree and
          rev(root, candidate+'^{tree}') == tree, 'historical candidate/integration identity mismatch')
@@ -253,7 +267,15 @@ def replay(root, candidate, merge, tree, base, audit):
         try:
             need(rev(checkout, 'HEAD') == candidate and rev(checkout, 'HEAD^{tree}') == tree,
                  'historical checkout mismatch')
-            result = subprocess.run([sys.executable, str(checkout/audit), 'C'], cwd=checkout, env=env,
+            script = checkout/audit
+            need(script.is_file() and not script.is_symlink() and script.resolve() == script,
+                 'unsafe historical replay source')
+            row = git(checkout, 'ls-tree', 'HEAD', '--', audit).decode('ascii').split('\t', 1)[0].split()
+            need(len(row) == 3 and row[0] in ('100644', '100755') and row[1] == 'blob',
+                 'historical replay source mode')
+            need(git(checkout, 'hash-object', '--no-filters', '--', audit).decode('ascii').strip() == row[2],
+                 'historical replay source bytes changed')
+            result = subprocess.run([sys.executable, str(script), 'C'], cwd=checkout, env=env,
                                     timeout=360, check=False)
             need(result.returncode == 0, 'historical replay failed')
         finally:
@@ -353,6 +375,7 @@ def self_test():
         check(git(root, 'worktree', 'list', '--porcelain').count(b'worktree ') == 1)
         reject(lambda: replay(root, candidate, merge, '0'*40, merge, 'qa/audit.py'))
         reject(lambda: replay(root, candidate, merge, candidate_tree, merge, 'qa/missing.py'))
+        reject(lambda: replay(root, candidate, merge, candidate_tree, merge, 'qa/unreviewed.py'))
         check(git(root, 'worktree', 'list', '--porcelain').count(b'worktree ') == 1)
         (root/'c').write_text('unexpected'); git(root, 'add', '.'); git(root, 'commit', '-qm', 'extra')
         reject(lambda: verify_delta(root, base, tree, expected, {}))
