@@ -5,7 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 import sys
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 
 import c03_01_source as original
 

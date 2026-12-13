@@ -7,7 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 import sys
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 from zipfile import ZipFile
 
 from master_source_guard import canonical_active_word
@@ -43,7 +43,7 @@ def source_parts() -> tuple[list[tuple[str, str]], list[list[list[str]]], str]:
     check(EXPECTED_SHA in MASTER_REFERENCE.read_text(encoding='utf-8'),
           'Canonical master reference does not contain Word hash')
     with ZipFile(WORD) as package:
-        body = ET.fromstring(package.read('word/document.xml')).find(W + 'body')
+        body = ET.from_zip(package, 'word/document.xml').find(W + 'body')
     check(body is not None, 'Document body missing')
     started = False
     after_original = False

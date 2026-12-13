@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertC05ContainerIdentity, assertSafeMigrationLedger } from './c05_sha1_persistent_guards.mjs';
+import { createLocalMailboxHandler } from './c07_06_mailbox_guard.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Set(process.argv.slice(2));
@@ -612,19 +613,7 @@ function startSmtpReceiver() {
 }
 
 function startMailbox(password) {
-  const auth = `Basic ${Buffer.from(`preview:${password}`).toString('base64')}`;
-  mailboxServer = createServer((request, response) => {
-    response.setHeader('Cache-Control', 'no-store');
-    response.setHeader('X-Content-Type-Options', 'nosniff');
-    if (request.headers.authorization !== auth) {
-      response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="CRECISOL local mailbox"' });
-      response.end(); return;
-    }
-    if (request.method !== 'GET' || request.url !== '/') { response.writeHead(404); response.end(); return; }
-    const rows = receipts.map(item => `<tr><td>${item.kind}</td><td>${item.mailbox}</td><td><code>${item.token}</code></td><td>${item.purpose}</td></tr>`).join('');
-    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    response.end(`<!doctype html><meta charset="utf-8"><title>CRECISOL buzón local</title><h1>Buzón SMTP local</h1><p>Solo datos sintéticos; los mensajes viven en memoria.</p><p><a href="http://127.0.0.1:${uiPort}/cuenta">Abrir C05</a></p><table border="1" cellpadding="6"><tr><th>Tipo</th><th>Destinatario</th><th>Código/token</th><th>Propósito</th></tr>${rows}</table>`);
-  });
+  mailboxServer = createServer(createLocalMailboxHandler({password, mailboxPort, uiPort, receipts: () => receipts}));
   mailboxServer.listen(mailboxPort, '127.0.0.1');
 }
 

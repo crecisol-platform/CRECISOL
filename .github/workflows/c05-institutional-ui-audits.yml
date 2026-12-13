@@ -69,8 +69,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 qa/c05_institutional_modal_audits.py C
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE="origin/${{ github.base_ref }}"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$GITHUB_BASE_REF" = dev
+            BASE=refs/remotes/origin/dev
+            git show-ref --verify --quiet "$BASE"
             # Check all changed protected files, never trust a branch name.
             # SHA1 C validates exact C05 backend/database paths and invariants.
             if ! git diff --quiet "$BASE"...HEAD -- backend/ database/; then

@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {reconcileProvenance} from './c07_06_angular_provenance.mjs';
+const id='frontend/src/app/a.html',d1='frontend/src/a.ts',d2='frontend/package-lock.json';
+const sources=new Map([[id,Buffer.from('<img [src]="qr()">')],[d1,Buffer.from('fixture parser')],[d2,Buffer.from('{}')]]);
+const blob=b=>createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
+const rows=new Map([...sources].map(([p,b])=>[p,blob(b)]));
+const binding={id,rule:'url-provenance',offset:5,end:16,line:1,tag:'img',name:'src',valueSha256:'a'.repeat(64)};
+const entry={binding,blob:rows.get(id),dependencies:[{path:d1,blob:rows.get(d1)},{path:d2,blob:rows.get(d2)}],reason:'Synthetic review, fixed PNG construction and exact parser source provenance only.'};
+const ledger={schema:1,compiler:'22.2.4',typescript:'6.0.3',entries:[entry]};
+const read=p=>sources.get(p);
+const run=(r=[binding],l=ledger,m=rows,f=read)=>reconcileProvenance(r,l,m,f);
+let n=0;function check(f){f();n++;}function reject(f){check(()=>assert.throws(f,/Angular provenance NO-GO/));}
+check(()=>assert.deepEqual({reviewed:run().reviewed,evidenceFiles:run().evidenceFiles},{reviewed:1,evidenceFiles:3}));
+check(()=>assert.equal(run().ledgerSha256.length,64));
+for(const patch of [{id:'frontend/src/../a.html'},{id:'frontend/src/app/b.html'},{rule:'other'},{offset:-1},{offset:6},{end:5},{line:2},{tag:'a'},{name:'href'},{valueSha256:'b'.repeat(64)},{valueSha256:'bad'},{valueSha256:'a'.repeat(64)+'\n'},{valueSha256:{toString:()=>binding.valueSha256}},{id:id+'\n'},{extra:true}])reject(()=>run([{...binding,...patch}]));
+reject(()=>run([]));reject(()=>run([binding,binding]));
+reject(()=>run([binding],{...ledger,entries:[]}));
+reject(()=>run([binding],{...ledger,entries:[entry,entry]}));
+for(const patch of [{schema:2},{compiler:'22.2.5'},{typescript:'6.0.4'}])reject(()=>run([binding],{...ledger,...patch}));
+for(const patch of [{blob:'b'.repeat(40)},{dependencies:[]},{dependencies:[entry.dependencies[0],entry.dependencies[0]]},{dependencies:[entry.dependencies[0],{path:'../other.ts',blob:'a'.repeat(40)}]},{dependencies:[entry.dependencies[0],{path:d2,blob:'c'.repeat(40)}]},{reason:'short'},{extra:true}])reject(()=>run([binding],{...ledger,entries:[{...entry,...patch}]}));
+reject(()=>run([binding],ledger,new Map([[id,rows.get(id)],[d1,rows.get(d1)]])));
+reject(()=>run([binding],ledger,rows,p=>p===d1?Buffer.from('changed parser'):read(p)));
+reject(()=>run([binding],ledger,rows,p=>p===id?Buffer.from('changed template'):read(p)));
+const style={...binding,rule:'style-provenance',tag:'div',name:'style.--brand-primary'};
+check(()=>assert.equal(run([style],{...ledger,entries:[{...entry,binding:style}]}).reviewed,1));
+reject(()=>run([{...style,name:'style.background-image'}],{...ledger,entries:[{...entry,binding:style}]}));
+console.log('PASS C07-06 Angular provenance reconciliation: '+n+' controls; synthetic sources and exact byte hashes');

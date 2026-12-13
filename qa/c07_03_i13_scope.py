@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "ce6eb3ce1d562a1850b559d1b46682fc76beed83"
@@ -77,8 +77,16 @@ def history():
              "I13 must be integrated with two parents")
     scope(git("diff", "--name-status", "--no-renames", BASE, first).splitlines())
     for path in PATHS:
-        need(git("rev-parse", first + ":" + path) == git("rev-parse", "HEAD:" + path),
-             "I13 audit drift requires explicit review " + path)
+        original = git("rev-parse", first + ":" + path)
+        current = git("rev-parse", "HEAD:" + path)
+        if (path == "qa/c07_03_i13_scope.py" and original != current and
+                (ROOT / "docs/c07/C07_06_I02_SAST.md").is_file()):
+            from c07_06_i02_regression_scope import BASE as successor_base, current_paths
+            need(git("rev-parse", successor_base + ":" + path) == original,
+                 "I13 original auditor differs from approved successor baseline")
+            need(path in current_paths(), "I13 bounded XML successor not verified")
+        else:
+            need(original == current, "I13 audit drift requires explicit review " + path)
     if len(commits) > 1:
         need(len(parents) == 3, "reviewed I13 merge missing")
     print("PASS I13 history: original six-file QA delta and current audit preserved; no other delta authorized")

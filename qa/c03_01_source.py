@@ -12,7 +12,7 @@ from zipfile import ZipFile
 import json
 import re
 import sys
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 import c03_05_status as phase
 
 from master_source_guard import canonical_active_word
@@ -78,7 +78,7 @@ def chapter_items():
     require(EXPECTED_SHA in REFERENCE.read_text(encoding="utf-8"),
             "MASTER_REFERENCE SHA does not match Word")
     with ZipFile(WORD) as doc:
-        body = ET.fromstring(doc.read("word/document.xml")).find(W + "body")
+        body = ET.from_zip(doc, "word/document.xml").find(W + "body")
     require(body is not None, "Word document body missing")
     beginning = ending = ""
     started = False
@@ -285,7 +285,7 @@ def actual_graph():
     for name, path in projects.items():
         project = ROOT / path
         require(project.is_file(), "Project missing: " + path)
-        node = ET.fromstring(project.read_text(encoding="utf-8"))
+        node = ET.parse(project).getroot()
         refs = node.findall(".//ProjectReference")
         for ref in refs:
             relative = ref.attrib.get("Include", "")

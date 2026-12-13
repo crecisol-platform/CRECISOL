@@ -8,7 +8,7 @@ import re
 import subprocess
 import sys
 import zipfile
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +61,7 @@ def extract_word():
          "approved Word blob")
     with zipfile.ZipFile(ROOT / WORD) as z:
         need(z.testzip() is None, "Word ZIP integrity")
-        tree = ET.fromstring(z.read("word/document.xml"))
+        tree = ET.from_zip(z, "word/document.xml")
     return ["".join(n.text or "" for n in p.iter(W + "t")) for p in tree.iter(W + "p")]
 
 
@@ -190,6 +190,10 @@ def scope_guard(lines):
 
 
 def check_scope(matrix):
+    if (ROOT / "docs/c07/C07_06_I02_SAST.md").is_file():
+        from c07_06_i02_regression_scope import verify_historical_c07_01
+        verify_historical_c07_01()
+        return
     subprocess.run(["git","merge-base","--is-ancestor",BASE,"HEAD"],cwd=ROOT,check=True)
     event = os.environ.get("GITHUB_EVENT_NAME")
     if event == "pull_request":

@@ -38,4 +38,9 @@ jobs:
       - name: Compile audit
         run: python3 -m py_compile qa/c07_01_requirements_audit.py
       - name: Execute documented audit
-        run: python3 qa/c07_01_requirements_audit.py ${{ matrix.dimension }}
+        env:
+          AUDIT_DIMENSION: '${{ matrix.dimension }}'
+        shell: bash
+        run: |
+          case "$AUDIT_DIMENSION" in A|B|C) ;; *) exit 2 ;; esac
+          python3 qa/c07_01_requirements_audit.py "$AUDIT_DIMENSION"

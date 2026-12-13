@@ -10,7 +10,7 @@ from pathlib import Path
 from zipfile import ZipFile
 import re
 import sys
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 
 from master_source_guard import canonical_active_word
 
@@ -44,7 +44,7 @@ def chapter_items():
     require(EXPECTED_SHA in REFERENCE.read_text(encoding="utf-8"),
             "Master reference SHA mismatch")
     with ZipFile(WORD) as archive:
-        body = ET.fromstring(archive.read("word/document.xml")).find(W + "body")
+        body = ET.from_zip(archive, "word/document.xml").find(W + "body")
     require(body is not None, "Word document body missing")
     started = False
     paragraphs, tables = [], []
