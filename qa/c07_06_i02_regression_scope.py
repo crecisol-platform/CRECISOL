@@ -60,7 +60,21 @@ C05_REVIEWED = {
     'qa/c07_06_preview_guard.mjs': '99924d1df1df97e623a206c74279ba121839d9bb',
     'qa/c07_06_preview_guard.test.mjs': '3434656a997661d9085b74eefc82528e29f91e8e',
 }
-ROUTES = {C05: ((C05_ANCHOR, C05_DISPATCH),),
+XML_ROUTES = {
+    "qa/c01_06_logo_candidate.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),
+        ("ET.fromstring(z.read(\"word/document.xml\"))", "ET.from_zip(z, \"word/document.xml\")"),
+        ("ET.fromstring(z.read(\"word/_rels/document.xml.rels\"))", "ET.from_zip(z, \"word/_rels/document.xml.rels\")"),),
+    "qa/c01_verify_source.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),
+        ("ET.fromstring(package.read('word/document.xml'))", "ET.from_zip(package, 'word/document.xml')"),),
+    "qa/c02_01_source.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),
+        ("ET.fromstring(archive.read(\"word/document.xml\"))", "ET.from_zip(archive, \"word/document.xml\")"),),
+    "qa/c03_01_source.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),
+        ("ET.fromstring(doc.read(\"word/document.xml\"))", "ET.from_zip(doc, \"word/document.xml\")"),
+        ("ET.fromstring(project.read_text(encoding=\"utf-8\"))", "ET.parse(project).getroot()"),),
+    "qa/c03_03_application_audits.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),),
+    "qa/c03_09_local_baseline.py": (("import xml.etree.ElementTree as ET\n", "import c07_06_safe_xml as ET\n"),),
+}
+ROUTES = {**XML_ROUTES, C05: ((C05_ANCHOR, C05_DISPATCH),),
           **{p: ((COMMENT, COMMENT + DISPATCH),) for p in DIRECT},
           **{p: (('def require_exact(changed):\n', 'def require_exact(changed):\n' + DISPATCH),) for p in SCOPES},
           PRIVACY: ((PRIVACY_END, PRIVACY_END.replace(')) else', ',"' + MARKER + '")) else')),),
@@ -73,7 +87,7 @@ ADDED = frozenset(('.github/workflows/c07-06-sast.yml', MARKER, 'docs/c07/C07_06
                    'qa/c07_06_preview_guard.mjs', 'qa/c07_06_preview_guard.test.mjs',
                    'qa/c07_06_sast.mjs', 'qa/c07_06_sast_engine.mjs', 'qa/c07_06_sast_native.py',
                    'qa/c07_06_sast_report.mjs', 'qa/c07_06_sast_triage.mjs',
-                   'qa/c07_06_i02_regression_scope.py'))
+                   'qa/c07_06_i02_regression_scope.py', 'qa/c07_06_safe_xml.py'))
 EXPECTED = {**dict.fromkeys(MODIFIED, 'M'), **dict.fromkeys(ADDED, 'A')}
 
 
@@ -160,6 +174,7 @@ def current_paths():
         need(git(ROOT, 'show', 'HEAD:'+path) == expected and (ROOT/path).read_bytes() == expected,
              'historical auditor changed beyond exact routing: ' + path)
     verify_pinned(ROOT, C05_REVIEWED)
+    verify_pinned(ROOT, {'qa/c07_06_safe_xml.py': '13fde98c4b6b1ea12cdf0c44244b01a79d4ae68d'})
     return paths
 
 

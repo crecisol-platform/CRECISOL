@@ -17,7 +17,7 @@ import signal
 import tempfile
 import statistics
 import subprocess
-import xml.etree.ElementTree as ET
+import c07_06_safe_xml as ET
 import sys
 import time
 
