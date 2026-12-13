@@ -24,6 +24,8 @@ FIXTURES = {
     'database/tests/c04_09_migration_smoke.sh': ('CONTAINER', False, False, 1),
     'database/tests/c04_10_isolation_smoke.sh': ('NAME', False, False, 4),
     'database/tests/c04_11_offensive_sql.sh': ('NAME', False, False, 4),
+    'database/tests/c04_07_idempotency_smoke.sh': ('CONTAINER', False, True, 2),
+    'database/tests/c05_02_invitation_atomic_smoke.sh': ('NAME', False, True, 2),
 }
 CLIENT = '--defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket'
 SOURCE = 'source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/'

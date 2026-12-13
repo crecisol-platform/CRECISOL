@@ -8,6 +8,9 @@ on:
       - 'backend/tests/Crecisol.InvitationSecurity.ContractsTests/**'
       - 'database/tests/fixtures/c05_02_invitation_atomic_fixture.sql'
       - 'database/tests/c05_02_invitation_atomic_smoke.sh'
+      - 'database/tests/c07_06_fixture_root.sh'
+      - 'qa/c07_06_image_fixture_contract.py'
+      - 'qa/c07_06_image_successor_scope.py'
       - 'docs/c05/IMPLEMENTACION_C05_02_*'
       - 'docs/c05/ACTA_C05_02_*'
       - 'qa/c05_02_invitations_audits.py'
@@ -20,6 +23,9 @@ on:
       - 'backend/tests/Crecisol.InvitationSecurity.ContractsTests/**'
       - 'database/tests/fixtures/c05_02_invitation_atomic_fixture.sql'
       - 'database/tests/c05_02_invitation_atomic_smoke.sh'
+      - 'database/tests/c07_06_fixture_root.sh'
+      - 'qa/c07_06_image_fixture_contract.py'
+      - 'qa/c07_06_image_successor_scope.py'
       - 'docs/c05/IMPLEMENTACION_C05_02_*'
       - 'docs/c05/ACTA_C05_02_*'
       - 'qa/c05_02_invitations_audits.py'
@@ -36,11 +42,14 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Audit A Word/PDF canon, chapter provenance and invitation contracts
         run: |
           set -euo pipefail
           test ! -e .c05-02-invitations-proof
+          if [ "$(git rev-parse HEAD^1)" = 960bed0d986b66a955950f7dd1f509a8c2f80658 ]; then
+            python3 -B qa/c07_06_image_successor_scope.py --current
+          fi
           python3 -m py_compile qa/c05_02_invitations_audits.py
           python3 qa/validate_foundation.py
           python3 qa/master_source_guard.py --self-test

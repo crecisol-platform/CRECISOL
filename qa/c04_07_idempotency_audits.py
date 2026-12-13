@@ -14,6 +14,7 @@ import sys
 
 from c04_01_normative_inventory import EXPECTED, chapter4
 from c04_01_preparation_audits import ROOT, canonical_active_word
+from c07_06_image_fixture_contract import require_private_fixture
 
 PATHS = {
     "domain": ROOT / "backend/src/Crecisol.Domain/Tenancy/TenantProvisioningIdempotency.cs",
@@ -213,6 +214,7 @@ def load() -> dict[str, str]:
 
 
 def guard(data: dict[str, str]) -> None:
+    require_private_fixture(ROOT, 'database/tests/c04_07_idempotency_smoke.sh', data['smoke'])
     for key, markers in MARKERS.items():
         for marker in markers:
             require(marker in data[key], f"{key}: missing security guard: {marker}")

@@ -199,7 +199,8 @@ def audit_b() -> None:
         if 'database/tests/' + script in FIXTURES:
             require_private_fixture(ROOT, 'database/tests/' + script, body)
         else:
-            # Unmigrated C04-07 and the distinct loopback reader retain their original guard.
+            # Only the distinct loopback reader is outside the fourteen private-root fixtures.
+            req(script == "c04_02_backend_reader_smoke.sh", "unexpected unmigrated SQL fixture: " + script)
             req("trap cleanup EXIT" in body and "docker rm -f" in body,
                 "MySQL fixture missing destroy-on-exit: " + script)
         req("mysql:8.4@sha256:" in body,

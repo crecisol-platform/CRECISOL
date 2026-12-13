@@ -11,6 +11,8 @@ import sys
 from c05_01_preparation_audits import ROOT, canonical_c05_source
 from c05_02_preparation_audits import audit_a as preparation_a, audit_b as preparation_b
 from master_source_guard import canonical_active_word, CURRENT_WORD_SHA, CURRENT_PDF_SHA
+from c07_06_image_fixture_contract import require_private_fixture
+from c07_06_image_successor_scope import BASE as I03_BASE, current as verify_i03_scope
 
 DOMAIN = ROOT / "backend/src/Crecisol.Domain/Identity/InvitationSecurityContracts.cs"
 APP = ROOT / "backend/src/Crecisol.Application/Identity/InvitationUseCases.cs"
@@ -173,7 +175,7 @@ GUARDS = {
     "workflow": (
         "contents: read",
         "persist-credentials: false",
-        "fetch-depth: 2",
+        "fetch-depth: 0",
         "10.0.x",
         "qa/c05_02_invitations_audits.py A",
         "qa/c05_02_invitations_audits.py B",
@@ -203,6 +205,7 @@ def files() -> dict[str, str]:
     }
 
 def guard(data: dict[str, str]) -> None:
+    require_private_fixture(ROOT, 'database/tests/c05_02_invitation_atomic_smoke.sh', data['sqltest'])
     for key, markers in GUARDS.items():
         for item in markers:
             need(item in data[key], "Fail-closed marker missing: " + key + ":" + item)
@@ -290,26 +293,30 @@ def audit_c() -> None:
              marker.read_text(encoding="utf-8").strip() ==
              f"PASS {stage} sha={sha} run={run}",
              "Stage was not run on same SHA/run: " + stage)
-    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
-        event_path = Path(os.environ.get("GITHUB_EVENT_PATH", ""))
-        need(event_path.is_file(), "PR event missing")
-        pr = json.loads(event_path.read_text(encoding="utf-8"))["pull_request"]
-        b, h = pr["base"], pr["head"]
-        need(b["ref"] == "dev" and h["ref"] in FEATURES and
-             b["repo"]["full_name"] == REPO and h["repo"]["full_name"] == REPO,
-             "Unexpected PR base/head/fork")
-        parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()
-        need(parents == [sha, b["sha"], h["sha"]], "PR synthetic SHA not actual merge")
-        changed = git("diff", "--name-only", b["sha"], h["sha"]).splitlines()
-        print(f"C05-02 provenance: PR HEAD={h['sha']} BASE={b['sha']} tested={sha}")
+    if git("rev-parse", "HEAD^1") == I03_BASE:
+        verify_i03_scope()
+        print(f"C05-02 provenance: exact I03 successor tested={sha}")
     else:
-        need(os.environ.get("GITHUB_EVENT_NAME") == "push" and
-             os.environ.get("GITHUB_REF") == "refs/heads/dev",
-             "Unexpected CI event or protected destination")
-        changed = git("show", "--format=", "--name-only", sha).splitlines()
-        print(f"C05-02 provenance: dev SHA={sha}")
-    need(bool(changed) and set(changed).issubset(ALLOWED),
-         "C05-02 touches out-of-scope files: " + repr(changed))
+        if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+            event_path = Path(os.environ.get("GITHUB_EVENT_PATH", ""))
+            need(event_path.is_file(), "PR event missing")
+            pr = json.loads(event_path.read_text(encoding="utf-8"))["pull_request"]
+            b, h = pr["base"], pr["head"]
+            need(b["ref"] == "dev" and h["ref"] in FEATURES and
+                 b["repo"]["full_name"] == REPO and h["repo"]["full_name"] == REPO,
+                 "Unexpected PR base/head/fork")
+            parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()
+            need(parents == [sha, b["sha"], h["sha"]], "PR synthetic SHA not actual merge")
+            changed = git("diff", "--name-only", b["sha"], h["sha"]).splitlines()
+            print(f"C05-02 provenance: PR HEAD={h['sha']} BASE={b['sha']} tested={sha}")
+        else:
+            need(os.environ.get("GITHUB_EVENT_NAME") == "push" and
+                 os.environ.get("GITHUB_REF") == "refs/heads/dev",
+                 "Unexpected CI event or protected destination")
+            changed = git("show", "--format=", "--name-only", sha).splitlines()
+            print(f"C05-02 provenance: dev SHA={sha}")
+        need(bool(changed) and set(changed).issubset(ALLOWED),
+             "C05-02 touches out-of-scope files: " + repr(changed))
     guard(files())
     print(f"PASS C05-02 C: A/B .NET/Angular/Chromium/MySQL + 16-session InnoDB fixture SHA={sha} run={run}")
     print("LIMIT: internal invitation contracts and synthetic fakes only; no production signup")
