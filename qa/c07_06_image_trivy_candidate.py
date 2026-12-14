@@ -45,9 +45,10 @@ RUN go mod download golang.org/x/net@v0.64.0 golang.org/x/crypto@v0.60.0 \\
     && grep -Eq '^golang\\.org/x/crypto v0\\.60\\.0 h1:' go.sum \\
     && cp go.sum /build/expected.sum
 RUN --network=none go build -mod=readonly -trimpath -buildvcs=false \\
-    -ldflags '-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.77.0' \\
+    -ldflags '-w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.77.0' \\
     -o /build/trivy ./cmd/trivy/ \\
     && cmp go.mod /build/expected.mod && cmp go.sum /build/expected.sum \\
+    && go tool nm /build/trivy | grep -E 'github\\.com/aquasecurity/trivy/pkg/version/app\\.ver\\.str$' \\
     && go version -m /build/trivy > /build/buildinfo \\
     && grep -Eq '^/build/trivy:[[:space:]]+go1\\.27\\.5$' /build/buildinfo \\
     && grep -Eq '^[[:space:]]+dep[[:space:]]+golang\\.org/x/net[[:space:]]+v0\\.64\\.0[[:space:]]+h1:' /build/buildinfo \\

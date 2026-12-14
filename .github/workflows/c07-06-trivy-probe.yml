@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - name: Exact diagnostic scope and tracked byte snapshot
         id: scope
@@ -22,13 +22,15 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY_ID" = 1450414592
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = 40ff170501caf167566d833c4ed7034b704962dd
-          test "$(git rev-parse HEAD~2)" = eacc74bd9da1613d758afe062d3237737a026eba
-          test "$(git rev-parse HEAD~3)" = 7da1e84e8d2e88b3784075faf91b0b90e349b9c1
-          test "$(git rev-parse HEAD:qa/c07_06_image_trivy_candidate.py)" = 2ecf4c88e6ec2aea62ca61b4cbb2086ac1ebcd80
+          test "$(git rev-parse HEAD^1)" = c6e576a7b9d16531c86b8901a5bd24bd4e162432
+          test "$(git rev-parse HEAD~2)" = 40ff170501caf167566d833c4ed7034b704962dd
+          test "$(git rev-parse HEAD~3)" = eacc74bd9da1613d758afe062d3237737a026eba
+          test "$(git rev-parse HEAD~4)" = 7da1e84e8d2e88b3784075faf91b0b90e349b9c1
+          test "$(git rev-parse HEAD:qa/c07_06_image_trivy_candidate.py)" = 06a568ef590450c91bf1f05d7a7475385cda8274
+          test "$(git rev-parse HEAD:qa/c07_06_image_trivy_probe.py)" = bdca034a4d22c8906d6014e45129071fbecabdc7
           test "$(git rev-parse HEAD:qa/c07_06_image_mysql_candidate.py)" = 3fbc9071f316d1a8b0da2619cc7083265cbb4c99
           printf 'A\t.github/workflows/c07-06-trivy-probe.yml\nA\tqa/c07_06_image_mysql_candidate.py\nM\tqa/c07_06_image_trivy_candidate.py\nA\tqa/c07_06_image_trivy_probe.py\n' > "$RUNNER_TEMP/i03-probe-expected"
-          git diff --name-status --no-renames HEAD~3 HEAD > "$RUNNER_TEMP/i03-probe-actual"
+          git diff --name-status --no-renames HEAD~4 HEAD > "$RUNNER_TEMP/i03-probe-actual"
           cmp "$RUNNER_TEMP/i03-probe-expected" "$RUNNER_TEMP/i03-probe-actual"
           python3 -B qa/c07_06_source_guard.py snapshot "$RUNNER_TEMP/i03-probe-source.json"
       - name: Deterministic local controls and actual isolated image build

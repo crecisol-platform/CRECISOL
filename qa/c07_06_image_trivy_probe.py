@@ -19,15 +19,19 @@ REPO_ID = '1450414592'
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}\Z')
 EXPECTED = {'libcrypto3': '3.5.10-r0', 'libssl3': '3.5.10-r0',
             'stdlib': 'v1.27.5', 'golang.org/x/net': 'v0.64.0',
-            'golang.org/x/crypto': 'v0.60.0'}
+            'golang.org/x/crypto': 'v0.60.0', 'github.com/aquasecurity/trivy': '0.77.0'}
 SEVERITIES = ('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL')
 VERSION = '0.77.0'
 ARTIFACT = '/scan/image.tar'
 
 
+class ProbeError(ValueError):
+    pass
+
+
 def need(ok, why):
     if not ok:
-        raise ValueError(why)
+        raise ProbeError(why)
 
 
 def digest(x):
@@ -102,6 +106,17 @@ def metadata(report, receipt, summary):
          meta['OS'].get('EOSL', False) is False, 'report image mismatch')
 
 
+def required_version(row, pkg):
+    name, version = pkg['Name'], pkg['Version']
+    if row['Class'] == 'os-pkgs' and name in ('libcrypto3', 'libssl3'):
+        return name, version
+    if row['Class'] == 'lang-pkgs' and row['Target'] == '/usr/local/bin/trivy' and name in EXPECTED and name not in ('libcrypto3', 'libssl3'):
+        if name == 'github.com/aquasecurity/trivy' and version == 'v0.77.0':
+            version = '0.77.0'
+        return name, version
+    return None
+
+
 def evidence(report, parts, summary):
     targets = report['Results']
     need(len(targets) == len(parts) == summary['unverified_targets'], 'target count')
@@ -120,11 +135,13 @@ def evidence(report, parts, summary):
         for pkg in row['Packages']:
             name, version = pkg['Name'], pkg['Version']
             packages.append((*key, name, version, pkg.get('Release', ''), pkg.get('Epoch', 0), pkg.get('ID', '')))
-            if ((row['Class'] == 'os-pkgs' and name in ('libcrypto3', 'libssl3')) or
-                (row['Class'] == 'lang-pkgs' and row['Target'] == '/usr/local/bin/trivy' and
-                 name in ('stdlib', 'golang.org/x/net', 'golang.org/x/crypto'))):
-                need(name not in expected, 'duplicate required dependency')
-                expected[name] = version
+            required = required_version(row, pkg)
+            if required is not None:
+                key_name, key_version = required
+                need(key_name not in expected, 'duplicate required dependency')
+                expected[key_name] = key_version
+    coverage = {name: ('missing' if name not in expected else 'match' if expected[name] == version else 'mismatch') for name, version in EXPECTED.items()}
+    print('I03 required version coverage '+json.dumps(coverage,sort_keys=True),flush=True)
     need(expected == EXPECTED, 'corrected dependency coverage or version mismatch')
     counts = {s: sum(f['severity'] == s for f in findings) for s in SEVERITIES}
     need(len(packages) == summary['unverified_package_records'] and
@@ -164,6 +181,8 @@ def run_probe():
                 for line in result.stderr.decode('utf-8', 'replace').splitlines()[-20:]:
                     safe = ''.join(ch if 32 <= ord(ch) < 127 else '?' for ch in line[:280]).replace('::', ': :')
                     print('I03 build detail: '+safe, flush=True)
+            if result.returncode:
+                print('I03 command failure '+json.dumps({'stage':stage,'exit_status':result.returncode,'stderr_sha256':hashlib.sha256(result.stderr).hexdigest()},sort_keys=True),flush=True)
             need(result.returncode == 0, 'stage failed: '+stage)
             return result.stdout
         def cli(stage, args, timeout=300, output=None):
@@ -210,15 +229,21 @@ def run_probe():
             with raw_path.open('xb') as out:
                 cli(label,args,900,out)
             end = datetime.now(timezone.utc).isoformat()
+            print('I03 diagnostic stage: '+label+'-preservation',flush=True)
             need(file_sha(archive)==archive_sha and db_identity(cache)==database, 'scan input changed')
+            print('I03 diagnostic stage: '+label+'-schema',flush=True)
             raw = raw_path.read_bytes()
             report = load(raw)
             receipt = {'scanner':ref,'scanner_id':scanner_id,'version':VERSION,'exit_status':0,'reference':iid,
                        'platform':'linux/amd64','artifact_name':ARTIFACT,'started_at':start,'finished_at':end,
                        'inspect':ident,'database':database,'report_sha256':hashlib.sha256(raw).hexdigest()}
             summary = summarize_schema(report,receipt)
+            print('I03 diagnostic schema '+json.dumps({'label':label,**summary},sort_keys=True),flush=True)
+            print('I03 diagnostic stage: '+label+'-metadata',flush=True)
             metadata(report,receipt,summary)
+            print('I03 diagnostic stage: '+label+'-packages',flush=True)
             parts = [reconcile_packages(row,index) for index,row in enumerate(report['Results'])]
+            print('I03 diagnostic stage: '+label+'-coverage',flush=True)
             result = evidence(report,parts,summary)
             print('I03 diagnostic report '+json.dumps({'label':label,'image_id':iid,'scanner_id':scanner_id,
                   'database':database,'report_sha256':receipt['report_sha256'],**{k:v for k,v in result.items() if k!='findings'}},sort_keys=True),flush=True)
@@ -266,11 +291,11 @@ def self_test():
             'Metadata':{'ImageID':h('a'),'DiffIDs':[h('b')],'ImageConfig':{'rootfs':{'type':'layers','diff_ids':[h('b')]},
                         'os':'linux','architecture':'amd64'},'OS':{'Family':'alpine','Name':'3.24'}},
             'Results':[{'Target':'fixture alpine','Class':'os-pkgs','Type':'alpine','Packages':[{'Name':k,'Version':EXPECTED[k]} for k in ('libcrypto3','libssl3')]},
-                       {'Target':'/usr/local/bin/trivy','Class':'lang-pkgs','Type':'gobinary','Packages':[{'Name':k,'Version':EXPECTED[k]} for k in ('stdlib','golang.org/x/net','golang.org/x/crypto')]}]}
-    summary={'issues':{'receipt.inspect.RepoDigests:invalid':1},'unverified_targets':2,'unverified_package_records':5,
+                       {'Target':'/usr/local/bin/trivy','Class':'lang-pkgs','Type':'gobinary','Packages':[{'Name':k,'Version':EXPECTED[k]} for k in ('stdlib','golang.org/x/net','golang.org/x/crypto','github.com/aquasecurity/trivy')]}]}
+    summary={'issues':{'receipt.inspect.RepoDigests:invalid':1},'unverified_targets':2,'unverified_package_records':6,
              'unverified_advisory_records':0,'unverified_reported_counts':dict.fromkeys(SEVERITIES,0)}
-    parts=[{'missing':[],'unresolved':[],'matched':[],'packages':i,'versioned_packages':i} for i in (2,3)]
-    metadata(report,receipt,summary); check(evidence(report,parts,summary)['packages']==5)
+    parts=[{'missing':[],'unresolved':[],'matched':[],'packages':i,'versioned_packages':i} for i in (2,4)]
+    metadata(report,receipt,summary); check(evidence(report,parts,summary)['packages']==6)
     for patch in ({'issues':{}},{'issues':{'receipt.inspect.RepoDigests:invalid':1,'report.other:missing':1}}):
         reject(lambda patch=patch:metadata(report,receipt,{**summary,**patch}))
     for patch in ({'reference':h('e')},{'scanner_id':'mutable'},{'artifact_name':'other'},{'database':{**receipt['database'],'UpdatedAt':'2026-12-01T00:00:00Z'}}):
@@ -283,7 +308,12 @@ def self_test():
                    lambda r:r['Results'].append(r['Results'][0])):
         r=deepcopy(report); change(r); reject(lambda:evidence(r,parts,summary))
     reject(lambda:evidence(report,[{**parts[0],'missing':[{}]},parts[1]],summary))
-    reject(lambda:evidence(report,parts,{**summary,'unverified_package_records':6}))
+    reject(lambda:evidence(report,parts,{**summary,'unverified_package_records':7}))
+    for v in ('0.77.0','v0.77.0'):
+        r=deepcopy(report); r['Results'][1]['Packages'][-1]['Version']=v; check(evidence(r,parts,summary)['packages']==6)
+    for v in ('', '(devel)', '0.76.0'):
+        r=deepcopy(report); r['Results'][1]['Packages'][-1]['Version']=v; reject(lambda:evidence(r,parts,summary))
+    r=deepcopy(report); r['Results'][1]['Packages'][-1]['Name']='other'; reject(lambda:evidence(r,parts,summary))
     print(f'PASS I03 diagnostic: {n} synthetic authorization, identity, metadata and coverage controls; no Docker')
 
 
@@ -293,8 +323,12 @@ if __name__ == '__main__':
     elif sys.argv[1:] == ['--run']:
         try:
             run_probe()
-        except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
-            print('I03 diagnostic NO-GO: inspect last fixed stage; no image approved',file=sys.stderr)
+        except ProbeError as error:
+            # ProbeError is raised only by local fixed assertions, not scanner content.
+            print('I03 diagnostic NO-GO: '+str(error)+'; no image approved',file=sys.stderr)
+            sys.exit(1)
+        except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            print('I03 diagnostic NO-GO: '+type(error).__name__+' at last fixed stage; no image approved',file=sys.stderr)
             sys.exit(1)
     else:
         sys.exit('invalid diagnostic mode')
