@@ -110,7 +110,7 @@ def required_version(row, pkg):
     name, version = pkg['Name'], pkg['Version']
     if row['Class'] == 'os-pkgs' and name in ('libcrypto3', 'libssl3'):
         return name, version
-    if row['Class'] == 'lang-pkgs' and row['Target'] == '/usr/local/bin/trivy' and name in EXPECTED and name not in ('libcrypto3', 'libssl3'):
+    if row['Class'] == 'lang-pkgs' and row['Type'] == 'gobinary' and row['Target'] == 'usr/local/bin/trivy' and name in EXPECTED and name not in ('libcrypto3', 'libssl3'):
         if name == 'github.com/aquasecurity/trivy' and version == 'v0.77.0':
             version = '0.77.0'
         return name, version
@@ -291,7 +291,7 @@ def self_test():
             'Metadata':{'ImageID':h('a'),'DiffIDs':[h('b')],'ImageConfig':{'rootfs':{'type':'layers','diff_ids':[h('b')]},
                         'os':'linux','architecture':'amd64'},'OS':{'Family':'alpine','Name':'3.24'}},
             'Results':[{'Target':'fixture alpine','Class':'os-pkgs','Type':'alpine','Packages':[{'Name':k,'Version':EXPECTED[k]} for k in ('libcrypto3','libssl3')]},
-                       {'Target':'/usr/local/bin/trivy','Class':'lang-pkgs','Type':'gobinary','Packages':[{'Name':k,'Version':EXPECTED[k]} for k in ('stdlib','golang.org/x/net','golang.org/x/crypto','github.com/aquasecurity/trivy')]}]}
+                       {'Target':'usr/local/bin/trivy','Class':'lang-pkgs','Type':'gobinary','Packages':[{'Name':k,'Version':EXPECTED[k]} for k in ('stdlib','golang.org/x/net','golang.org/x/crypto','github.com/aquasecurity/trivy')]}]}
     summary={'issues':{'receipt.inspect.RepoDigests:invalid':1},'unverified_targets':2,'unverified_package_records':6,
              'unverified_advisory_records':0,'unverified_reported_counts':dict.fromkeys(SEVERITIES,0)}
     parts=[{'missing':[],'unresolved':[],'matched':[],'packages':i,'versioned_packages':i} for i in (2,4)]
@@ -314,6 +314,9 @@ def self_test():
     for v in ('', '(devel)', '0.76.0'):
         r=deepcopy(report); r['Results'][1]['Packages'][-1]['Version']=v; reject(lambda:evidence(r,parts,summary))
     r=deepcopy(report); r['Results'][1]['Packages'][-1]['Name']='other'; reject(lambda:evidence(r,parts,summary))
+    for target in ('/usr/local/bin/trivy','usr/local/bin/../bin/trivy','usr/local/bin/trivy.bak','other/usr/local/bin/trivy','usr/local/bin/trivy/','usr//local/bin/trivy'):
+        r=deepcopy(report); r['Results'][1]['Target']=target; reject(lambda:evidence(r,parts,summary))
+    r=deepcopy(report); r['Results'][1]['Type']='python-pkg'; reject(lambda:evidence(r,parts,summary))
     print(f'PASS I03 diagnostic: {n} synthetic authorization, identity, metadata and coverage controls; no Docker')
 
 
