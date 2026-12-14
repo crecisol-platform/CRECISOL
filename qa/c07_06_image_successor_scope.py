@@ -16,6 +16,7 @@ REPO = 'crecisol-platform/CRECISOL'
 REPO_ID = '1450414592'
 BRANCH = 'feature/c07-06-i03-image-inventory'
 MODIFIED = (
+    'qa/c05_operational_flow_e2e.mjs',
     'qa/c05_01_preparation_audits.py',
     'qa/c06_02_role_model_audit.py',
     'qa/c06_03_context_audits.py',
@@ -64,6 +65,8 @@ MODIFIED = (
     'qa/c07_06_sast.mjs',
 )
 ADDED = (
+    'qa/c07_06_factor_replacement_capture.mjs',
+    'qa/c07_06_factor_wire.test.mjs',
     '.github/workflows/c07-06-images.yml',
     'database/tests/c07_06_fixture_root.sh',
     'docs/c07/C07_06_I03_PREPARACION.md',
@@ -106,6 +109,9 @@ PINS = {
 
 # Exact reviewed routing successors; historical I02 is replayed at its immutable tree.
 REGRESSION_PINS = {
+    'qa/c05_operational_flow_e2e.mjs': '2ee162fa4088a378b07dc9fc816ed3f819fa0584',
+    'qa/c07_06_factor_replacement_capture.mjs': 'a5440a7423435af853139bdedb359691c88fe759',
+    'qa/c07_06_factor_wire.test.mjs': 'd596d97c585a9acc4186abc52d5e2898479c6765',
     'qa/c05_01_preparation_audits.py': '164a8e77ea2b970b4e2e14da6213840a28c98dd8',
     'qa/c06_02_role_model_audit.py': '073a84a3a50ab394e5302eba178f791e9ee8884c',
     'qa/c06_03_context_audits.py': '36beffdfa3d8a5c62f9aca0fc160bd4fb2b7b213',
@@ -198,7 +204,7 @@ def verify(root, base, tree, expected, pins, env):
 
 
 def current():
-    need(len(EXPECTED) == 64 and len(PINS) == 16 and len(REGRESSION_PINS) == 15 and
+    need(len(EXPECTED) == 67 and len(PINS) == 16 and len(REGRESSION_PINS) == 18 and
          not set(PINS).intersection(REGRESSION_PINS), 'invalid exact scope manifest')
     paths = verify(ROOT, BASE, TREE, EXPECTED, {**PINS, **REGRESSION_PINS}, os.environ)
     from c07_06_source_guard import snapshot
@@ -207,7 +213,7 @@ def current():
     need(len(FIXTURES) == 14 and set(FIXTURES).issubset(PINS), 'fixture binding drift')
     for path in FIXTURES:
         require_private_fixture(ROOT, path, (ROOT / path).read_text(encoding='utf-8'))
-    print('PASS I03 exact successor scope: 64 paths, 14 private-root fixtures, pinned regression routes; historical replay separate', flush=True)
+    print('PASS I03 exact successor scope: 67 paths, 14 private-root fixtures, pinned regression routes; historical replay separate', flush=True)
     return paths
 
 

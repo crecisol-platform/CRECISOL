@@ -204,6 +204,10 @@ jobs:
           python3 -B qa/c07_03_i37_mysql_readiness.py
           node --check qa/c05_local_persistent.mjs
           node --check qa/c05_operational_flow_e2e.mjs
+          if [ "$(git rev-parse HEAD^1)" = 960bed0d986b66a955950f7dd1f509a8c2f80658 ]; then
+            node qa/c07_06_factor_replacement_capture.mjs
+            node qa/c07_06_factor_wire.test.mjs
+          fi
           node --test qa/c07_06_mailbox_guard.test.mjs qa/c07_06_preview_guard.test.mjs
           bash -n database/tests/c06_11_owner_ceiling_storage_fixture.sh
           bash -n database/tests/c04_07_idempotency_smoke.sh

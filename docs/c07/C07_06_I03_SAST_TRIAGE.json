@@ -927,11 +927,11 @@
     {
       "rule": "no-replaceall",
       "path": "qa/c05_operational_flow_e2e.mjs",
-      "line": 361,
-      "end": 361,
+      "line": 368,
+      "end": 368,
       "severity": "WARNING",
       "group": "qa-fixture",
-      "blob": "2d7e9fb2b35d17698254b971be0f0bf5fcc79327",
+      "blob": "2ee162fa4088a378b07dc9fc816ed3f819fa0584",
       "disposition": "reviewed-nonissue",
       "reviewKind": "source-expression",
       "reason": "replaceAll elimina todos los guiones de la referencia UUID antes de la conversion binaria para la comprobacion del digest; no construye una expresion regular."
@@ -1150,7 +1150,7 @@
       "evidence": [
         {
           "path": "qa/c05_operational_flow_e2e.mjs",
-          "blob": "2d7e9fb2b35d17698254b971be0f0bf5fcc79327"
+          "blob": "2ee162fa4088a378b07dc9fc816ed3f819fa0584"
         },
         {
           "path": "qa/c07_06_mailbox_guard.mjs",
@@ -1176,7 +1176,7 @@
       "evidence": [
         {
           "path": "qa/c05_operational_flow_e2e.mjs",
-          "blob": "2d7e9fb2b35d17698254b971be0f0bf5fcc79327"
+          "blob": "2ee162fa4088a378b07dc9fc816ed3f819fa0584"
         },
         {
           "path": "qa/c07_06_mailbox_guard.mjs",
@@ -1202,7 +1202,7 @@
       "evidence": [
         {
           "path": "qa/c05_operational_flow_e2e.mjs",
-          "blob": "2d7e9fb2b35d17698254b971be0f0bf5fcc79327"
+          "blob": "2ee162fa4088a378b07dc9fc816ed3f819fa0584"
         },
         {
           "path": "qa/c07_06_mailbox_guard.mjs",
@@ -1571,9 +1571,9 @@
       "rule": "dangerous-subprocess-use-audit",
       "severity": "ERROR",
       "path": "qa/c07_06_image_successor_scope.py",
-      "line": 241,
-      "end": 242,
-      "blob": "b5c8fb6e6c0426f966cc8fd549d205d2ab946e6e",
+      "line": 247,
+      "end": 248,
+      "blob": "664d8b6474d2dfcfbc957f0c2117c1907b657acc",
       "reason": "Replay de dos scripts literales del árbol histórico fijo, checkout temporal validado, intérprete fijo, sin shell, modo literal y timeout 360 segundos; el SAST actual sigue siendo obligatorio. Ruta de proceso original preservada literalmente; el alcance I03 se valida separadamente y exige nueva reproducción real.",
       "reviewKind": "bounded-process",
       "evidence": [
@@ -1589,7 +1589,7 @@
         },
         {
           "path": ".github/workflows/c07-06-sast.yml",
-          "blob": "5a40fdd4abfbda113eff6504f062a24bc0b22671",
+          "blob": "8bdab43549ca5912b9873642c6fc8299281d3d49",
           "group": "configuration"
         }
       ]
@@ -1618,7 +1618,7 @@
         },
         {
           "path": ".github/workflows/c07-06-images.yml",
-          "blob": "f8110409f9f85a1081a2f4c908e4dc731a756f22",
+          "blob": "5608ad70ad490fbff8b7c6b5e6d2e52787661137",
           "group": "configuration"
         }
       ]
@@ -1793,5 +1793,38 @@
       "expectedPaths": 64,
       "reason": "Segunda lista exacta sincronizada con el diff real y guard independiente; no cambios de ejecución ni permisos."
     }
+  },
+  "i03FactorWireRebind": {
+    "previousLedgerBlob": "d3371a45b6c330b8956c5a135ccd3685b21c877e",
+    "sourceRun": 49203845725,
+    "reason": "Dos expresiones originales preservadas literalmente; cinco referencias exactas actualizadas por el correctivo de captura de laboratorio y listas de alcance. No sustituye un nuevo SAST ni aprueba hallazgos nuevos.",
+    "bindings": [
+      {
+        "path": "qa/c07_06_image_successor_scope.py",
+        "before": {
+          "line": 241,
+          "end": 242,
+          "blob": "b5c8fb6e6c0426f966cc8fd549d205d2ab946e6e"
+        },
+        "after": {
+          "line": 247,
+          "end": 248,
+          "blob": "664d8b6474d2dfcfbc957f0c2117c1907b657acc"
+        }
+      },
+      {
+        "path": "qa/c05_operational_flow_e2e.mjs",
+        "before": {
+          "line": 361,
+          "end": 361,
+          "blob": "2d7e9fb2b35d17698254b971be0f0bf5fcc79327"
+        },
+        "after": {
+          "line": 368,
+          "end": 368,
+          "blob": "2ee162fa4088a378b07dc9fc816ed3f819fa0584"
+        }
+      }
+    ]
   }
 }
