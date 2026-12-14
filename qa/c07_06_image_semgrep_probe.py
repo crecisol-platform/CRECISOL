@@ -37,8 +37,14 @@ CORE_COPY = CORE_LOOKUP + "import shutil; shutil.copyfile(p,'/tmp/crecisol-core'
 CORE_HASH = CORE_LOOKUP + "import hashlib; print(hashlib.file_digest(p.open('rb'),'sha256').hexdigest())"
 DOCKERFILE = f'''FROM {BASE} AS upstream
 RUN --network=none python3 -c "{CORE_COPY}"
+FROM {ALPINE} AS native-inventory
+RUN apk add --no-cache binutils python3
+COPY --from=upstream /tmp/crecisol-core /tmp/core
+COPY probe.py /tmp/probe.py
+RUN --network=none LC_ALL=C readelf -dW /tmp/core > /tmp/core-dynamic.txt && python3 -I /tmp/probe.py --native-deps /tmp/core-dynamic.txt /tmp/core-sonames
 FROM {ALPINE} AS runtime
-RUN apk upgrade --no-cache && apk add --no-cache python3 git bash ca-certificates libstdc++ libcrypto3=3.5.10-r0 libssl3=3.5.10-r0
+COPY --from=native-inventory /tmp/core-sonames /tmp/core-sonames
+RUN set -eu; set --; while IFS= read -r soname; do set -- "$@" "so:$soname"; done < /tmp/core-sonames; test "$#" -gt 0; apk upgrade --no-cache; apk add --no-cache python3 git bash ca-certificates libstdc++ libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 libdw=0.194-r0 libelf=0.194-r0 "$@"; rm /tmp/core-sonames
 FROM runtime AS builder
 RUN apk add --no-cache py3-pip
 WORKDIR /build
@@ -66,6 +72,21 @@ CMD ["semgrep", "--help"]
 def need(ok, why):
     if not ok:
         raise ValueError(why)
+
+
+def native_dependencies(text):
+    # Read DT_NEEDED entries from the exact extracted upstream ELF, not a guessed
+    # library list. Alpine's signed repository resolves each so: capability.
+    names=[]
+    for line in text.splitlines():
+        if '(NEEDED)' not in line:
+            continue
+        match=re.fullmatch(r'\s*0x[0-9a-fA-F]+\s+\(NEEDED\)\s+Shared library: \[([A-Za-z0-9_+.-]+\.so(?:\.[A-Za-z0-9_+.-]+)*)\]\s*',line)
+        need(match is not None,'invalid native dependency name')
+        names.append(match[1])
+    need(0<len(names)<=128 and len(set(names))==len(names),'empty or ambiguous native dependency inventory')
+    need(not any('..' in name or name.startswith(('.', '-')) for name in names),'unsafe native dependency name')
+    return sorted(names)
 
 
 def sha(data):
@@ -252,6 +273,14 @@ def self_test():
         r=subprocess.run([sys.executable,'-c',CORE_HASH],env=env,capture_output=True,check=True,text=True); check(r.stdout.strip()==sha(engine.read_bytes()))
         engine.write_bytes(b'not elf'); r=subprocess.run([sys.executable,'-c',CORE_HASH],env=env,capture_output=True); check(r.returncode!=0)
         engine.write_bytes(bytes.fromhex('7f454c46')); engine.chmod(0o600); r=subprocess.run([sys.executable,'-c',CORE_HASH],env=env,capture_output=True); check(r.returncode!=0)
+        # Actual host ELF, parsed from readelf output; Alpine package resolution is CI-only.
+        real=subprocess.run(['/usr/bin/readelf','-dW',sys.executable],capture_output=True,text=True,check=True,env={**os.environ,'LC_ALL':'C'}).stdout if Path('/usr/bin/readelf').is_file() else None
+        if real is not None: check(bool(native_dependencies(real)))
+        sample=' 0x0000000000000001 (NEEDED) Shared library: [libdw.so.1]\n 0x0000000000000001 (NEEDED) Shared library: [libelf.so.1]\n'
+        check(native_dependencies(sample)==['libdw.so.1','libelf.so.1'])
+        for bad in ('',sample+sample,sample.replace('libdw.so.1','../libdw.so.1'),sample.replace('libdw.so.1','-bad.so'),sample.replace('libdw.so.1','libdw.so.1;id'),sample.replace('libdw.so.1','libdw.so..1')):
+            reject(lambda bad=bad:native_dependencies(bad))
+        check('so:$soname' in DOCKERFILE and 'libdw=0.194-r0 libelf=0.194-r0' in DOCKERFILE)
         for line in DOCKERFILE.splitlines():
             if line.startswith('RUN '): subprocess.run(['/bin/sh','-n'],input=line.removeprefix('RUN ').removeprefix('--network=none ').encode(),check=True); n+=1
     print(f'PASS Semgrep candidate: {n} local controls; no image build or real scan')
@@ -260,6 +289,8 @@ def self_test():
 if __name__=='__main__':
     args=sys.argv[1:]
     if args==['--self-test']: self_test()
+    elif len(args)==3 and args[0]=='--native-deps':
+        Path(args[2]).write_text(''.join(name+'\n' for name in native_dependencies(Path(args[1]).read_text(encoding='ascii'))),encoding='ascii')
     elif len(args)==2 and args[0]=='--patch': patch_manifest(Path(args[1]))
     elif len(args)==2 and args[0]=='--pins': Path(args[1]).write_text(''.join(f'{k}=={v} --hash=sha256:{h}\n' for k,(v,h) in PINS.items()))
     elif len(args)==3 and args[0]=='--lock': lock_wheels(Path(args[1]),Path(args[2]))
