@@ -24,8 +24,8 @@ GIT = Path('/usr/bin/git')
 # any module fetch. The build never mounts CRECISOL or the Docker socket.
 DOCKERFILE = '''FROM ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 AS patched-base
 RUN apk --no-cache add libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \\
-    && apk info -v libcrypto3 | grep -Fx libcrypto3-3.5.10-r0 \\
-    && apk info -v libssl3 | grep -Fx libssl3-3.5.10-r0
+    && installed="$(apk info --exists 'libcrypto3=3.5.10-r0' 'libssl3=3.5.10-r0')" \\
+    && test "$installed" = "$(printf '%s\\n' libcrypto3 libssl3)"
 FROM patched-base AS builder
 WORKDIR /build
 COPY go.tar.gz source.tar /build/
