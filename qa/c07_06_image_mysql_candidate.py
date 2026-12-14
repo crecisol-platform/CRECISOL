@@ -24,9 +24,13 @@ RUNTIME_PATHS = ('backend', 'frontend', 'database', 'qa', '.github')
 SHELL_PATTERN = r'mysqlsh|mysql[-_]shell'
 
 
+class PreparationError(ValueError):
+    pass
+
+
 def need(ok, why):
     if not ok:
-        raise ValueError(why)
+        raise PreparationError(why)
 
 
 def trusted_git():
@@ -54,6 +58,7 @@ def no_shell_reference(root, commit):
         need(r.returncode==0 and all(any(p.startswith((name+'/').encode()) for p in paths)
                                      for name in RUNTIME_PATHS),'incomplete runtime path inventory')
         r=run(['grep','--no-textconv','-I','-i','-l','-E',SHELL_PATTERN,commit,'--',*RUNTIME_PATHS])
+        print(f'I03 MySQL prepare inventory: grep status={r.returncode}; matches={len(r.stdout.splitlines())}; stderr_present={bool(r.stderr)}', flush=True)
         need(r.returncode==1 and not r.stdout and not r.stderr,'MySQL Shell literal usage or Git error; do not remove package')
 
 
@@ -124,7 +129,9 @@ RUN --network=none set -eu; \\
 
 def prepare(root, gosu_repo, go_archive, output):
     from c07_06_image_trivy_candidate import verify_source, copy_verified, git_env
+    print('I03 MySQL prepare: committed runtime inventory', flush=True)
     no_shell_reference(root,SOURCE_COMMIT)
+    print('I03 MySQL prepare: committed runtime inventory passed', flush=True)
     need(gosu_repo.is_absolute() and gosu_repo.resolve(strict=True)==gosu_repo and gosu_repo.is_dir(), 'invalid gosu source')
     need(output.is_absolute() and output.parent.resolve(strict=True)==output.parent and
          not output.is_relative_to(root) and not output.is_relative_to(gosu_repo) and
@@ -135,8 +142,11 @@ def prepare(root, gosu_repo, go_archive, output):
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix='.mysql-context-',dir=output.parent) as tmp:
         staging=Path(tmp); context=staging/'context'; context.mkdir(mode=0o700)
+        print('I03 MySQL prepare: upstream identity', flush=True)
         verify_source(gosu_repo,staging,GOSU_COMMIT,GOSU_TREE)
+        print('I03 MySQL prepare: toolchain hash', flush=True)
         copy_verified(go_archive,context/'go.tar.gz',GO_SHA256)
+        print('I03 MySQL prepare: archive pinned source', flush=True)
         archive=context/'gosu.tar'
         with archive.open('xb') as stream:
             subprocess.run([trusted_git(),'-C',str(gosu_repo),'-c','core.hooksPath=/dev/null',

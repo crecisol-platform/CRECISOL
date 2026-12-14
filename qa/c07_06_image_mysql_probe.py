@@ -63,7 +63,7 @@ def coverage(rows, rpms):
                     continue
                 forms={version,version+'-'+release} if release else {version}
                 value=rpms[name] if rpms[name] in forms else None
-            elif row['Class']=='lang-pkgs' and row['Target']=='/usr/local/bin/gosu' and name in GO_DEPS:
+            elif row['Class']=='lang-pkgs' and row['Type']=='gobinary' and row['Target']=='usr/local/bin/gosu' and name in GO_DEPS:
                 value=version
                 if name=='github.com/tianon/gosu' and version in ('v1.20','1.20.0','v1.20.0'):
                     value='1.20'
@@ -134,7 +134,7 @@ def prove_local(work, iid, official_ref, docker):
 
 
 def run_probe():
-    from c07_06_image_mysql_candidate import prepare, GOSU_COMMIT, MYSQL, RPM_TARGETS
+    from c07_06_image_mysql_candidate import prepare, PreparationError, GOSU_COMMIT, MYSQL, RPM_TARGETS
     from c07_06_image_trivy_probe import trusted, build_args
     from c07_06_image_transport import environment, command, _run_process, verify_executable
     from c07_06_image_run import image_identity, verify_archive, db_identity, scanner_args, file_sha, SCANNER
@@ -164,7 +164,15 @@ def run_probe():
         call('git-init',['/usr/bin/git','-C',str(src),'init','-q'],custom_env=git_env)
         call('git-fetch',['/usr/bin/git','-C',str(src),'fetch','--depth=1','--no-tags','https://github.com/tianon/gosu.git',GOSU_COMMIT],custom_env=git_env)
         go=work/'go.tar.gz'; call('go-download',['/usr/bin/curl','--fail','--silent','--show-error','--location','--proto','=https','--proto-redir','=https','--max-redirs','3','--max-filesize','104857600','--max-time','180','--output',str(go),'https://go.dev/dl/go1.27.5.linux-amd64.tar.gz'])
-        print('I03 MySQL stage: context-prepare',flush=True); prepare(root,src,go,work/'context')
+        print('I03 MySQL stage: context-prepare',flush=True)
+        try:
+            prepare(root,src,go,work/'context')
+        except PreparationError as error:
+            raise Blocked('context preparation: '+str(error)) from error
+        except ValueError as error:
+            # Only fixed local helper messages are safe to emit. Unknown errors stay opaque.
+            known = {'invalid source identity', 'upstream source identity mismatch', 'repository-local attributes are not allowed', 'untrusted Git executable', 'invalid expected digest', 'invalid input file', 'input exceeds bound', 'input digest mismatch'}
+            raise Blocked('context preparation: '+(str(error) if str(error) in known else type(error).__name__)) from error
         verify_executable(); call('build',build_args(config,work),900,custom_env={**env,'DOCKER_BUILDKIT':'1'},build=True)
         idfile=work/'image-id'; need(idfile.is_file() and not idfile.is_symlink() and idfile.stat().st_size<=80,'missing local image ID'); iid=idfile.read_text(encoding='ascii').strip(); need(digest(iid),'invalid local image ID')
         inspected=load(cli('candidate-inspect',['image','inspect',iid])); need(isinstance(inspected,list) and len(inspected)==1,'ambiguous inspect'); ident=identity(inspected[0],iid)
@@ -202,12 +210,14 @@ def self_test():
     info={'Id':h('a'),'Os':'linux','Architecture':'amd64','RepoDigests':[],'RootFS':{'Type':'layers','Layers':[h('b')]},'Config':{'Labels':{'io.crecisol.qa.status':'unapproved','io.crecisol.qa.gosu-source':GOSU_SOURCE},'Entrypoint':['docker-entrypoint.sh'],'Cmd':['mysqld']}}
     ident=identity(info,h('a')); check(ident['Id']==h('a'))
     for patch in ({'Id':h('c')},{'RepoDigests':['fake']},{'Architecture':'arm64'},{'RootFS':{'Type':'layers','Layers':[]}},{'Config':{'Labels':{}}}): reject(lambda patch=patch:identity({**info,**patch},h('a')))
-    rpms={'openssl':'3.5.10-1.el9'}; rows=[{'Class':'os-pkgs','Target':'oracle','Type':'oracle','Packages':[{'Name':'openssl','Version':'3.5.10','Release':'1.el9'}]},{'Class':'lang-pkgs','Target':'/usr/local/bin/gosu','Type':'gobinary','Packages':[{'Name':k,'Version':v} for k,v in GO_DEPS.items()]}]
+    rpms={'openssl':'3.5.10-1.el9'}; rows=[{'Class':'os-pkgs','Target':'oracle','Type':'oracle','Packages':[{'Name':'openssl','Version':'3.5.10','Release':'1.el9'}]},{'Class':'lang-pkgs','Target':'usr/local/bin/gosu','Type':'gobinary','Packages':[{'Name':k,'Version':v} for k,v in GO_DEPS.items()]}]
     check(set(coverage(rows,rpms).values())=={'match'})
     for val in ('v1.20','1.20.0','v1.20.0'):
         copy=deepcopy(rows); copy[1]['Packages'][-1]['Version']=val; check(set(coverage(copy,rpms).values())=={'match'})
     copy=deepcopy(rows); copy[1]['Packages'][-1]['Version']=''; check(coverage(copy,rpms)['github.com/tianon/gosu']=='mismatch')
-    copy=deepcopy(rows); copy[1]['Target']='elsewhere'; check(coverage(copy,rpms)['stdlib']=='missing')
+    for target in ('elsewhere','/usr/local/bin/gosu','usr/local/bin/gosu.bak','usr/local/bin/../bin/gosu','other/usr/local/bin/gosu','usr//local/bin/gosu'):
+        copy=deepcopy(rows); copy[1]['Target']=target; check(coverage(copy,rpms)['stdlib']=='missing')
+    copy=deepcopy(rows); copy[1]['Type']='python-pkg'; check(coverage(copy,rpms)['stdlib']=='missing')
     copy=deepcopy(rows); copy[0]['Packages'].append({'Name':'mysql-shell','Version':'1'}); reject(lambda:coverage(copy,rpms))
     copy=deepcopy(rows); copy[0]['Packages'].append(copy[0]['Packages'][0]); reject(lambda:coverage(copy,rpms))
     t='2026-12-14T17:00:00Z'; receipt={'reference':h('a'),'inspect':ident,'exit_status':0,'version':'0.77.0','platform':'linux/amd64','artifact_name':'/scan/image.tar','started_at':t,'finished_at':t,'database':{'digest':h('d'),'UpdatedAt':t,'NextUpdate':'2026-12-14T18:00:00Z'}}
