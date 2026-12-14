@@ -21,7 +21,8 @@ RPM_TARGETS = {
 }
 # Literal inventory only; dynamic command construction still requires runtime review.
 RUNTIME_PATHS = ('backend', 'frontend', 'database', 'qa', '.github')
-SHELL_PATTERN = r'mysqlsh|mysql[-_]shell'
+# Match executable/package tokens, not application identifiers such as MySqlSharedTenantResourceReader.
+SHELL_PATTERN = r'(^|[^[:alnum:]_])mysql(sh|[-_]shell)([^[:alnum:]_]|$)'
 
 
 class PreparationError(ValueError):
@@ -192,10 +193,21 @@ def self_test():
         git('init','-q'); git('config','user.name','Fixture'); git('config','user.email','fixture@example.test')
         for folder in RUNTIME_PATHS:
             p=root/folder; p.mkdir(); (p/'fixture.txt').write_text('mysql --version\n')
+        # Reproduce the three false matches observed on the committed project inventory.
+        (root/'backend'/'Reader.cs').write_text('public sealed class MySqlSharedTenantResourceReader(string? trustedConnectionString)\n')
+        (root/'backend'/'Test.cs').write_text('Check(typeof(MySqlSharedTenantResourceReader).Assembly.GetName().Name ==\nvar real = new MySqlSharedTenantResourceReader(dsn);\n')
+        (root/'qa'/'audit.py').write_text('"reader": ROOT / "backend/src/Crecisol.Infrastructure/Tenancy/MySqlSharedTenantResourceReader.cs",\n"MySqlSharedTenantResourceReader" not in api and\n')
         git('add','.'); git('commit','-qm','safe'); safe=git('rev-parse','HEAD')
+        previous=git('grep','-i','-l','-E','mysqlsh|mysql[-_]shell',safe,'--',*RUNTIME_PATHS)
+        check(len(previous.splitlines())==3)
         no_shell_reference(root,safe); check(True)
-        (root/'qa/fixture.txt').write_text('MySQLSH --sql\n'); git('add','.'); git('commit','-qm','unsafe')
-        reject(lambda:no_shell_reference(root,git('rev-parse','HEAD')))
+        for i, case in enumerate(('MySQLSH --sql','/usr/bin/mysqlsh --version','"mysqlsh"','mysqlsh.exe',
+                                  'microdnf install mysql-shell','mysql_shell','MYSQL-SHELL-8.4',
+                                  'docker exec db mysqlsh -e x','Process.Start("mysqlsh")',
+                                  '/usr/local/bin/mysqlsh; true','mysqlsh','(MYSQLSH)',
+                                  'MySqlSharedTenantResourceReader; mysqlsh --version')):
+            (root/'qa/fixture.txt').write_text(case+'\n'); git('add','.'); git('commit','-qm',f'unsafe-{i}')
+            reject(lambda:no_shell_reference(root,git('rev-parse','HEAD')))
         no_shell_reference(root,safe); check(True)
         reject(lambda:no_shell_reference(root,'f'*40))
         (root/'backend/fixture.txt').unlink(); git('add','.'); git('commit','-qm','missing')
