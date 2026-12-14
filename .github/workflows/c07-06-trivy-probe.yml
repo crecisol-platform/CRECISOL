@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Exact diagnostic scope and tracked byte snapshot
         id: scope
@@ -22,11 +22,13 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY_ID" = 1450414592
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = eacc74bd9da1613d758afe062d3237737a026eba
-          test "$(git rev-parse HEAD~2)" = 7da1e84e8d2e88b3784075faf91b0b90e349b9c1
-          test "$(git rev-parse HEAD:qa/c07_06_image_trivy_candidate.py)" = 41844c32dd5d4560488343c7234f3bf14ea9686a
-          printf 'A\t.github/workflows/c07-06-trivy-probe.yml\nM\tqa/c07_06_image_trivy_candidate.py\nA\tqa/c07_06_image_trivy_probe.py\n' > "$RUNNER_TEMP/i03-probe-expected"
-          git diff --name-status --no-renames HEAD~2 HEAD > "$RUNNER_TEMP/i03-probe-actual"
+          test "$(git rev-parse HEAD^1)" = 40ff170501caf167566d833c4ed7034b704962dd
+          test "$(git rev-parse HEAD~2)" = eacc74bd9da1613d758afe062d3237737a026eba
+          test "$(git rev-parse HEAD~3)" = 7da1e84e8d2e88b3784075faf91b0b90e349b9c1
+          test "$(git rev-parse HEAD:qa/c07_06_image_trivy_candidate.py)" = 2ecf4c88e6ec2aea62ca61b4cbb2086ac1ebcd80
+          test "$(git rev-parse HEAD:qa/c07_06_image_mysql_candidate.py)" = 3fbc9071f316d1a8b0da2619cc7083265cbb4c99
+          printf 'A\t.github/workflows/c07-06-trivy-probe.yml\nA\tqa/c07_06_image_mysql_candidate.py\nM\tqa/c07_06_image_trivy_candidate.py\nA\tqa/c07_06_image_trivy_probe.py\n' > "$RUNNER_TEMP/i03-probe-expected"
+          git diff --name-status --no-renames HEAD~3 HEAD > "$RUNNER_TEMP/i03-probe-actual"
           cmp "$RUNNER_TEMP/i03-probe-expected" "$RUNNER_TEMP/i03-probe-actual"
           python3 -B qa/c07_06_source_guard.py snapshot "$RUNNER_TEMP/i03-probe-source.json"
       - name: Deterministic local controls and actual isolated image build
@@ -35,6 +37,7 @@ jobs:
           set -euo pipefail
           python3 -B qa/c07_06_image_trivy_candidate.py --self-test
           python3 -B qa/c07_06_image_trivy_probe.py --self-test
+          python3 -B qa/c07_06_image_mysql_candidate.py --self-test
           python3 -B qa/c07_06_image_trivy_probe.py --run
       - name: Verify tracked sources and index unchanged
         if: always() && steps.scope.outcome == 'success'

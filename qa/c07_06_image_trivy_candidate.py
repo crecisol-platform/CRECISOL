@@ -38,11 +38,16 @@ WORKDIR /build/source
 RUN --network=none test "$(go env GOVERSION)" = go1.27.5 \\
     && go mod edit -require=golang.org/x/net@v0.64.0 -require=golang.org/x/crypto@v0.60.0 \\
     && cp go.mod /build/expected.mod
-RUN go mod download && go mod verify && cmp go.mod /build/expected.mod
+RUN go mod download golang.org/x/net@v0.64.0 golang.org/x/crypto@v0.60.0 \\
+    && go list -mod=mod -deps ./cmd/trivy/ >/dev/null \\
+    && go mod verify && cmp go.mod /build/expected.mod \\
+    && grep -Eq '^golang\\.org/x/net v0\\.64\\.0 h1:' go.sum \\
+    && grep -Eq '^golang\\.org/x/crypto v0\\.60\\.0 h1:' go.sum \\
+    && cp go.sum /build/expected.sum
 RUN --network=none go build -mod=readonly -trimpath -buildvcs=false \\
     -ldflags '-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.77.0' \\
     -o /build/trivy ./cmd/trivy/ \\
-    && cmp go.mod /build/expected.mod \\
+    && cmp go.mod /build/expected.mod && cmp go.sum /build/expected.sum \\
     && go version -m /build/trivy > /build/buildinfo \\
     && grep -Eq '^/build/trivy:[[:space:]]+go1\\.27\\.5$' /build/buildinfo \\
     && grep -Eq '^[[:space:]]+dep[[:space:]]+golang\\.org/x/net[[:space:]]+v0\\.64\\.0[[:space:]]+h1:' /build/buildinfo \\
