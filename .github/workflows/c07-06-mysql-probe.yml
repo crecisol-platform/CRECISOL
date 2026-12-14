@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          fetch-depth: 8
+          fetch-depth: 9
           persist-credentials: false
       - name: Verify exact diagnostic delta and tracked source bytes
         id: scope
@@ -22,14 +22,14 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY_ID" = 1450414592
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = 581ac404efc3af56619dcbf9d7437f55d9892060
-          test "$(git rev-parse HEAD~3)" = 329a75c77e19537f219b410f4c72bbc40b04b50e
-          test "$(git rev-parse HEAD~7)" = 7da1e84e8d2e88b3784075faf91b0b90e349b9c1
-          test "$(git rev-parse HEAD:qa/c07_06_image_mysql_candidate.py)" = 8187cac64e831d136c265f51483d016fc988fc69
+          test "$(git rev-parse HEAD^1)" = 317b45b7d128932da533a51a0cd9e620304408a0
+          test "$(git rev-parse HEAD~4)" = 329a75c77e19537f219b410f4c72bbc40b04b50e
+          test "$(git rev-parse HEAD~8)" = 7da1e84e8d2e88b3784075faf91b0b90e349b9c1
+          test "$(git rev-parse HEAD:qa/c07_06_image_mysql_candidate.py)" = 5e136d8292f6b2d9d32dc6c2105d0e8768e914c8
           test "$(git rev-parse HEAD:qa/c07_06_image_mysql_probe.py)" = 136a34b7d9bf870630b620105986f2dde68b49a5
           test "$(git rev-parse HEAD:qa/c07_06_image_trivy_probe.py)" = bdca034a4d22c8906d6014e45129071fbecabdc7
           printf 'A\t.github/workflows/c07-06-mysql-probe.yml\nM\tqa/c07_06_image_mysql_candidate.py\nA\tqa/c07_06_image_mysql_probe.py\n' > "$RUNNER_TEMP/i03-mysql-expected"
-          git diff --name-status --no-renames HEAD~3 HEAD > "$RUNNER_TEMP/i03-mysql-actual"
+          git diff --name-status --no-renames HEAD~4 HEAD > "$RUNNER_TEMP/i03-mysql-actual"
           cmp "$RUNNER_TEMP/i03-mysql-expected" "$RUNNER_TEMP/i03-mysql-actual"
           python3 -B qa/c07_06_source_guard.py snapshot "$RUNNER_TEMP/i03-mysql-source.json"
       - name: Preflight and actual isolated build and scan

@@ -100,7 +100,7 @@ RUN --network=none go build -mod=readonly -trimpath -buildvcs=false -ldflags '-d
     && grep -Eq '^[[:space:]]+dep[[:space:]]+golang\\.org/x/sys[[:space:]]+v0\\.50\\.0[[:space:]]+h1:' /build/gosu-buildinfo \\
     && ! grep -Eq '^[[:space:]]+=>' /build/gosu-buildinfo
 FROM {MYSQL}
-RUN microdnf --disablerepo='*' --enablerepo=ol9_baseos_latest --setopt=gpgcheck=1 --setopt=install_weak_deps=0 install -y {pins} \\
+RUN microdnf --disablerepo='*' --enablerepo=ol9_baseos_latest --setopt=ol9_baseos_latest.gpgcheck=1 --setopt=install_weak_deps=0 install -y {pins} \\
     && {checks} \\
     && microdnf clean all
 # mysql-shell is removed only after host-side committed-source inventory succeeds.
@@ -176,7 +176,7 @@ def self_test():
     check('-X main.Version=1.20' in d and 'go tool nm /build/gosu' in d)
     for k,v in RPM_TARGETS.items():
         check(k+'-'+v+'.x86_64' in d and f" {k})\" = '{v}.x86_64'" in d)
-    check('--setopt=gpgcheck=1' in d and '--nogpgcheck' not in d and '--nodeps' not in d)
+    check('--setopt=ol9_baseos_latest.gpgcheck=1' in d and '--nogpgcheck' not in d and '--nodeps' not in d)
     check('rpm -e --test mysql-shell' in d and 'sha256sum -c /tmp/core.sha256' in d)
     check('RUN --network=none go build -mod=readonly' in d and 'GOSUMDB=sum.golang.org' in d)
     check('status="unapproved"' in d and 'go.tar.gz gosu.tar' in d and 'COPY --from=gosu-builder /build/gosu /usr/local/bin/gosu' in d)
