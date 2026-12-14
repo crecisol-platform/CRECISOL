@@ -497,36 +497,36 @@
     {
       "path": "qa/c07_06_image_fixture_contract.py",
       "category": "launch",
-      "line": 95,
+      "line": 96,
       "rule": "launch",
-      "blob": "80592b3cdcdab12ce1efa04b608acc222b1b9a84",
+      "blob": "8db509a7e2255e863f83f18a8d1f829abf6b7d5e",
       "disposition": "inert-source-text",
       "reason": "Expresión regular aplicada al texto de un fixture para contar exactamente un lanzamiento; no ejecuta el comando."
     },
     {
       "path": "qa/c07_06_image_fixture_contract.py",
       "category": "launch",
-      "line": 134,
+      "line": 135,
       "rule": "launch",
-      "blob": "80592b3cdcdab12ce1efa04b608acc222b1b9a84",
+      "blob": "8db509a7e2255e863f83f18a8d1f829abf6b7d5e",
       "disposition": "inert-source-text",
       "reason": "Expresión regular que identifica el prefijo literal de lanzamiento para generar mutaciones negativas de texto, sin invocar Docker."
     },
     {
       "path": "qa/c07_06_image_fixture_contract.py",
       "category": "config",
-      "line": 145,
+      "line": 146,
       "rule": "privileged",
-      "blob": "80592b3cdcdab12ce1efa04b608acc222b1b9a84",
+      "blob": "8db509a7e2255e863f83f18a8d1f829abf6b7d5e",
       "disposition": "inert-source-text",
       "reason": "Mutación de una cadena en memoria que inserta una opción prohibida; validate_fixture exige que el texto mutado falle."
     },
     {
       "path": "qa/c07_06_image_fixture_contract.py",
       "category": "config",
-      "line": 147,
+      "line": 148,
       "rule": "empty-root-password",
-      "blob": "80592b3cdcdab12ce1efa04b608acc222b1b9a84",
+      "blob": "8db509a7e2255e863f83f18a8d1f829abf6b7d5e",
       "disposition": "inert-source-text",
       "reason": "Mutación negativa de una cadena de opciones de credenciales en memoria; no se ejecuta el comando mutado."
     },
@@ -883,5 +883,35 @@
         "rule": "empty-root-password"
       }
     ]
+  },
+  "i03AbacRootFixtureRebind": {
+    "sourceRun": 49305269989,
+    "previousLedgerBlob": "dabfa308338ce56616d55d4d0523ec12c800cd8b",
+    "path": "qa/c07_06_image_fixture_contract.py",
+    "before": "80592b3cdcdab12ce1efa04b608acc222b1b9a84",
+    "after": "8db509a7e2255e863f83f18a8d1f829abf6b7d5e",
+    "records": [
+      {
+        "rule": "launch",
+        "oldLine": 95,
+        "newLine": 96
+      },
+      {
+        "rule": "launch",
+        "oldLine": 134,
+        "newLine": 135
+      },
+      {
+        "rule": "privileged",
+        "oldLine": 145,
+        "newLine": 146
+      },
+      {
+        "rule": "empty-root-password",
+        "oldLine": 147,
+        "newLine": 148
+      }
+    ],
+    "reason": "Una fila añadida a FIXTURES; las cuatro expresiones de detección inerte conservan texto idéntico. Ningún lanzamiento real queda aprobado por esta revisión."
   }
 }

@@ -16,6 +16,7 @@ REPO = 'crecisol-platform/CRECISOL'
 REPO_ID = '1450414592'
 BRANCH = 'feature/c07-06-i03-image-inventory'
 MODIFIED = (
+    'database/tests/c06_04_abac_mysql.sh',
     'qa/c07_06_sast_process.mjs',
     'database/tests/c06_06_exceptional_mysql.sh',
     'database/tests/c06_07_privacy_mysql.sh',
@@ -94,6 +95,7 @@ ADDED = (
 )
 EXPECTED = {**dict.fromkeys(MODIFIED, 'M'), **dict.fromkeys(ADDED, 'A')}
 PINS = {
+    'database/tests/c06_04_abac_mysql.sh': 'bae0e276e0a27889ae3ddecbdee3f2b6fc56e8cd',
     'database/tests/c06_06_exceptional_mysql.sh': 'e5ae0727ced15d0d40407c9062be9219e65f449f',
     'database/tests/c06_07_privacy_mysql.sh': 'c528a62d3138a517e9f485a0c0b77ef534f84e15',
     'database/tests/c06_08_scoped_query_mysql.sh': 'd332d17fc4f47ab0442d29248f6b72561d8bd58d',
@@ -114,7 +116,7 @@ PINS = {
     'database/tests/c04_11_offensive_sql.sh': '9d1a97e7de5b507ce107d14f3a3ec642c78b5eff',
     'database/tests/c05_02_invitation_atomic_smoke.sh': '3dfa1055a5ed7e2e5b44c33188ffa215fc6e8a3d',
     'database/tests/c07_06_fixture_root.sh': '0d2bc823ac535057f2db6003f4bf4ad0e153b1ce',
-    'qa/c07_06_image_fixture_contract.py': '80592b3cdcdab12ce1efa04b608acc222b1b9a84',
+    'qa/c07_06_image_fixture_contract.py': '8db509a7e2255e863f83f18a8d1f829abf6b7d5e',
 }
 
 
@@ -216,16 +218,16 @@ def verify(root, base, tree, expected, pins, env):
 
 
 def current():
-    need(len(EXPECTED) == 73 and len(PINS) == 21 and len(REGRESSION_PINS) == 19 and
+    need(len(EXPECTED) == 74 and len(PINS) == 22 and len(REGRESSION_PINS) == 19 and
          not set(PINS).intersection(REGRESSION_PINS), 'invalid exact scope manifest')
     paths = verify(ROOT, BASE, TREE, EXPECTED, {**PINS, **REGRESSION_PINS}, os.environ)
     from c07_06_source_guard import snapshot
     snapshot(ROOT)
     from c07_06_image_fixture_contract import FIXTURES, require_private_fixture
-    need(len(FIXTURES) == 19 and set(FIXTURES).issubset(PINS), 'fixture binding drift')
+    need(len(FIXTURES) == 20 and set(FIXTURES).issubset(PINS), 'fixture binding drift')
     for path in FIXTURES:
         require_private_fixture(ROOT, path, (ROOT / path).read_text(encoding='utf-8'))
-    print('PASS I03 exact successor scope: 73 paths, 19 private-root fixtures, pinned regression routes; historical replay separate', flush=True)
+    print('PASS I03 exact successor scope: 74 paths, 20 private-root fixtures, pinned regression routes; historical replay separate', flush=True)
     return paths
 
 

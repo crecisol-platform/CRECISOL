@@ -12,6 +12,7 @@ HELPER_BLOB = '0d2bc823ac535057f2db6003f4bf4ad0e153b1ce'
 IMAGE = 'mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902'
 # (container variable, socket bind, database env, root client call count)
 FIXTURES = {
+    'database/tests/c06_04_abac_mysql.sh': ('NAME', False, True, 2),
     'database/tests/c06_06_exceptional_mysql.sh': ('NAME', False, True, 2),
     'database/tests/c06_07_privacy_mysql.sh': ('NAME', False, True, 2),
     'database/tests/c06_08_scoped_query_mysql.sh': ('NAME', False, True, 2),

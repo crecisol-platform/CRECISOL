@@ -1,30 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_root.sh"
 NAME="crecisol-c06-abac-$$"
-PASSWORD="$(openssl rand -hex 24)"
-IMAGE='mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902'
-cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
+DB="crecisol_c05"
+IMAGE="mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902"
+cleanup() {
+  local status=$?
+  crecisol_qa_root_cleanup || status=1
+  exit "$status"
+}
 trap cleanup EXIT
-docker run --rm -d --name "$NAME" -p 127.0.0.1::3306 \
-  -e "MYSQL_ROOT_PASSWORD=$PASSWORD" -e MYSQL_DATABASE=crecisol_c05 "$IMAGE" >/dev/null
-ready=0
-for _ in $(seq 1 120); do
-  # The official image initializes using a temporary socket-only server.
-  # Do not accept that server as ready; wait for authenticated TCP and schema.
-  if docker exec -e "MYSQL_PWD=$PASSWORD" "$NAME" mysql --protocol=TCP -h127.0.0.1 -uroot -D crecisol_c05 -Nse "SELECT VERSION() LIKE '8.4.%'" 2>/dev/null | grep -qx 1; then
-    ready=1; break
-  fi
-  sleep 1
-done
-[[ "$ready" == 1 ]] || { docker logs "$NAME"; exit 1; }
+crecisol_qa_root_create "$NAME"
+docker run --rm -d --network none --name "$NAME" \
+  --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password \
+  -e MYSQL_DATABASE="$DB" "$IMAGE" >/dev/null
+crecisol_qa_root_prove
+NAME="$CRECISOL_QA_ROOT_ID"
 sql() {
-  docker exec -e "MYSQL_PWD=$PASSWORD" "$NAME" \
-    mysql --protocol=TCP -h127.0.0.1 -uroot -N -B -D crecisol_c05 -e "$1"
+  docker exec --user 0:0 "$NAME" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -N -B -D crecisol_c05 -e "$1"
 }
 apply() {
-  docker exec -i -e "MYSQL_PWD=$PASSWORD" "$NAME" mysql --protocol=TCP -h127.0.0.1 -uroot crecisol_c05 < "$1"
+  docker exec -i --user 0:0 "$NAME" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot crecisol_c05 < "$1"
 }
+version_match="$(sql "SELECT VERSION() LIKE '8.4.%'")"
+[[ "$version_match" == 1 ]]
 assert() {
   local actual
   actual="$(sql "$1")"
