@@ -1608,7 +1608,7 @@
       "evidence": [
         {
           "path": "qa/c07_06_image_run.py",
-          "blob": "42e244c93e343b98913ee20a8296938a62672f48",
+          "blob": "d3a59caa5f671b3b3540b767fd5bcf5d31de9d27",
           "group": "qa-fixture"
         },
         {
@@ -1834,5 +1834,13 @@
     "path": "qa/c07_06_image_successor_scope.py",
     "before": "664d8b6474d2dfcfbc957f0c2117c1907b657acc",
     "after": "f853fb3b24cc74acacccd5e064579191b0bd1956"
+  },
+  "i03ConfigReviewGateRebind": {
+    "previousLedgerBlob": "b54e5d657fbaa256892ed247c7ee9fafa382d890",
+    "sourceRun": 49223116831,
+    "path": "qa/c07_06_image_run.py",
+    "before": "42e244c93e343b98913ee20a8296938a62672f48",
+    "after": "d3a59caa5f671b3b3540b767fd5bcf5d31de9d27",
+    "reason": "Única modificación de condición final: también bloquea dictámenes históricos no reproducidos; no modifica ejecución ni permite exenciones. Nueva CI obligatoria."
   }
 }

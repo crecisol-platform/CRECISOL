@@ -9,49 +9,40 @@
   },
   "entries": [
     {
-      "path": "qa/c01_03_three_audits.py",
-      "category": "config",
-      "line": 64,
-      "rule": "empty-root-password",
-      "blob": "585b49a87cfba6b0669b746d53528d9f480e9c94",
-      "disposition": "inert-source-text",
-      "reason": "Aserción de texto sobre la configuración de laboratorio; no ejecuta el comando ni aprueba su configuración efectiva."
-    },
-    {
       "path": "qa/c03_04_infrastructure_audits.py",
       "category": "config",
       "line": 100,
       "rule": "host-network",
-      "blob": "82360e4f0c81da024fbd46b35c2cbda285aed8d9",
+      "blob": "3588301e9758455cfaf40172b01227ca4f3996d0",
       "disposition": "inert-source-text",
-      "reason": "Expresión regular que rechaza red host o publicación de puertos en el script inspeccionado."
+      "reason": "Expresión regular que rechaza red host o publicación de puertos en el script inspeccionado. Verificado nuevamente en la fuente actual: el literal participa solo en una comprobación o mutación de texto, no en el lanzamiento real."
     },
     {
       "path": "qa/c03_04_infrastructure_audits.py",
       "category": "config",
       "line": 145,
       "rule": "host-network",
-      "blob": "82360e4f0c81da024fbd46b35c2cbda285aed8d9",
+      "blob": "3588301e9758455cfaf40172b01227ca4f3996d0",
       "disposition": "inert-source-text",
-      "reason": "Mutación textual de una copia en memoria, entregada a invariant para exigir su rechazo."
+      "reason": "Mutación textual de una copia en memoria, entregada a invariant para exigir su rechazo. Verificado nuevamente en la fuente actual: el literal participa solo en una comprobación o mutación de texto, no en el lanzamiento real."
     },
     {
       "path": "qa/c03_10_integral_audits.py",
       "category": "config",
       "line": 79,
       "rule": "host-network",
-      "blob": "0b5c29670925293a06e8d494fae4f49a0644ffd2",
+      "blob": "91adddbcc94aac8a7eb86d2d5c77b494ec2818c1",
       "disposition": "inert-source-text",
-      "reason": "Mutación adversarial de texto en memoria, comprobada por invariant y no ejecutada."
+      "reason": "Mutación adversarial de texto en memoria, comprobada por invariant y no ejecutada. Verificado nuevamente en la fuente actual: el literal participa solo en una comprobación o mutación de texto, no en el lanzamiento real."
     },
     {
       "path": "qa/c04_01_mysql_startup_audits.py",
       "category": "config",
-      "line": 39,
+      "line": 41,
       "rule": "privileged",
-      "blob": "a66b74c0f5efe92514c1ffe9fecf7c257ca075e4",
+      "blob": "bc176b9f5eb11ddc0e8dedf6e534b42f16bcfb29",
       "disposition": "inert-source-text",
-      "reason": "Aserción negativa que exige ausencia de privilegios en el texto del script de laboratorio."
+      "reason": "Aserción negativa que exige ausencia de privilegios en el texto del script de laboratorio. Verificado nuevamente en la fuente actual: el literal participa solo en una comprobación o mutación de texto, no en el lanzamiento real."
     },
     {
       "path": "qa/c04_02_implementation_audits.py",
@@ -67,36 +58,9 @@
       "category": "config",
       "line": 105,
       "rule": "privileged",
-      "blob": "e62f75e8282390bd5a04a849f8de12e3f9271be4",
+      "blob": "856a6667866cc6fb68c1466846ceb49425007b44",
       "disposition": "inert-source-text",
-      "reason": "Comprobación negativa de texto del runner, no configuración de ejecución."
-    },
-    {
-      "path": "qa/c04_08_lifecycle_audits.py",
-      "category": "config",
-      "line": 101,
-      "rule": "empty-root-password",
-      "blob": "ab6483d3f644005f6516b2a0c2491e9e5e0c1427",
-      "disposition": "inert-source-text",
-      "reason": "Aserción histórica sobre el contenido del script; el lanzamiento real se mantiene pendiente."
-    },
-    {
-      "path": "qa/c04_10_artifact_audits.py",
-      "category": "config",
-      "line": 146,
-      "rule": "empty-root-password",
-      "blob": "bd3022b1b4126164f69aa7f08e8815e319d40b78",
-      "disposition": "inert-source-text",
-      "reason": "Aserción histórica sobre texto del fixture; no se admite como prueba de seguridad del lanzamiento."
-    },
-    {
-      "path": "qa/c04_11_offensive_audits.py",
-      "category": "config",
-      "line": 63,
-      "rule": "empty-root-password",
-      "blob": "a1415c5239420ce923bc53e937f569d314553608",
-      "disposition": "inert-source-text",
-      "reason": "Marcador requerido por comprobación estática del SQL fixture; no ejecuta este texto."
+      "reason": "Comprobación negativa de texto del runner, no configuración de ejecución. Verificado nuevamente en la fuente actual: el literal participa solo en una comprobación o mutación de texto, no en el lanzamiento real."
     },
     {
       "path": "qa/c07_03_i08_audit.py",
@@ -110,11 +74,11 @@
     {
       "path": "qa/test_c03_09_local_baseline.py",
       "category": "config",
-      "line": 45,
+      "line": 91,
       "rule": "docker-socket",
-      "blob": "11686c6de127b7403c93b20ba967586e74a4c3bf",
+      "blob": "d4ea4022120bd92a28305a1048c57bc384057d1b",
       "disposition": "inert-source-text",
-      "reason": "Aserción de igualdad de una cadena de entorno en una prueba de safe_env; no conecta al socket."
+      "reason": "Aserción de igualdad de una cadena de entorno en una prueba de safe_env; no conecta al socket. Verificado nuevamente en la fuente actual: el literal participa solo en una comprobación o mutación de texto, no en el lanzamiento real."
     },
     {
       "path": "qa/c07_06_image_config.py",
@@ -256,18 +220,18 @@
       "category": "launch",
       "line": 94,
       "rule": "launch",
-      "blob": "82360e4f0c81da024fbd46b35c2cbda285aed8d9",
+      "blob": "3588301e9758455cfaf40172b01227ca4f3996d0",
       "disposition": "inert-source-text",
-      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker. Verificado nuevamente en la fuente actual: el literal participa solo en una comprobación o mutación de texto, no en el lanzamiento real."
     },
     {
       "path": "qa/c03_04_infrastructure_audits.py",
       "category": "launch",
       "line": 100,
       "rule": "launch",
-      "blob": "82360e4f0c81da024fbd46b35c2cbda285aed8d9",
+      "blob": "3588301e9758455cfaf40172b01227ca4f3996d0",
       "disposition": "inert-source-text",
-      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker. Verificado nuevamente en la fuente actual: el literal participa solo en una comprobación o mutación de texto, no en el lanzamiento real."
     },
     {
       "path": "qa/c04_03_contracts_audits.py",
@@ -308,29 +272,29 @@
     {
       "path": "qa/c04_07_idempotency_audits.py",
       "category": "launch",
-      "line": 259,
+      "line": 261,
       "rule": "launch",
-      "blob": "e7ce6c3b253cf513042bd58f8ef609c985115cf0",
+      "blob": "436e7b83b6b6278a83a77e04a9009a68b98574fe",
       "disposition": "inert-source-text",
-      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker. Verificado nuevamente en la fuente actual: el literal participa solo en una comprobación o mutación de texto, no en el lanzamiento real."
     },
     {
       "path": "qa/c04_07_idempotency_audits.py",
       "category": "launch",
-      "line": 262,
+      "line": 264,
       "rule": "launch",
-      "blob": "e7ce6c3b253cf513042bd58f8ef609c985115cf0",
+      "blob": "436e7b83b6b6278a83a77e04a9009a68b98574fe",
       "disposition": "inert-source-text",
-      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker. Verificado nuevamente en la fuente actual: el literal participa solo en una comprobación o mutación de texto, no en el lanzamiento real."
     },
     {
       "path": "qa/c04_11_offensive_audits.py",
       "category": "launch",
-      "line": 111,
+      "line": 113,
       "rule": "launch",
-      "blob": "a1415c5239420ce923bc53e937f569d314553608",
+      "blob": "bcb3df22c4f20cbe6decbf8eb3cd67011731cefe",
       "disposition": "inert-source-text",
-      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+      "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker. Verificado nuevamente en la fuente actual: el literal participa solo en una comprobación o mutación de texto, no en el lanzamiento real."
     },
     {
       "path": "qa/test_c03_09_local_suite_contract.py",
@@ -479,11 +443,11 @@
     {
       "path": "qa/c05_02_invitations_audits.py",
       "category": "launch",
-      "line": 165,
+      "line": 167,
       "rule": "launch",
-      "blob": "7f1741264b134fc6a94318eba77468144a0819a6",
+      "blob": "0a5f394c353ea116d68f6d7d7ca4a440421acb5f",
       "disposition": "inert-source-text",
-      "reason": "Literal del diccionario GUARDS.sqltest; guard comprueba presencia en el texto SQL_TEST y las mutaciones negativas, no ejecuta esa cadena."
+      "reason": "Literal del diccionario GUARDS.sqltest; guard comprueba presencia en el texto SQL_TEST y las mutaciones negativas, no ejecuta esa cadena. Verificado nuevamente en la fuente actual: el literal participa solo en una comprobación o mutación de texto, no en el lanzamiento real."
     },
     {
       "path": "qa/c05_02_mailbox_bound_audits.py",
@@ -497,11 +461,11 @@
     {
       "path": "qa/c05_02_mysql_adapter_audits.py",
       "category": "launch",
-      "line": 117,
+      "line": 118,
       "rule": "launch",
-      "blob": "8f20b2ea4bf025616d599bdcd2aca11b73652821",
+      "blob": "fe0c9fe61d28ff0143d1db5d9022d1a402db47ff",
       "disposition": "inert-source-text",
-      "reason": "Literal del diccionario GUARDS.script; guard contrasta cada marcador con data[name], no usa la cadena como comando."
+      "reason": "Literal del diccionario GUARDS.script; guard contrasta cada marcador con data[name], no usa la cadena como comando. Verificado nuevamente en la fuente actual: el literal participa solo en una comprobación o mutación de texto, no en el lanzamiento real."
     },
     {
       "path": "qa/c05_02_signed_recipient_audits.py",
@@ -511,6 +475,78 @@
       "blob": "3ed0932fb0c5d80a41a76680e404af0ca20281fb",
       "disposition": "inert-source-text",
       "reason": "Literal del diccionario MARKERS para el script; invariants contrasta marcador en data[category] y las mutaciones, sin ejecutar el literal."
+    },
+    {
+      "path": "qa/test_c03_09_local_baseline.py",
+      "category": "config",
+      "line": 27,
+      "rule": "docker-socket",
+      "blob": "d4ea4022120bd92a28305a1048c57bc384057d1b",
+      "disposition": "inert-source-text",
+      "reason": "Literal de la lista de argumentos esperados; subprocess.run está sustituido por mock durante la prueba y se verifica igualdad de argumentos."
+    },
+    {
+      "path": "qa/test_c03_09_local_baseline.py",
+      "category": "config",
+      "line": 29,
+      "rule": "docker-socket",
+      "blob": "d4ea4022120bd92a28305a1048c57bc384057d1b",
+      "disposition": "inert-source-text",
+      "reason": "Literal de la lista de argumentos esperados de docker info; subprocess.run está sustituido por mock y no hay conexión real."
+    },
+    {
+      "path": "qa/c07_06_image_fixture_contract.py",
+      "category": "launch",
+      "line": 77,
+      "rule": "launch",
+      "blob": "b08f2ad631f0e2e4eda0e18170239e0ddf845ce9",
+      "disposition": "inert-source-text",
+      "reason": "Expresión regular aplicada al texto de un fixture para contar exactamente un lanzamiento; no ejecuta el comando."
+    },
+    {
+      "path": "qa/c07_06_image_fixture_contract.py",
+      "category": "launch",
+      "line": 116,
+      "rule": "launch",
+      "blob": "b08f2ad631f0e2e4eda0e18170239e0ddf845ce9",
+      "disposition": "inert-source-text",
+      "reason": "Expresión regular que identifica el prefijo literal de lanzamiento para generar mutaciones negativas de texto, sin invocar Docker."
+    },
+    {
+      "path": "qa/c07_06_image_fixture_contract.py",
+      "category": "config",
+      "line": 127,
+      "rule": "privileged",
+      "blob": "b08f2ad631f0e2e4eda0e18170239e0ddf845ce9",
+      "disposition": "inert-source-text",
+      "reason": "Mutación de una cadena en memoria que inserta una opción prohibida; validate_fixture exige que el texto mutado falle."
+    },
+    {
+      "path": "qa/c07_06_image_fixture_contract.py",
+      "category": "config",
+      "line": 129,
+      "rule": "empty-root-password",
+      "blob": "b08f2ad631f0e2e4eda0e18170239e0ddf845ce9",
+      "disposition": "inert-source-text",
+      "reason": "Mutación negativa de una cadena de opciones de credenciales en memoria; no se ejecuta el comando mutado."
+    },
+    {
+      "path": "qa/c07_06_image_mysql_credentials.py",
+      "category": "config",
+      "line": 211,
+      "rule": "empty-root-password",
+      "blob": "19b0030bc82eb0c5a2cf510a763fadc5bc2079f0",
+      "disposition": "inert-source-text",
+      "reason": "Lambda que muta una copia de inspect sintético con una variable prohibida; el oráculo debe rechazarla, no lanza un contenedor."
+    },
+    {
+      "path": "qa/c07_06_image_run.py",
+      "category": "config",
+      "line": 314,
+      "rule": "docker-socket",
+      "blob": "d3a59caa5f671b3b3540b767fd5bcf5d31de9d27",
+      "disposition": "inert-source-text",
+      "reason": "Aserción negativa sobre el plan de argumentos del escáner sintético; exige ausencia del montaje del socket y opciones de aislamiento."
     }
   ],
   "additionalSource": {
@@ -518,5 +554,265 @@
     "job": 150814195292,
     "commit": "1b4bfd696d32da115bb6a838fb33a18b554b1cee",
     "entries": 4
+  },
+  "currentReview": {
+    "sourceRun": 49223116525,
+    "job": 151429088760,
+    "sourceCommit": "9b3d5169c2d75ae572af4ff1f19e9131693a78a4",
+    "previousLedgerBlob": "0365a1c379589d0fdd7cd7620b17926a980285b8",
+    "priorMatched": 39,
+    "reviewed": 60,
+    "remaining": 68,
+    "notReproduced": 0,
+    "reason": "Reconciliación de 13 sitios reubicados o modificados y ocho nuevas expresiones inertes. Cuatro dictámenes no reproducidos se archivan fuera de entries. Ningún lanzamiento real ni vulnerabilidad se acepta como inerte.",
+    "rebinds": [
+      {
+        "before": {
+          "path": "qa/c03_04_infrastructure_audits.py",
+          "category": "config",
+          "line": 100,
+          "rule": "host-network",
+          "blob": "82360e4f0c81da024fbd46b35c2cbda285aed8d9",
+          "disposition": "inert-source-text",
+          "reason": "Expresión regular que rechaza red host o publicación de puertos en el script inspeccionado."
+        },
+        "after": {
+          "path": "qa/c03_04_infrastructure_audits.py",
+          "line": 100,
+          "blob": "3588301e9758455cfaf40172b01227ca4f3996d0"
+        }
+      },
+      {
+        "before": {
+          "path": "qa/c03_04_infrastructure_audits.py",
+          "category": "config",
+          "line": 145,
+          "rule": "host-network",
+          "blob": "82360e4f0c81da024fbd46b35c2cbda285aed8d9",
+          "disposition": "inert-source-text",
+          "reason": "Mutación textual de una copia en memoria, entregada a invariant para exigir su rechazo."
+        },
+        "after": {
+          "path": "qa/c03_04_infrastructure_audits.py",
+          "line": 145,
+          "blob": "3588301e9758455cfaf40172b01227ca4f3996d0"
+        }
+      },
+      {
+        "before": {
+          "path": "qa/c03_10_integral_audits.py",
+          "category": "config",
+          "line": 79,
+          "rule": "host-network",
+          "blob": "0b5c29670925293a06e8d494fae4f49a0644ffd2",
+          "disposition": "inert-source-text",
+          "reason": "Mutación adversarial de texto en memoria, comprobada por invariant y no ejecutada."
+        },
+        "after": {
+          "path": "qa/c03_10_integral_audits.py",
+          "line": 79,
+          "blob": "91adddbcc94aac8a7eb86d2d5c77b494ec2818c1"
+        }
+      },
+      {
+        "before": {
+          "path": "qa/c04_01_mysql_startup_audits.py",
+          "category": "config",
+          "line": 39,
+          "rule": "privileged",
+          "blob": "a66b74c0f5efe92514c1ffe9fecf7c257ca075e4",
+          "disposition": "inert-source-text",
+          "reason": "Aserción negativa que exige ausencia de privilegios en el texto del script de laboratorio."
+        },
+        "after": {
+          "path": "qa/c04_01_mysql_startup_audits.py",
+          "line": 41,
+          "blob": "bc176b9f5eb11ddc0e8dedf6e534b42f16bcfb29"
+        }
+      },
+      {
+        "before": {
+          "path": "qa/c04_02_preparation_audits.py",
+          "category": "config",
+          "line": 105,
+          "rule": "privileged",
+          "blob": "e62f75e8282390bd5a04a849f8de12e3f9271be4",
+          "disposition": "inert-source-text",
+          "reason": "Comprobación negativa de texto del runner, no configuración de ejecución."
+        },
+        "after": {
+          "path": "qa/c04_02_preparation_audits.py",
+          "line": 105,
+          "blob": "856a6667866cc6fb68c1466846ceb49425007b44"
+        }
+      },
+      {
+        "before": {
+          "path": "qa/test_c03_09_local_baseline.py",
+          "category": "config",
+          "line": 45,
+          "rule": "docker-socket",
+          "blob": "11686c6de127b7403c93b20ba967586e74a4c3bf",
+          "disposition": "inert-source-text",
+          "reason": "Aserción de igualdad de una cadena de entorno en una prueba de safe_env; no conecta al socket."
+        },
+        "after": {
+          "path": "qa/test_c03_09_local_baseline.py",
+          "line": 91,
+          "blob": "d4ea4022120bd92a28305a1048c57bc384057d1b"
+        }
+      },
+      {
+        "before": {
+          "path": "qa/c03_04_infrastructure_audits.py",
+          "category": "launch",
+          "line": 94,
+          "rule": "launch",
+          "blob": "82360e4f0c81da024fbd46b35c2cbda285aed8d9",
+          "disposition": "inert-source-text",
+          "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+        },
+        "after": {
+          "path": "qa/c03_04_infrastructure_audits.py",
+          "line": 94,
+          "blob": "3588301e9758455cfaf40172b01227ca4f3996d0"
+        }
+      },
+      {
+        "before": {
+          "path": "qa/c03_04_infrastructure_audits.py",
+          "category": "launch",
+          "line": 100,
+          "rule": "launch",
+          "blob": "82360e4f0c81da024fbd46b35c2cbda285aed8d9",
+          "disposition": "inert-source-text",
+          "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+        },
+        "after": {
+          "path": "qa/c03_04_infrastructure_audits.py",
+          "line": 100,
+          "blob": "3588301e9758455cfaf40172b01227ca4f3996d0"
+        }
+      },
+      {
+        "before": {
+          "path": "qa/c04_07_idempotency_audits.py",
+          "category": "launch",
+          "line": 259,
+          "rule": "launch",
+          "blob": "e7ce6c3b253cf513042bd58f8ef609c985115cf0",
+          "disposition": "inert-source-text",
+          "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+        },
+        "after": {
+          "path": "qa/c04_07_idempotency_audits.py",
+          "line": 261,
+          "blob": "436e7b83b6b6278a83a77e04a9009a68b98574fe"
+        }
+      },
+      {
+        "before": {
+          "path": "qa/c04_07_idempotency_audits.py",
+          "category": "launch",
+          "line": 262,
+          "rule": "launch",
+          "blob": "e7ce6c3b253cf513042bd58f8ef609c985115cf0",
+          "disposition": "inert-source-text",
+          "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+        },
+        "after": {
+          "path": "qa/c04_07_idempotency_audits.py",
+          "line": 264,
+          "blob": "436e7b83b6b6278a83a77e04a9009a68b98574fe"
+        }
+      },
+      {
+        "before": {
+          "path": "qa/c04_11_offensive_audits.py",
+          "category": "launch",
+          "line": 111,
+          "rule": "launch",
+          "blob": "a1415c5239420ce923bc53e937f569d314553608",
+          "disposition": "inert-source-text",
+          "reason": "Literal o expresión regular en una aserción de contenido de código/workflow; no invoca Docker."
+        },
+        "after": {
+          "path": "qa/c04_11_offensive_audits.py",
+          "line": 113,
+          "blob": "bcb3df22c4f20cbe6decbf8eb3cd67011731cefe"
+        }
+      },
+      {
+        "before": {
+          "path": "qa/c05_02_invitations_audits.py",
+          "category": "launch",
+          "line": 165,
+          "rule": "launch",
+          "blob": "7f1741264b134fc6a94318eba77468144a0819a6",
+          "disposition": "inert-source-text",
+          "reason": "Literal del diccionario GUARDS.sqltest; guard comprueba presencia en el texto SQL_TEST y las mutaciones negativas, no ejecuta esa cadena."
+        },
+        "after": {
+          "path": "qa/c05_02_invitations_audits.py",
+          "line": 167,
+          "blob": "0a5f394c353ea116d68f6d7d7ca4a440421acb5f"
+        }
+      },
+      {
+        "before": {
+          "path": "qa/c05_02_mysql_adapter_audits.py",
+          "category": "launch",
+          "line": 117,
+          "rule": "launch",
+          "blob": "8f20b2ea4bf025616d599bdcd2aca11b73652821",
+          "disposition": "inert-source-text",
+          "reason": "Literal del diccionario GUARDS.script; guard contrasta cada marcador con data[name], no usa la cadena como comando."
+        },
+        "after": {
+          "path": "qa/c05_02_mysql_adapter_audits.py",
+          "line": 118,
+          "blob": "fe0c9fe61d28ff0143d1db5d9022d1a402db47ff"
+        }
+      }
+    ],
+    "archived": [
+      {
+        "path": "qa/c01_03_three_audits.py",
+        "category": "config",
+        "line": 64,
+        "rule": "empty-root-password",
+        "blob": "585b49a87cfba6b0669b746d53528d9f480e9c94",
+        "disposition": "inert-source-text",
+        "reason": "Aserción de texto sobre la configuración de laboratorio; no ejecuta el comando ni aprueba su configuración efectiva."
+      },
+      {
+        "path": "qa/c04_08_lifecycle_audits.py",
+        "category": "config",
+        "line": 101,
+        "rule": "empty-root-password",
+        "blob": "ab6483d3f644005f6516b2a0c2491e9e5e0c1427",
+        "disposition": "inert-source-text",
+        "reason": "Aserción histórica sobre el contenido del script; el lanzamiento real se mantiene pendiente."
+      },
+      {
+        "path": "qa/c04_10_artifact_audits.py",
+        "category": "config",
+        "line": 146,
+        "rule": "empty-root-password",
+        "blob": "bd3022b1b4126164f69aa7f08e8815e319d40b78",
+        "disposition": "inert-source-text",
+        "reason": "Aserción histórica sobre texto del fixture; no se admite como prueba de seguridad del lanzamiento."
+      },
+      {
+        "path": "qa/c04_11_offensive_audits.py",
+        "category": "config",
+        "line": 63,
+        "rule": "empty-root-password",
+        "blob": "a1415c5239420ce923bc53e937f569d314553608",
+        "disposition": "inert-source-text",
+        "reason": "Marcador requerido por comprobación estática del SQL fixture; no ejecuta este texto."
+      }
+    ],
+    "previousEntriesCount": 56
   }
 }

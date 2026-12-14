@@ -263,7 +263,7 @@ def collect(root, work):
                 print('C07-06 I03 MySQL credential proof NO-GO ' + json.dumps({'reference':row['reference'], 'reason':'runtime-identity-authentication-or-cleanup-failed'}, sort_keys=True), flush=True)
     need(len(credential_proofs) == 2 and {p['reference'] for p in credential_proofs} == {MYSQL, MYSQL_CANDIDATE}, 'incomplete MySQL credential proof')
     need(not failures and len(all_results) == len(refs), 'incomplete actual image scan')
-    need(not findings and not unknown and not review['remaining'], 'untriaged image vulnerabilities or configuration candidates')
+    need(not findings and not unknown and not review['remaining'] and not review['notReproduced'], 'untriaged image vulnerabilities or configuration candidates or stale review')
     print('PASS C07-06 I03 image and configuration gate', flush=True)
 
 
