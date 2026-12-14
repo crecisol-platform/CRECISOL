@@ -41,6 +41,9 @@ RELAY_REVALIDATION_PATHS = INGRESS_REVALIDATION_PATHS | frozenset([
   "qa/c06_07_privacy_relay_tests.mjs",
 ])
 def require_exact(changed):
+    if "docs/c07/C07_06_I03_PREPARACION.md" in changed:
+        from c07_06_image_successor_scope import require_current_paths
+        return require_current_paths(changed)
     if "docs/c07/C07_06_I02_SAST.md" in changed:
         from c07_06_i02_regression_scope import require_current_paths
         return require_current_paths(changed)

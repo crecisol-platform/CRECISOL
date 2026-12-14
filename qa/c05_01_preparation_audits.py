@@ -168,7 +168,8 @@ def audit_c() -> None:
     tested = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     require(tested == sha, "Checkout commit and GitHub run SHA differ")
     successor = (ROOT / "docs/c07/C07_06_I02_SAST.md").is_file()
-    if successor:
+    successor_i03 = (ROOT / "docs/c07/C07_06_I03_PREPARACION.md").is_file()
+    if successor or successor_i03:
         from c07_06_i02_regression_scope import current_paths
         current_paths()
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
@@ -178,7 +179,8 @@ def audit_c() -> None:
         event = json.loads(event_path.read_text(encoding="utf-8"))
         pr = event.get("pull_request") or {}
         base, head = pr.get("base") or {}, pr.get("head") or {}
-        expected_head = ("feature/c07-06-i02-sast" if successor else
+        expected_head = ("feature/c07-06-i03-image-inventory" if successor_i03 else
+                         "feature/c07-06-i02-sast" if successor else
                          "feature/c05-01-preparacion-identidad-20261112")
         require(base.get("ref") == "dev" and head.get("ref") == expected_head,
                 "Unexpected PR base/head refs")

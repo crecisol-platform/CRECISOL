@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exact I03 successor scope; preserve I02 as historical evidence, never a current PASS."""
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,20 @@ REPO = 'crecisol-platform/CRECISOL'
 REPO_ID = '1450414592'
 BRANCH = 'feature/c07-06-i03-image-inventory'
 MODIFIED = (
+    'qa/c05_01_preparation_audits.py',
+    'qa/c06_02_role_model_audit.py',
+    'qa/c06_03_context_audits.py',
+    'qa/c06_04_abac_audits.py',
+    'qa/c06_05_stepup_audits.py',
+    'qa/c06_06_exceptional_scope.py',
+    'qa/c06_07_privacy_audits.py',
+    'qa/c06_07_privacy_scope.py',
+    'qa/c06_08_query_scope.py',
+    'qa/c06_09_delivery_scope.py',
+    'qa/c06_10_offensive_scope.py',
+    'qa/c06_11_delegated_role_scope.py',
+    'qa/c07_03_i13_scope.py',
+    'qa/c07_06_i02_regression_scope.py',
     '.github/workflows/c01-07-regression.yml',
     '.github/workflows/c03-07-outbox.yml',
     '.github/workflows/c05-02-invitations.yml',
@@ -86,6 +101,26 @@ PINS = {
     'database/tests/c05_02_invitation_atomic_smoke.sh': '3dfa1055a5ed7e2e5b44c33188ffa215fc6e8a3d',
     'database/tests/c07_06_fixture_root.sh': 'd81f26f129c08ae41d6550e90ea4c7c23df4eb13',
     'qa/c07_06_image_fixture_contract.py': 'b08f2ad631f0e2e4eda0e18170239e0ddf845ce9',
+}
+
+
+# Exact reviewed routing successors; historical I02 is replayed at its immutable tree.
+REGRESSION_PINS = {
+    'qa/c05_01_preparation_audits.py': '164a8e77ea2b970b4e2e14da6213840a28c98dd8',
+    'qa/c06_02_role_model_audit.py': '073a84a3a50ab394e5302eba178f791e9ee8884c',
+    'qa/c06_03_context_audits.py': '36beffdfa3d8a5c62f9aca0fc160bd4fb2b7b213',
+    'qa/c06_04_abac_audits.py': '32fed037ad9735a95d91706db54d459deb69e4c1',
+    'qa/c06_05_stepup_audits.py': 'd5337c9d398821c532573dcbe9ac57b622b28082',
+    'qa/c06_06_exceptional_scope.py': 'a7f574c3dee30e7c55fcb77fda70e6e4ca7b9a50',
+    'qa/c06_07_privacy_audits.py': '4fad808d53534bc5aba7638867ba1a70c7b9135a',
+    'qa/c06_07_privacy_scope.py': '0e674ae3e47fd05e1486c32328e440f5385b0531',
+    'qa/c06_08_query_scope.py': '8d1c96d887aa61834a4e4ff349750dd223385cdb',
+    'qa/c06_09_delivery_scope.py': 'b3e263eaa03e725d91aefef351959ced32b10096',
+    'qa/c06_10_offensive_scope.py': 'ae63c07135b9ec0d519c3343a77b3fb3f9a834f4',
+    'qa/c06_11_delegated_role_scope.py': 'a823cb82fb6c6d21aca59ce7a089c77d256b57b4',
+    'qa/c07_03_i13_scope.py': '94967b574f6ba6fb4392512f0122513bddcd0c57',
+    'qa/c07_06_i02_regression_scope.py': 'e055e2c254a4a9f8ec3bc7a69ba1689d8377c78b',
+    '.github/workflows/c05-02-invitations.yml': '470968ae5ac6a701d6eb45a929d351461065e58c',
 }
 
 
@@ -163,18 +198,33 @@ def verify(root, base, tree, expected, pins, env):
 
 
 def current():
-    need(len(EXPECTED) == 50 and len(PINS) == 16, 'invalid exact scope manifest')
-    paths = verify(ROOT, BASE, TREE, EXPECTED, PINS, os.environ)
+    need(len(EXPECTED) == 64 and len(PINS) == 16 and len(REGRESSION_PINS) == 15 and
+         not set(PINS).intersection(REGRESSION_PINS), 'invalid exact scope manifest')
+    paths = verify(ROOT, BASE, TREE, EXPECTED, {**PINS, **REGRESSION_PINS}, os.environ)
+    from c07_06_source_guard import snapshot
+    snapshot(ROOT)
     from c07_06_image_fixture_contract import FIXTURES, require_private_fixture
     need(len(FIXTURES) == 14 and set(FIXTURES).issubset(PINS), 'fixture binding drift')
     for path in FIXTURES:
         require_private_fixture(ROOT, path, (ROOT / path).read_text(encoding='utf-8'))
-    print('PASS I03 exact successor scope: 50 paths, 14 private-root fixtures, historical I02 source preserved', flush=True)
+    print('PASS I03 exact successor scope: 64 paths, 14 private-root fixtures, pinned regression routes; historical replay separate', flush=True)
+    return paths
+
+
+def require_current_paths(paths):
+    need(len(paths) == len(EXPECTED) and set(paths) == set(EXPECTED), 'exact I03 caller paths')
+    verified = current()
+    need(len(verified) == len(paths) and set(verified) == set(paths), 'I03 caller/current scope mismatch')
     return paths
 
 
 def replay_i02():
     current()
+    _replay_i02_tree()
+
+
+@lru_cache(maxsize=1)
+def _replay_i02_tree():
     # Run the original exact I02 guard at its approved integrated tree, not with a relaxed pin.
     # This is historical evidence only. The caller must separately scan current HEAD.
     with tempfile.TemporaryDirectory(prefix='crecisol-i03-i02-') as tmp:
@@ -274,6 +324,28 @@ def self_test():
         git(root, 'reset', '--hard', head)
         git(root, 'checkout', '--detach', candidate)
         reject(env={**env, 'GITHUB_SHA': candidate})
+    from unittest.mock import patch
+    caller = sorted(EXPECTED)
+    with patch(__name__ + '.current', return_value=caller) as verified:
+        need(require_current_paths(caller) == caller and verified.call_count == 1, 'valid caller rejected')
+        count += 1
+        for bad in (caller[:-1], caller + [caller[0]], caller + ['backend/src/unreviewed.cs'],
+                    caller + ['database/migrations/unreviewed.sql'], []):
+            try:
+                require_current_paths(bad)
+            except AssertionError:
+                count += 1
+            else:
+                raise AssertionError('unsafe caller accepted')
+        need(verified.call_count == 1, 'invalid caller reached expensive verification')
+        count += 1
+    with patch(__name__ + '.current', return_value=caller[:-1]):
+        try:
+            require_current_paths(caller)
+        except AssertionError:
+            count += 1
+        else:
+            raise AssertionError('unverified caller accepted')
     print(f'PASS I03 successor scope: {count} controls over real synthetic Git merge and adversarial inputs')
 
 

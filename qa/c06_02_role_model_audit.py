@@ -67,6 +67,9 @@ def scope():
     changed = subprocess.check_output(
         ["git", "diff", "--name-only", *spec], cwd=ROOT, text=True).splitlines()
     # Explicit sequential successor: preserve every other historical audit.
+    if "docs/c07/C07_06_I03_PREPARACION.md" in changed:
+        from c07_06_image_successor_scope import require_current_paths
+        return require_current_paths(changed)
     if "docs/c07/C07_06_I02_SAST.md" in changed:
         from c07_06_i02_regression_scope import require_current_paths
         return require_current_paths(changed)

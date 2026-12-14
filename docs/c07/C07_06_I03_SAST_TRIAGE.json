@@ -139,7 +139,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_01_preparation_audits.py con argumento literal source, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/c05_01_preparation_audits.py",
-        "blob": "56b8f2699a723be708448c2c640e5c9e8862b573",
+        "blob": "164a8e77ea2b970b4e2e14da6213840a28c98dd8",
         "args": [
           "source"
         ]
@@ -211,7 +211,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_01_preparation_audits.py con argumento literal source, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/c05_01_preparation_audits.py",
-        "blob": "56b8f2699a723be708448c2c640e5c9e8862b573",
+        "blob": "164a8e77ea2b970b4e2e14da6213840a28c98dd8",
         "args": [
           "source"
         ]
@@ -283,7 +283,7 @@
       "reason": "Invocación revisada: subprocess.run usa sys.executable y ruta literal qa/c05_01_preparation_audits.py con argumento literal source, cwd=ROOT y check=True; no shell ni argumentos de entrada externa. Es ejecución deliberada de QA versionado, no garantía de seguridad del script hijo. Se invalida ante cambio del invocador o del hijo.",
       "dependency": {
         "path": "qa/c05_01_preparation_audits.py",
-        "blob": "56b8f2699a723be708448c2c640e5c9e8862b573",
+        "blob": "164a8e77ea2b970b4e2e14da6213840a28c98dd8",
         "args": [
           "source"
         ]
@@ -1527,13 +1527,13 @@
     {
       "rule": "dangerous-subprocess-use-audit",
       "path": "qa/c07_06_i02_regression_scope.py",
-      "line": 278,
-      "end": 279,
+      "line": 296,
+      "end": 297,
       "severity": "ERROR",
       "group": "qa-fixture",
-      "blob": "7b3203f46efe7d29625a3b634746a30b36362993",
+      "blob": "e055e2c254a4a9f8ec3bc7a69ba1689d8377c78b",
       "disposition": "reviewed-nonissue",
-      "reason": "Correctivo de replay: únicamente tres tuplas candidato/merge/árbol/ruta autorizadas en ROOT, BASE fijo, identidad de checkout y ruta regular dentro de worktree, modo Git y hash de bytes verificados antes de lanzar. Fixture fuera de ROOT restringido a dos rutas de ensayo. Intérprete y modo C fijos, timeout y limpieza. Nueva localización tras transformación exacta del candidato; exige reproducción real.",
+      "reason": "Correctivo de replay: únicamente tres tuplas candidato/merge/árbol/ruta autorizadas en ROOT, BASE fijo, identidad de checkout y ruta regular dentro de worktree, modo Git y hash de bytes verificados antes de lanzar. Fixture fuera de ROOT restringido a dos rutas de ensayo. Intérprete y modo C fijos, timeout y limpieza. Nueva localización tras transformación exacta del candidato; exige reproducción real. Ruta de proceso original preservada literalmente; el alcance I03 se valida separadamente y exige nueva reproducción real.",
       "reviewKind": "bounded-process",
       "evidence": [
         {
@@ -1571,15 +1571,15 @@
       "rule": "dangerous-subprocess-use-audit",
       "severity": "ERROR",
       "path": "qa/c07_06_image_successor_scope.py",
-      "line": 191,
-      "end": 192,
-      "blob": "1bd16618b36d771b19e8ec594cdf9d38424f31b0",
-      "reason": "Replay de dos scripts literales del árbol histórico fijo, checkout temporal validado, intérprete fijo, sin shell, modo literal y timeout 360 segundos; el SAST actual sigue siendo obligatorio.",
+      "line": 241,
+      "end": 242,
+      "blob": "b5c8fb6e6c0426f966cc8fd549d205d2ab946e6e",
+      "reason": "Replay de dos scripts literales del árbol histórico fijo, checkout temporal validado, intérprete fijo, sin shell, modo literal y timeout 360 segundos; el SAST actual sigue siendo obligatorio. Ruta de proceso original preservada literalmente; el alcance I03 se valida separadamente y exige nueva reproducción real.",
       "reviewKind": "bounded-process",
       "evidence": [
         {
           "path": "qa/c07_06_i02_regression_scope.py",
-          "blob": "7b3203f46efe7d29625a3b634746a30b36362993",
+          "blob": "e055e2c254a4a9f8ec3bc7a69ba1689d8377c78b",
           "group": "qa-fixture"
         },
         {
@@ -1753,5 +1753,38 @@
     },
     "reason": "Dictamen individual para inyección de comandos dentro de QA controlada. No exime vulnerabilidades del hijo, herramientas, imágenes, credenciales, configuración o producto. Nueva CI debe reproducir resultados y validar alcance; sin certificación anticipada."
   },
-  "i03Predecessor": "9646da56affb94581529bd3dd62e7856c5d076c5"
+  "i03Predecessor": "9646da56affb94581529bd3dd62e7856c5d076c5",
+  "i03RegressionRouteRebind": {
+    "previousLedgerBlob": "656fcb5e502252401ea760dbb2776263299a2e36",
+    "sourceRun": 49203845725,
+    "reason": "Reubicación exacta de dos llamadas preexistentes y cuatro dependencias por enrutamiento de alcance. No aprueba hallazgos nuevos ni equivale a nuevo SAST.",
+    "bindings": [
+      {
+        "path": "qa/c07_06_i02_regression_scope.py",
+        "before": {
+          "line": 278,
+          "end": 279,
+          "blob": "7b3203f46efe7d29625a3b634746a30b36362993"
+        },
+        "after": {
+          "line": 296,
+          "end": 297,
+          "blob": "e055e2c254a4a9f8ec3bc7a69ba1689d8377c78b"
+        }
+      },
+      {
+        "path": "qa/c07_06_image_successor_scope.py",
+        "before": {
+          "line": 191,
+          "end": 192,
+          "blob": "1bd16618b36d771b19e8ec594cdf9d38424f31b0"
+        },
+        "after": {
+          "line": 241,
+          "end": 242,
+          "blob": "b5c8fb6e6c0426f966cc8fd549d205d2ab946e6e"
+        }
+      }
+    ]
+  }
 }
