@@ -6,16 +6,15 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_ro
 
 CONTAINER="crecisol-c03-07-$RANDOM"
 DB="crecisol_c03_07_test"
-SOCKET_DIR="$(mktemp -d)"
-chmod 777 "$SOCKET_DIR"
 
 cleanup() {
   local status=$?
   crecisol_qa_root_cleanup restore-socket-owner || status=1
-  rm -rf -- "$SOCKET_DIR" || status=1
+  crecisol_qa_socket_cleanup || status=1
   exit "$status"
 }
 trap cleanup EXIT
+crecisol_qa_socket_create
 crecisol_qa_root_create "$CONTAINER"
 sql() {
   docker exec --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -u root --batch --skip-column-names -D "$DB" -e "$1"

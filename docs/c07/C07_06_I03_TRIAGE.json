@@ -497,36 +497,36 @@
     {
       "path": "qa/c07_06_image_fixture_contract.py",
       "category": "launch",
-      "line": 82,
+      "line": 95,
       "rule": "launch",
-      "blob": "a6696aff3d2dc7bcca936d1fa7c06a67f3f07a7a",
+      "blob": "80592b3cdcdab12ce1efa04b608acc222b1b9a84",
       "disposition": "inert-source-text",
       "reason": "Expresión regular aplicada al texto de un fixture para contar exactamente un lanzamiento; no ejecuta el comando."
     },
     {
       "path": "qa/c07_06_image_fixture_contract.py",
       "category": "launch",
-      "line": 121,
+      "line": 134,
       "rule": "launch",
-      "blob": "a6696aff3d2dc7bcca936d1fa7c06a67f3f07a7a",
+      "blob": "80592b3cdcdab12ce1efa04b608acc222b1b9a84",
       "disposition": "inert-source-text",
       "reason": "Expresión regular que identifica el prefijo literal de lanzamiento para generar mutaciones negativas de texto, sin invocar Docker."
     },
     {
       "path": "qa/c07_06_image_fixture_contract.py",
       "category": "config",
-      "line": 132,
+      "line": 145,
       "rule": "privileged",
-      "blob": "a6696aff3d2dc7bcca936d1fa7c06a67f3f07a7a",
+      "blob": "80592b3cdcdab12ce1efa04b608acc222b1b9a84",
       "disposition": "inert-source-text",
       "reason": "Mutación de una cadena en memoria que inserta una opción prohibida; validate_fixture exige que el texto mutado falle."
     },
     {
       "path": "qa/c07_06_image_fixture_contract.py",
       "category": "config",
-      "line": 134,
+      "line": 147,
       "rule": "empty-root-password",
-      "blob": "a6696aff3d2dc7bcca936d1fa7c06a67f3f07a7a",
+      "blob": "80592b3cdcdab12ce1efa04b608acc222b1b9a84",
       "disposition": "inert-source-text",
       "reason": "Mutación negativa de una cadena de opciones de credenciales en memoria; no se ejecuta el comando mutado."
     },
@@ -852,5 +852,36 @@
     "before": "0a11d3440cebe9aaa58de6b57756dee36cb8342b",
     "after": "a6696aff3d2dc7bcca936d1fa7c06a67f3f07a7a",
     "reason": "Únicamente cambia la huella fijada del helper de ciclo de vida; las cuatro expresiones inertes revisadas conservan texto y localización. No se aprueba ningún lanzamiento ni excepción de CVE."
+  },
+  "i03PrivateSocketRebind": {
+    "sourceRun": 49292959064,
+    "previousLedgerBlob": "cca139c8719a892c55ce8d81ab0fcf3d4dab9ce1",
+    "reason": "Cuatro expresiones léxicas inertes del contrato conservadas literalmente; se actualizan línea y blob tras exigir el ciclo de vida privado del socket. No exime lanzamientos ni CVE.",
+    "records": [
+      {
+        "path": "qa/c07_06_image_fixture_contract.py",
+        "oldLine": 82,
+        "newLine": 95,
+        "rule": "launch"
+      },
+      {
+        "path": "qa/c07_06_image_fixture_contract.py",
+        "oldLine": 121,
+        "newLine": 134,
+        "rule": "launch"
+      },
+      {
+        "path": "qa/c07_06_image_fixture_contract.py",
+        "oldLine": 132,
+        "newLine": 145,
+        "rule": "privileged"
+      },
+      {
+        "path": "qa/c07_06_image_fixture_contract.py",
+        "oldLine": 134,
+        "newLine": 147,
+        "rule": "empty-root-password"
+      }
+    ]
   }
 }

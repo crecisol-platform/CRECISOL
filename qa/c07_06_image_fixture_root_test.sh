@@ -38,9 +38,7 @@ assert fresh-password test "$(cat "$CRECISOL_QA_ROOT_DIR/password")" != "$first"
 unset first
 fake_id=$(printf 'a%.0s' {1..64})
 state=$(mktemp /tmp/crecisol-root-test.XXXXXXXXXXXX)
-socket_fixture=$(mktemp -d /tmp/crecisol-root-socket.XXXXXXXXXXXX)
-SOCKET_DIR=''
-trap 'rm -f -- "$state"; rmdir -- "$socket_fixture"; if [ -n "$CRECISOL_QA_ROOT_DIR" ]; then crecisol_qa_root_destroy || :; fi' EXIT
+trap 'rm -f -- "$state"; if [ -n "$CRECISOL_QA_ROOT_DIR" ]; then crecisol_qa_root_destroy || :; fi; crecisol_qa_socket_cleanup || :' EXIT
 printf '%s\n' "$fake_id" > "$CRECISOL_QA_ROOT_DIR/cid"
 CRECISOL_QA_ROOT_LAUNCH_ATTEMPTED=1
 scenario=normal
@@ -112,7 +110,7 @@ reject mismatched-cid crecisol_qa_root_prove
 printf '%s\n' "$fake_id" > "$CRECISOL_QA_ROOT_DIR/cid"
 assert proof crecisol_qa_root_prove
 assert verified-id test "$CRECISOL_QA_ROOT_ID" = "$fake_id"
-SOCKET_DIR=$socket_fixture
+assert create-private-socket crecisol_qa_socket_create
 for scenario in wrong-socket missing-socket; do reject "reject-$scenario" crecisol_qa_root_prove; done
 scenario=normal
 assert socket-proof crecisol_qa_root_prove
@@ -133,4 +131,48 @@ old=$CRECISOL_QA_ROOT_DIR
 reject cleanup-unsafe-socket crecisol_qa_root_cleanup restore-socket-owner
 assert removed-unsafe-owned test "$(cat "$state")" = removed
 assert no-residual-unsafe-private-files test ! -e "$old"
+assert cleanup-private-socket crecisol_qa_socket_cleanup
+assert initial-socket-cleanup crecisol_qa_socket_cleanup
+reject invalid-create-arity crecisol_qa_socket_create invalid
+assert create-socket crecisol_qa_socket_create
+parent=$CRECISOL_QA_SOCKET_PARENT; child=$SOCKET_DIR
+assert valid-socket crecisol_qa_socket_valid
+assert parent-mode test "$(stat -c %a "$parent")" = 700
+assert child-mode test "$(stat -c %a "$child")" = 777
+assert parent-owner test -O "$parent"
+reject duplicate-socket-create crecisol_qa_socket_create
+reject invalid-cleanup-arity crecisol_qa_socket_cleanup invalid
+CRECISOL_QA_ROOT_DIR=fixture-live
+reject cleanup-live-fixture crecisol_qa_socket_cleanup
+assert live-keeps-dir test -d "$child"
+CRECISOL_QA_ROOT_DIR=''
+chmod 755 "$parent"
+reject permissive-parent crecisol_qa_socket_valid
+reject cleanup-permissive-parent crecisol_qa_socket_cleanup
+chmod 700 "$parent"
+SOCKET_DIR="$parent/other"
+reject wrong-child crecisol_qa_socket_valid
+reject cleanup-wrong-child crecisol_qa_socket_cleanup
+SOCKET_DIR=$child
+rmdir "$child"
+foreign=$(mktemp -d)
+printf 'sentinel\n' > "$foreign/keep"
+ln -s "$foreign" "$child"
+reject linked-child crecisol_qa_socket_valid
+reject cleanup-linked-child crecisol_qa_socket_cleanup
+assert foreign-preserved test -f "$foreign/keep"
+rm "$child"
+mkdir -m 777 "$child"
+ln -s "$foreign" "$child/inner-link"
+assert cleanup-owned-socket crecisol_qa_socket_cleanup
+assert foreign-still-preserved test -f "$foreign/keep"
+assert parent-removed test ! -e "$parent"
+assert socket-reset test -z "$CRECISOL_QA_SOCKET_PARENT$SOCKET_DIR"
+assert recreate-socket crecisol_qa_socket_create
+assert fresh-parent test "$CRECISOL_QA_SOCKET_PARENT" != "$parent"
+parent=$CRECISOL_QA_SOCKET_PARENT
+rmdir "$SOCKET_DIR"
+assert cleanup-missing-child crecisol_qa_socket_cleanup
+assert missing-child-parent-removed test ! -e "$parent"
+rm "$foreign/keep"; rmdir "$foreign"
 printf 'TOTAL %s controls\n' "$count"

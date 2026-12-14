@@ -99,10 +99,10 @@ PINS = {
     'database/tests/c06_09_delivery_mysql.sh': 'f9ebe052f064ff235dc60e7adeadd12e9ded0125',
     'database/tests/c06_10_offensive_mysql.sh': 'ddac42e297a80ec85f0ca8c47d7050a665a1b91e',
     'database/tests/c01_03_mysql_smoke.sh': 'da1380bab3e6f099a1fdd6d2c4d0398363f9ceb1',
-    'database/tests/c01_04_api_mysql_smoke.sh': '869c64aabf390fec27ed282eb20f645806e79d12',
-    'database/tests/c03_04_revision_reader_smoke.sh': '8d92cd065fdf0250c9f1a94e038fb074ab26b474',
-    'database/tests/c03_07_outbox_mysql_smoke.sh': '88d2db0584cd35940a646804b038d2225e235f21',
-    'qa/c01_07_real_stack.sh': '8be0c27f8c5f090dbbbc5de4066d1ce164d8e170',
+    'database/tests/c01_04_api_mysql_smoke.sh': '78d5b5d24823663c35d7d5e056507c79fa1331fa',
+    'database/tests/c03_04_revision_reader_smoke.sh': '2dd4e467267badd4ac54b3eb6e06c45e03de8fa7',
+    'database/tests/c03_07_outbox_mysql_smoke.sh': 'fc158feb5c83861e24841210397e157b43fb7f5e',
+    'qa/c01_07_real_stack.sh': '5f8ec78f999477f595c8048d949c683ab142fe69',
     'database/tests/c04_02_application_schema_smoke.sh': '986b8c4cd82dc9e83c2ff0dad9575de52f0e539c',
     'database/tests/c04_02_shared_integrity_smoke.sh': '9a54ad222ccd148e41392968659305c67a66d103',
     'database/tests/c04_07_idempotency_smoke.sh': '8e2ca4c8b9beccb899029fe898846cf0a21bb045',
@@ -112,8 +112,8 @@ PINS = {
     'database/tests/c04_10_isolation_smoke.sh': '348bfe8cbe307d44554b5ddf830ae7bf5f826a45',
     'database/tests/c04_11_offensive_sql.sh': '9d1a97e7de5b507ce107d14f3a3ec642c78b5eff',
     'database/tests/c05_02_invitation_atomic_smoke.sh': '3dfa1055a5ed7e2e5b44c33188ffa215fc6e8a3d',
-    'database/tests/c07_06_fixture_root.sh': 'd5ebdea1b2062747abe9902586aa2d1390948096',
-    'qa/c07_06_image_fixture_contract.py': 'a6696aff3d2dc7bcca936d1fa7c06a67f3f07a7a',
+    'database/tests/c07_06_fixture_root.sh': '0d2bc823ac535057f2db6003f4bf4ad0e153b1ce',
+    'qa/c07_06_image_fixture_contract.py': '80592b3cdcdab12ce1efa04b608acc222b1b9a84',
 }
 
 

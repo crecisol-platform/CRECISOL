@@ -5,8 +5,6 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_ro
 
 CONTAINER="crecisol-c01-04-$RANDOM"
 DB="crecisol_c01_04_test"
-SOCKET_DIR="$(mktemp -d)"
-chmod 777 "$SOCKET_DIR"
 API_PID=""
 ZERO="00000000000000000000000000000000"
 TENANT="22222222222222222222222222222222"
@@ -15,10 +13,11 @@ cleanup() {
   local status=$?
   if [ -n "$API_PID" ]; then kill "$API_PID" 2>/dev/null || true; wait "$API_PID" 2>/dev/null || true; fi
   crecisol_qa_root_cleanup restore-socket-owner || status=1
-  rm -rf -- "$SOCKET_DIR" || status=1
+  crecisol_qa_socket_cleanup || status=1
   exit "$status"
 }
 trap cleanup EXIT
+crecisol_qa_socket_create
 crecisol_qa_root_create "$CONTAINER"
 
 root_sql() {

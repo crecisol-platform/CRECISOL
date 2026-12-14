@@ -8,7 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = 'database/tests/c07_06_fixture_root.sh'
-HELPER_BLOB = 'd5ebdea1b2062747abe9902586aa2d1390948096'
+HELPER_BLOB = '0d2bc823ac535057f2db6003f4bf4ad0e153b1ce'
 IMAGE = 'mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902'
 # (container variable, socket bind, database env, root client call count)
 FIXTURES = {
@@ -76,6 +76,19 @@ def validate_fixture(path, body):
     cleanup_call = 'crecisol_qa_root_cleanup' + (' restore-socket-owner' if socket else '') + ' || status=1'
     need(cleanup_call in cleanup[0] and body.count('crecisol_qa_root_cleanup') == 1 and
          re.search(r'\bdocker\s+rm\b', body) is None, 'cleanup must delegate to owned ID')
+    if socket:
+        socket_setup = line_at('crecisol_qa_socket_create')
+        need(trapped < socket_setup < created and body.count('crecisol_qa_socket_create') == 1,
+             'private socket must be created after trap and before root fixture')
+        socket_cleanup = 'crecisol_qa_socket_cleanup || status=1'
+        need(cleanup[0].count(socket_cleanup) == 1 and body.count('crecisol_qa_socket_cleanup') == 1 and
+             cleanup[0].index(cleanup_call) < cleanup[0].index(socket_cleanup),
+             'socket cleanup must follow owned container cleanup')
+        need(re.search(r'(?m)^\s*(?:export\s+)?SOCKET_DIR\s*=', body) is None,
+             'fixture must not override private socket directory')
+    else:
+        need('crecisol_qa_socket_create' not in body and 'crecisol_qa_socket_cleanup' not in body,
+             'unexpected socket lifecycle')
     need('MYSQL_ALLOW_EMPTY_PASSWORD' not in body and 'MYSQL_RANDOM_ROOT_PASSWORD' not in body and
          re.search(r'\bMYSQL_ROOT_PASSWORD=', body) is None, 'unsafe root credential')
     flat = body.replace('\\\n', ' ')
@@ -137,6 +150,17 @@ def self_test(root):
             (CLIENT, '--no-defaults'),
         )
         mutations += ((body, body + '\ndocker exec -e MYSQL_PWD=x '+name+' mysql -uroot -e "SELECT 1"\n'),)
+        if socket:
+            mutations += (
+                ('crecisol_qa_socket_create\n', ''),
+                ('crecisol_qa_socket_create\n', 'crecisol_qa_socket_create\ncrecisol_qa_socket_create\n'),
+                ('trap cleanup EXIT\ncrecisol_qa_socket_create', 'crecisol_qa_socket_create\ntrap cleanup EXIT'),
+                ('crecisol_qa_socket_cleanup || status=1', 'true'),
+                ('crecisol_qa_socket_cleanup || status=1', 'crecisol_qa_socket_cleanup || status=1\n  crecisol_qa_socket_cleanup || status=1'),
+                ('trap cleanup EXIT', 'SOCKET_DIR="foreign"\ntrap cleanup EXIT'),
+                ('crecisol_qa_root_cleanup restore-socket-owner || status=1\n  crecisol_qa_socket_cleanup || status=1',
+                 'crecisol_qa_socket_cleanup || status=1\n  crecisol_qa_root_cleanup restore-socket-owner || status=1'),
+            )
         for old, new in mutations:
             need(old in body, 'mutation anchor absent: '+path)
             try:

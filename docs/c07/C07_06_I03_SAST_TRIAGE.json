@@ -1573,7 +1573,7 @@
       "path": "qa/c07_06_image_successor_scope.py",
       "line": 257,
       "end": 258,
-      "blob": "b3a4aeb02d43e0e724adfed65f6a83851e6cdb97",
+      "blob": "56cdc150ceef408f75df574c18830939e96d9f96",
       "reason": "Replay de dos scripts literales del árbol histórico fijo, checkout temporal validado, intérprete fijo, sin shell, modo literal y timeout 360 segundos; el SAST actual sigue siendo obligatorio. Ruta de proceso original preservada literalmente; el alcance I03 se valida separadamente y exige nueva reproducción real.",
       "reviewKind": "bounded-process",
       "evidence": [
@@ -1874,5 +1874,13 @@
     "before": "dbc8eb41fe98a78cdf7f8c25851dc59bf40d0e73",
     "after": "b3a4aeb02d43e0e724adfed65f6a83851e6cdb97",
     "reason": "Actualización exacta de dos pines; llamada histórica de proceso conserva texto y línea. Nueva evidencia SAST obligatoria; no aprueba hallazgos nuevos."
+  },
+  "i03PrivateSocketRebind": {
+    "sourceRun": 49292959316,
+    "previousLedgerBlob": "7a26d61a4b08f2156c7f909850328b694cddd153",
+    "path": "qa/c07_06_image_successor_scope.py",
+    "before": "b3a4aeb02d43e0e724adfed65f6a83851e6cdb97",
+    "after": "56cdc150ceef408f75df574c18830939e96d9f96",
+    "reason": "Se actualizan exclusivamente seis pines de fuente; expresión histórica de proceso preservada literalmente y en su línea. No se exonera ningún nuevo hallazgo. Nueva CI obligatoria."
   }
 }

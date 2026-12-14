@@ -6,6 +6,7 @@ CRECISOL_QA_ROOT_NAME=''
 CRECISOL_QA_ROOT_ID=''
 CRECISOL_QA_ROOT_LAUNCH_ATTEMPTED=0
 CRECISOL_QA_ROOT_LABEL='io.crecisol.qa.fixture-root'
+CRECISOL_QA_SOCKET_PARENT='' SOCKET_DIR=''
 
 crecisol_qa_root_dir_valid() {
   local dir=${CRECISOL_QA_ROOT_DIR:-}
@@ -102,12 +103,52 @@ crecisol_qa_root_owned() {
   printf '%s\n' "$id"
 }
 
+# The bind-mounted child can be writable by the MySQL image UID without
+# allowing other host users to traverse its owner-only parent.
+crecisol_qa_socket_parent_valid() {
+  local parent=${CRECISOL_QA_SOCKET_PARENT:-}
+  [[ "$parent" =~ ^/tmp/crecisol-qa-socket\.[a-zA-Z0-9]{12}$ ]] &&
+    [ -d "$parent" ] && [ ! -L "$parent" ] && [ -O "$parent" ] &&
+    [ "$(/usr/bin/stat -c %a -- "$parent")" = 700 ] &&
+    [ "$SOCKET_DIR" = "$parent/mysql" ]
+}
+
+crecisol_qa_socket_valid() {
+  crecisol_qa_socket_parent_valid && [ -d "$SOCKET_DIR" ] && [ ! -L "$SOCKET_DIR" ] &&
+    [ "$(/usr/bin/realpath -e -- "$SOCKET_DIR")" = "$SOCKET_DIR" ]
+}
+
+crecisol_qa_socket_create() {
+  [ "$#" -eq 0 ] && [ -z "$CRECISOL_QA_SOCKET_PARENT" ] && [ -z "$SOCKET_DIR" ] || return 1
+  CRECISOL_QA_SOCKET_PARENT=$(umask 077; /usr/bin/mktemp -d /tmp/crecisol-qa-socket.XXXXXXXXXXXX) || return 1
+  SOCKET_DIR="$CRECISOL_QA_SOCKET_PARENT/mysql"
+  if ! crecisol_qa_socket_parent_valid || ! /usr/bin/mkdir -m 777 -- "$SOCKET_DIR" || ! crecisol_qa_socket_valid; then
+    crecisol_qa_socket_cleanup || :
+    return 1
+  fi
+}
+
+crecisol_qa_socket_cleanup() {
+  [ "$#" -eq 0 ] && [ -z "$CRECISOL_QA_ROOT_DIR" ] || return 1
+  if [ -z "$CRECISOL_QA_SOCKET_PARENT" ]; then
+    [ -z "$SOCKET_DIR" ]
+    return
+  fi
+  crecisol_qa_socket_parent_valid || return 1
+  if [ -e "$SOCKET_DIR" ] || [ -L "$SOCKET_DIR" ]; then
+    crecisol_qa_socket_valid || return 1
+    /usr/bin/rm -rf --one-file-system -- "$SOCKET_DIR" || return 1
+  fi
+  /usr/bin/rmdir -- "$CRECISOL_QA_SOCKET_PARENT" || return 1
+  CRECISOL_QA_SOCKET_PARENT='' SOCKET_DIR=''
+}
+
 crecisol_qa_root_runtime_policy() {
   [ "$#" -eq 1 ] && [[ "$1" =~ ^[a-f0-9]{64}$ ]] || return 1
   local id=$1 identity namespaces options mounts kind dest writable source extra
   local credential_count=0 data_count=0 socket_count=0 expected_socket='' wanted_socket=0
   if [ -n "${SOCKET_DIR:-}" ]; then
-    [ -d "$SOCKET_DIR" ] && [ ! -L "$SOCKET_DIR" ] || return 1
+    crecisol_qa_socket_valid || return 1
     expected_socket=$(/usr/bin/realpath -e -- "$SOCKET_DIR") || return 1
     wanted_socket=1
   fi
