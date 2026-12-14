@@ -81,10 +81,10 @@ def history():
         current = git("rev-parse", "HEAD:" + path)
         if (path == "qa/c07_03_i13_scope.py" and original != current and
                 (ROOT / "docs/c07/C07_06_I02_SAST.md").is_file()):
-            from c07_06_i02_regression_scope import BASE as successor_base, current_paths
+            from c07_06_i02_regression_scope import BASE as successor_base, historical_i02_paths
             need(git("rev-parse", successor_base + ":" + path) == original,
                  "I13 original auditor differs from approved successor baseline")
-            need(path in current_paths(), "I13 bounded XML successor not verified")
+            need(path in historical_i02_paths(), "I13 bounded XML successor not verified")
         else:
             need(original == current, "I13 audit drift requires explicit review " + path)
     if len(commits) > 1:

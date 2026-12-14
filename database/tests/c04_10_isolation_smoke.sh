@@ -2,6 +2,7 @@
 # CRECISOL C04-10 isolated real MySQL 8.4 fixture: keys/jobs/media/exports.
 # NEVER use a production DB, user, connection string, object store or worker.
 set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_root.sh"
 IMAGE="mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902"
 NAME="crecisol-c04-10-$RANDOM-$$"
 DB="c04_10_disposable"
@@ -9,10 +10,11 @@ PASSWORD="$(openssl rand -hex 24)"
 TMP="$(mktemp -d)"
 PASS=0
 NEGATIVE=0
-cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$TMP"; }
+cleanup() { local status=$?; crecisol_qa_root_cleanup || status=1; rm -rf -- "$TMP" || status=1; exit "$status"; }
 trap cleanup EXIT
+crecisol_qa_root_create "$NAME"
 root_sql() {
- docker exec "$NAME" mysql -uroot -N -B -D "$DB" -e "$1"
+ docker exec --user 0:0 "$NAME" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -N -B -D "$DB" -e "$1"
 }
 runner_sql() {
  local user="$1"; shift
@@ -79,7 +81,11 @@ B_SECOND_JOB="$(g32 103)"
 
 if [ -n "${GITHUB_ACTIONS:-}" ]; then printf '::add-mask::%s\n' "$PASSWORD"; fi
 docker run --rm -d --network none --name "$NAME" \
-  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes "$IMAGE" >/dev/null
+  --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password "$IMAGE" >/dev/null
+crecisol_qa_root_prove
+NAME="$CRECISOL_QA_ROOT_ID"
 boot=0
 ready=0
 for _ in $(seq 1 120); do
@@ -88,16 +94,16 @@ for _ in $(seq 1 120); do
   boot=1
  fi
  if [ "$boot" -eq 1 ] &&
-    docker exec "$NAME" mysql -uroot -N -B -e "SELECT 1" >/dev/null 2>&1; then
+    docker exec --user 0:0 "$NAME" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -N -B -e "SELECT 1" >/dev/null 2>&1; then
   ready=1; break
  fi
  sleep 1
 done
 if [ "$ready" -ne 1 ]; then echo 'FAIL C04-10 disposable MySQL start'; exit 1; fi
-case "$(docker exec "$NAME" mysql -uroot -N -B -e "SELECT VERSION()")" in
+case "$(docker exec --user 0:0 "$NAME" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -N -B -e "SELECT VERSION()")" in
  8.4.*) ;; *) echo 'FAIL C04-10 MySQL 8.4 required' >&2; exit 1 ;;
 esac
-docker exec -i "$NAME" mysql -uroot < database/tests/c04_10_isolation_fixture.sql
+docker exec -i --user 0:0 "$NAME" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot < database/tests/c04_10_isolation_fixture.sql
 
 root_sql "INSERT INTO tenants VALUES('$A','active',1),('$B','active',1);
 INSERT INTO branches VALUES

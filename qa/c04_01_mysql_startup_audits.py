@@ -5,6 +5,7 @@ This does not implement or certify tenant storage. MySQL smoke must execute
 separately and publish a same-run proof for audit C.
 """
 from pathlib import Path
+from c07_06_image_fixture_contract import require_private_fixture
 import os
 import re
 import sys
@@ -21,7 +22,7 @@ REQUIRED = (
     'if [ "$init_done" -eq 1 ]',
     'root_sql "SELECT 1"',
     'sleep 1',
-    'docker rm -f "$CONTAINER"',
+    'crecisol_qa_root_cleanup restore-socket-owner || status=1',
     '[ -S "$SOCKET_DIR/mysqld.sock" ]',
     "GRANT SELECT ON",
     "UPDATE brand_revisions SET name='illegal'",
@@ -30,6 +31,7 @@ def need(ok: bool, msg: str) -> None:
     if not ok: raise AssertionError(msg)
 
 def validate(text: str) -> None:
+    require_private_fixture(ROOT, 'database/tests/c01_04_api_mysql_smoke.sh', text)
     for s in REQUIRED:
         need(s in text, "Missing MySQL fail-closed safety contract: " + s)
     need(text.count('root_sql "SELECT 1"') == 2,

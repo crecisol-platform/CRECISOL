@@ -45,6 +45,54 @@ def ingress_privacy():
     need(ingress<platform<callback<cache<exception<host,"identity ingress cache must survive early rejection and downstream error resets")
     need('context.Response.Headers.CacheControl = "no-store";' in program,"public cache baseline removed")
     need("C06-07 ingress " in read("qa/c05_operational_flow_e2e.mjs"),"real ingress regression matrix missing")
+def verify_wire_connection(e2e, successor):
+    direct = "inspectPrivacyResponse(operation,response.statusCode"
+    proxy = "target: `http://127.0.0.1:${proxyPort}`"
+    need(direct in e2e and e2e.count(proxy) == 2, "wire oracle not connected")
+    if successor:
+        start = ('  if (!preview && !focus) privacyRelay = await startPrivacyRelay(apiPort, (...args) => {\n'
+                 '    if (c06Privacy) inspectPrivacyResponse(...args);\n'
+                 '    factorReplacementCapture.observe(...args);\n'
+                 '  });\n'
+                 '  const proxyPort = privacyRelay?.port ?? apiPort;')
+        finish = ('  if (privacyRelay) await privacyRelay.finish();\n'
+                  '  if (c06Privacy) reportPrivacyResponses();')
+        direct_call = "if (c06Privacy) inspectPrivacyResponse(operation,response.statusCode,text,response.headers['cache-control'],extra);"
+        need(e2e.count(start) == e2e.count(finish) == e2e.count(direct_call) == 1 and
+             e2e.index(direct_call) < e2e.index(start) < e2e.index(proxy) < e2e.rindex(proxy) < e2e.index(finish),
+             "I03 direct/relay/coverage routing drift")
+        need(e2e.count('startPrivacyRelay(apiPort,') == 1 and
+             e2e.count('reportPrivacyResponses();') == 1 and
+             e2e.count('await privacyRelay.finish();') == 1,
+             "I03 duplicate relay or coverage path")
+    else:
+        need("startPrivacyRelay(apiPort, inspectPrivacyResponse)" in e2e and
+             "await privacyRelay.finish(); reportPrivacyResponses();" in e2e, "wire oracle not connected")
+
+
+def wire_connection_self_test(e2e):
+    verify_wire_connection(e2e, True)
+    mutations = (
+        ("if (c06Privacy) inspectPrivacyResponse(operation,response.statusCode", "if (false) inspectPrivacyResponse(operation,response.statusCode"),
+        ("if (!preview && !focus) privacyRelay = await startPrivacyRelay", "if (preview) privacyRelay = await startPrivacyRelay"),
+        ("if (c06Privacy) inspectPrivacyResponse(...args);", "if (false) inspectPrivacyResponse(...args);"),
+        ("    factorReplacementCapture.observe(...args);", "    // removed capture"),
+        ("const proxyPort = privacyRelay?.port ?? apiPort;", "const proxyPort = apiPort;"),
+        ("target: `http://127.0.0.1:${proxyPort}`", "target: `http://127.0.0.1:${apiPort}`"),
+        ("if (privacyRelay) await privacyRelay.finish();", "if (privacyRelay) await privacyRelay.close();"),
+        ("if (c06Privacy) reportPrivacyResponses();", "reportPrivacyResponses();"),
+        ("if (c06Privacy) reportPrivacyResponses();", "if (c06Privacy) reportPrivacyResponses(); reportPrivacyResponses();"),
+    )
+    for old, new in mutations:
+        need(old in e2e, "wire mutation anchor missing")
+        try:
+            verify_wire_connection(e2e.replace(old, new, 1), True)
+        except AssertionError:
+            continue
+        raise AssertionError("C06-07 wire mutation accepted")
+    print(f"PASS C06-07 I03 wire routing: {len(mutations)} negative source controls")
+
+
 def boundary():
     ingress_privacy()
     module=read("backend/src/Crecisol.Api/Modules/Identity/OperationalIdentityModule.cs")
@@ -62,10 +110,10 @@ def boundary():
     e2e=read("qa/c05_operational_flow_e2e.mjs")
     relay=read("qa/c06_07_privacy_relay.mjs")
     oracle=read("qa/c06_07_privacy_response_checks.mjs")
-    need("inspectPrivacyResponse(operation,response.statusCode" in e2e and
-         "startPrivacyRelay(apiPort, inspectPrivacyResponse)" in e2e and
-         e2e.count("target: `http://127.0.0.1:${proxyPort}`")==2 and
-         "await privacyRelay.finish(); reportPrivacyResponses();" in e2e,"wire oracle not connected")
+    successor = (ROOT / "docs/c07/C07_06_I03_PREPARACION.md").is_file()
+    verify_wire_connection(e2e, successor)
+    if successor:
+        wire_connection_self_test(e2e)
     for marker in ("hostname:'127.0.0.1'", "server.listen(0,'127.0.0.1'", "incoming.pipe(upstream)",
                    "response.complete", "response.rawHeaders", "outgoing.end(body)", "setTimeout(fail,deadlineMs)",
                    "size>maxBytes", "fatal:true", "inspect(op,response.statusCode,raw"):
@@ -76,7 +124,7 @@ def boundary():
          read(".github/workflows/c06-07-privacy-minimization.yml"),"relay tests not connected")
 def architecture():
     changed=scope(); boundary(); catalog()
-    end= "3789224e49f3183563a7f8491a3b3101f161a6a1" if any(p in changed for p in ("docs/c06/C06_08_ESPECIFICACION.md","docs/c06/C06_09_ESPECIFICACION.md","docs/c06/C06_10_ESPECIFICACION.md","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md","docs/c07/C07_06_I02_SAST.md")) else "HEAD"
+    end= "3789224e49f3183563a7f8491a3b3101f161a6a1" if any(p in changed for p in ("docs/c06/C06_08_ESPECIFICACION.md","docs/c06/C06_09_ESPECIFICACION.md","docs/c06/C06_10_ESPECIFICACION.md","docs/c06/C06_11_DELEGACION_EFECTIVA_DISENO_Y_POLITICA.md","docs/c07/C07_06_I02_SAST.md","docs/c07/C07_06_I03_PREPARACION.md")) else "HEAD"
     need(subprocess.run(["git","merge-base","--is-ancestor",end,"HEAD"],cwd=ROOT).returncode==0,"privacy baseline not ancestral")
     for p in ("frontend/","backend/src/Crecisol.Domain/","backend/src/Crecisol.Infrastructure/","backend/src/Crecisol.CredentialSecurity/"):
         need(not git("diff","--name-only",BASE,end,"--",p),"unapproved existing layer change "+p)

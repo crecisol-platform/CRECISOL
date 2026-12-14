@@ -3,14 +3,16 @@
 # Pure CI fixture. No production credentials, ports, external networks,
 # schema migration or real provisioning; container and temp files cleaned.
 set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_root.sh"
 IMAGE="mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902"
 CONTAINER="crecisol-c04-07-ci-$RANDOM-$$"
 DB="c04_07_disposable"
 TMP="$(mktemp -d)"
 PASS=0
 DENIED=0
-cleanup() { docker rm -f "$CONTAINER" >/dev/null 2>&1 || true; rm -rf "$TMP"; }
+cleanup() { local status=$?; crecisol_qa_root_cleanup || status=1; rm -rf -- "$TMP" || status=1; exit "$status"; }
 trap cleanup EXIT
+crecisol_qa_root_create "$CONTAINER"
 
 A="11111111111111111111111111111111"
 TEN_A="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
@@ -25,7 +27,7 @@ if [ -n "${GITHUB_ACTIONS:-}" ]; then
   printf '::add-mask::%s\n' "$CI_PASSWORD"
 fi
 root_sql() {
-  docker exec "$CONTAINER" mysql -uroot --batch --skip-column-names -D "$DB" -e "$1"
+  docker exec --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot --batch --skip-column-names -D "$DB" -e "$1"
 }
 runner_sql() {
   docker exec -e MYSQL_PWD="$CI_PASSWORD" "$CONTAINER" \
@@ -90,7 +92,11 @@ denied() {
 }
 
 docker run --rm -d --network none --name "$CONTAINER" \
-  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE="$DB" "$IMAGE" >/dev/null
+  --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password -e MYSQL_DATABASE="$DB" "$IMAGE" >/dev/null
+crecisol_qa_root_prove
+CONTAINER="$CRECISOL_QA_ROOT_ID"
 boot=0
 ready=0
 for _ in $(seq 1 120); do
@@ -108,7 +114,7 @@ if [ "$ready" -ne 1 ]; then echo 'FAIL C04-07 MySQL bootstrap' >&2; exit 1; fi
 case "$(root_sql 'SELECT VERSION()')" in 8.4.*) ;; *) echo 'FAIL requires MySQL 8.4' >&2; exit 1 ;; esac
 eq "real MySQL transaction isolation enabled" "REPEATABLE-READ" \
   "$(root_sql 'SELECT @@transaction_isolation')"
-docker exec -i "$CONTAINER" mysql -uroot -D "$DB" \
+docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -D "$DB" \
   < database/tests/c04_07_idempotent_fixture.sql
 
 eq "two independent InnoDB tables" "2" "$(root_sql \

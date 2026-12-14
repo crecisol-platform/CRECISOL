@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
+from c07_06_image_fixture_contract import FIXTURES, require_private_fixture
 import re
 import sys
 from zipfile import ZipFile
@@ -195,8 +196,13 @@ def audit_b() -> None:
             "safety guard mutation undetected: " + guard)
     for script in SQL_TESTS:
         body = (DB / script).read_text()
-        req("trap cleanup EXIT" in body and "docker rm -f" in body,
-            "MySQL fixture missing destroy-on-exit: " + script)
+        if 'database/tests/' + script in FIXTURES:
+            require_private_fixture(ROOT, 'database/tests/' + script, body)
+        else:
+            # Only the distinct loopback reader is outside the fourteen private-root fixtures.
+            req(script == "c04_02_backend_reader_smoke.sh", "unexpected unmigrated SQL fixture: " + script)
+            req("trap cleanup EXIT" in body and "docker rm -f" in body,
+                "MySQL fixture missing destroy-on-exit: " + script)
         req("mysql:8.4@sha256:" in body,
             "MySQL 8.4 must be digest pinned: " + script)
         if script != "c04_02_backend_reader_smoke.sh":

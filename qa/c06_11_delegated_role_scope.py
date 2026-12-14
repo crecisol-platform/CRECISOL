@@ -112,6 +112,9 @@ def verify_successor_context_mutations(client):
 
 
 def require_exact(paths):
+    if "docs/c07/C07_06_I03_PREPARACION.md" in paths:
+        from c07_06_image_successor_scope import require_current_paths
+        return require_current_paths(paths)
     if "docs/c07/C07_06_I02_SAST.md" in paths:
         from c07_06_i02_regression_scope import require_current_paths
         return require_current_paths(paths)

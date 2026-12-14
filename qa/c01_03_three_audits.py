@@ -61,8 +61,11 @@ def audit_b():
         require(label in script, "Absent security negative: " + label)
     require("--network none" in script and "docker exec" in script,
             "DB test must be isolated and use local socket")
-    require("MYSQL_ALLOW_EMPTY_PASSWORD=yes" in script and "--network none" in script,
-            "Ephemeral empty password may be used only with network disabled")
+    require("MYSQL_ALLOW_EMPTY_PASSWORD" not in script and
+            "MYSQL_ROOT_HOST=localhost" in script and
+            "MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password" in script and
+            "crecisol_qa_root_prove" in script and "--network none" in script,
+            "Fixture must authenticate root from a private file with no network")
     for dangerous in ("--publish ", "-p 3306", "hostinger.com", "crecisol.com:",
                       "mysql://", "DROP DATABASE", "curl ", "wget ", "docker push",
                       "solqaryn/Solqaryn"):

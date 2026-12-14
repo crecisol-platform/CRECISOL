@@ -21,6 +21,7 @@ import { verifySha1EnrollmentQr } from './c05_totp_qr_checks.mjs';
 import { verifyExceptionalAccess } from './c06_06_exceptional_access_checks.mjs';
 import { inspectPrivacyResponse, reportPrivacyResponses } from './c06_07_privacy_response_checks.mjs';
 import { startPrivacyRelay } from './c06_07_privacy_relay.mjs';
+import { createFactorReplacementCapture } from './c07_06_factor_replacement_capture.mjs';
 import { verifyScopedQueries, verifyBrowserScopedPages } from './c06_08_query_checks.mjs';
 import { verifyDeliveryBoundary, verifyPrivateReference } from './c06_09_delivery_checks.mjs';
 import { verifyAuthorizationMatrix, verifySameTenantObjects, verifyBrowserDenial } from './c06_10_offensive_checks.mjs';
@@ -66,6 +67,7 @@ const notices = [];
 const confidential = [rootPassword, appPassword, ...Object.values(keys)];
 let apiLogs = '', uiLogs = '', browser, assertions = 0;
 let privacyRelay;
+const factorReplacementCapture = createFactorReplacementCapture();
 async function drainPrivacyRelay() { if (privacyRelay) await privacyRelay.drain(); }
 const A = '00000000000000000000000000000001';
 const B = '00000000000000000000000000000002';
@@ -311,7 +313,12 @@ try {
       }
     }
   }
-  if (c06Privacy) privacyRelay = await startPrivacyRelay(apiPort, inspectPrivacyResponse);
+  // Full browser flows use the existing transparent wire relay. Privacy
+  // coverage is still attributed only to the explicitly enabled C06 audit.
+  if (!preview && !focus) privacyRelay = await startPrivacyRelay(apiPort, (...args) => {
+    if (c06Privacy) inspectPrivacyResponse(...args);
+    factorReplacementCapture.observe(...args);
+  });
   const proxyPort = privacyRelay?.port ?? apiPort;
   const proxyPath = path.join(root, '.cache', `c05-proxy-${process.pid}.json`);
   writeFileSync(proxyPath, JSON.stringify({
@@ -915,12 +922,16 @@ try {
   await page.getByRole('button', { name: 'Reemplazar segundo factor', exact: true }).click();
   await page.getByLabel('Contraseña para reemplazar MFA').fill(password);
   await page.getByLabel('Código actual o respaldo MFA').fill(backupCodes.pop());
-  const factorReplacement = page.waitForResponse(r => r.url().endsWith('/factor/replace') && r.request().method() === 'POST')
-    .then(async r => ({ status: r.status(), challenge: r.status() === 200 ? (await r.json()).challenge : undefined }));
-  const [replacementStart] = await Promise.all([
+  // Capture the exact upstream bytes before Chromium can discard the body
+  // on navigation. The browser status must agree; no replay or mocked route.
+  factorReplacementCapture.arm();
+  const factorReplacement = page.waitForResponse(r => r.url() === `http://127.0.0.1:${uiPort}/api/v1/identity/factor/replace` && r.request().method() === 'POST');
+  const [replacementResponse] = await Promise.all([
     factorReplacement,
     page.getByRole('button', { name: 'Reemplazar factor MFA', exact: true }).click()
   ]);
+  await drainPrivacyRelay();
+  const replacementStart = factorReplacementCapture.take(replacementResponse.status());
   check(replacementStart.status === 200, 'Angular factor replacement requires password plus a current one-use factor');
   const replacementChallenge = replacementStart.challenge;
   confidential.push(replacementChallenge);
@@ -1028,7 +1039,8 @@ try {
   }
   }
   await browser.close(); browser = undefined;
-  if (c06Privacy) { await privacyRelay.finish(); reportPrivacyResponses(); }
+  if (privacyRelay) await privacyRelay.finish();
+  if (c06Privacy) reportPrivacyResponses();
   for (const p of children.reverse()) { p.kill(); }
   await delay(1500);
   if (c06Queries) {
@@ -1080,6 +1092,7 @@ try {
   console.error(`State: assertions=${assertions}; API alive=${children[1]?.exitCode === null}; Angular tail=${uiLogs.slice(-400).replace(/\x1b\[[0-9;]*m/g, '')}`);
   process.exitCode = 1;
 } finally {
+  factorReplacementCapture.clear();
   if (browser) await browser.close();
   if (privacyRelay) await privacyRelay.close();
   for (const p of children) { if (p.exitCode === null) p.kill(); }

@@ -24,6 +24,9 @@ on:
       - '.github/workflows/c07-02-design.yml'
       - 'database/tests/c06_11_owner_ceiling_storage_fixture.sh'
       - 'database/tests/c04_07_idempotency_smoke.sh'
+      - 'database/tests/c05_02_invitation_atomic_smoke.sh'
+      - 'qa/c07_06_image_successor_scope.py'
+      - 'qa/c07_06_image_fixture_contract.py'
       - 'qa/c07_02_design_audit.py'
       - 'qa/c07_03_i13_scope.py'
       - 'qa/c07_03_i37_mysql_readiness.py'
@@ -56,6 +59,7 @@ on:
       - 'qa/c07_06_sast_report.mjs'
       - 'qa/c07_06_sast_triage.mjs'
       - 'docs/c07/C07_06_I02_TRIAGE.json'
+      - 'docs/c07/C07_06_I03_SAST_TRIAGE.json'
       - '.github/workflows/c05-institutional-ui-audits.yml'
       - '.github/workflows/c05-01-preparation.yml'
       - 'qa/c07_06_sast_native.py'
@@ -85,6 +89,9 @@ on:
       - '.github/workflows/c07-02-design.yml'
       - 'database/tests/c06_11_owner_ceiling_storage_fixture.sh'
       - 'database/tests/c04_07_idempotency_smoke.sh'
+      - 'database/tests/c05_02_invitation_atomic_smoke.sh'
+      - 'qa/c07_06_image_successor_scope.py'
+      - 'qa/c07_06_image_fixture_contract.py'
       - 'qa/c07_02_design_audit.py'
       - 'qa/c07_03_i13_scope.py'
       - 'qa/c07_03_i37_mysql_readiness.py'
@@ -117,6 +124,7 @@ on:
       - 'qa/c07_06_sast_report.mjs'
       - 'qa/c07_06_sast_triage.mjs'
       - 'docs/c07/C07_06_I02_TRIAGE.json'
+      - 'docs/c07/C07_06_I03_SAST_TRIAGE.json'
       - '.github/workflows/c05-institutional-ui-audits.yml'
       - '.github/workflows/c05-01-preparation.yml'
       - 'qa/c07_06_sast_native.py'
@@ -139,24 +147,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          baseline=9071c84f3d2927a6d2f80e1d5ef5917a2a67aaef
-          test "$(git rev-parse "$baseline^{tree}")" = fa7bf9172f23524ebea94f5bb0b124092d212714
-          test "$(git rev-parse HEAD^1)" = "$baseline"
-          test "$(git merge-base "$baseline" HEAD)" = "$baseline"
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            test "$GITHUB_BASE_REF" = dev
-            test "$(git rev-parse HEAD^1)" = "$(git rev-parse origin/dev)"
-          elif [ "$GITHUB_EVENT_NAME" = push ]; then
-            test "$GITHUB_REF" = refs/heads/dev
-            test "$(git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 3
-            test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
+          if [ "$(git rev-parse HEAD^1)" = 960bed0d986b66a955950f7dd1f509a8c2f80658 ]; then
+            python3 -B qa/c07_06_image_successor_scope.py --self-test
+            python3 -B qa/c07_06_image_successor_scope.py --current
           else
-            exit 1
+            baseline=9071c84f3d2927a6d2f80e1d5ef5917a2a67aaef
+            test "$(git rev-parse "$baseline^{tree}")" = fa7bf9172f23524ebea94f5bb0b124092d212714
+            test "$(git rev-parse HEAD^1)" = "$baseline"
+            test "$(git merge-base "$baseline" HEAD)" = "$baseline"
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+              test "$GITHUB_BASE_REF" = dev
+              test "$(git rev-parse HEAD^1)" = "$(git rev-parse origin/dev)"
+            elif [ "$GITHUB_EVENT_NAME" = push ]; then
+              test "$GITHUB_REF" = refs/heads/dev
+              test "$(git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 3
+              test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
+            else
+              exit 1
+            fi
+            printf 'M\t.github/workflows/c05-01-preparation.yml\nM\t.github/workflows/c05-institutional-ui-audits.yml\nM\t.github/workflows/c07-01-requirements.yml\nM\t.github/workflows/c07-02-design.yml\nA\t.github/workflows/c07-06-sast.yml\nM\tdatabase/tests/c04_07_idempotency_smoke.sh\nM\tdatabase/tests/c06_11_owner_ceiling_storage_fixture.sh\nA\tdocs/c07/C07_06_I02_ANGULAR_PROVENANCE.json\nA\tdocs/c07/C07_06_I02_SAST.md\nA\tdocs/c07/C07_06_I02_TRIAGE.json\nM\tqa/c01_06_logo_candidate.py\nM\tqa/c01_verify_source.py\nM\tqa/c02_01_source.py\nM\tqa/c03_01_source.py\nM\tqa/c03_02_domain_audits.py\nM\tqa/c03_03_application_audits.py\nM\tqa/c03_04_infrastructure_audits.py\nM\tqa/c03_05_api_audits.py\nM\tqa/c03_06_module_audits.py\nM\tqa/c03_07_outbox_audits.py\nM\tqa/c03_08_local_config_audits.py\nM\tqa/c03_09_local_baseline.py\nM\tqa/c03_10_integral_audits.py\nM\tqa/c04_01_normative_inventory.py\nM\tqa/c04_01_preparation_audits.py\nM\tqa/c05_01_preparation_audits.py\nM\tqa/c05_local_persistent.mjs\nM\tqa/c05_operational_flow_e2e.mjs\nM\tqa/c05_sha1_exclusive_audits.py\nM\tqa/c06_01_permissions_catalog_audit.py\nM\tqa/c06_02_role_model_audit.py\nM\tqa/c06_03_context_audits.py\nM\tqa/c06_04_abac_audits.py\nM\tqa/c06_05_stepup_audits.py\nM\tqa/c06_06_exceptional_scope.py\nM\tqa/c06_07_privacy_audits.py\nM\tqa/c06_07_privacy_scope.py\nM\tqa/c06_08_query_scope.py\nM\tqa/c06_09_delivery_scope.py\nM\tqa/c06_10_offensive_scope.py\nM\tqa/c06_11_delegated_role_scope.py\nM\tqa/c07_01_requirements_audit.py\nM\tqa/c07_02_design_audit.py\nM\tqa/c07_03_i13_scope.py\nM\tqa/c07_03_i37_mysql_readiness.py\nA\tqa/c07_06_angular_guard.mjs\nA\tqa/c07_06_angular_guard.test.mjs\nA\tqa/c07_06_angular_provenance.mjs\nA\tqa/c07_06_angular_provenance.test.mjs\nA\tqa/c07_06_i02_regression_scope.py\nA\tqa/c07_06_mailbox_guard.mjs\nA\tqa/c07_06_mailbox_guard.test.mjs\nA\tqa/c07_06_preview_guard.mjs\nA\tqa/c07_06_preview_guard.test.mjs\nA\tqa/c07_06_process_review.mjs\nA\tqa/c07_06_safe_xml.py\nA\tqa/c07_06_sast.mjs\nA\tqa/c07_06_sast_engine.mjs\nA\tqa/c07_06_sast_html_route.mjs\nA\tqa/c07_06_sast_html_rules.py\nA\tqa/c07_06_sast_native.py\nA\tqa/c07_06_sast_process.mjs\nA\tqa/c07_06_sast_report.mjs\nA\tqa/c07_06_sast_triage.mjs\nM\tqa/commercial_master_audits.py\nM\tqa/master_source_guard.py\nM\tqa/test_c03_09_local_baseline.py\nA\tqa/test_c07_06_master_bytes.py\nA\tqa/test_c07_06_xml_successor.py\n' > "$RUNNER_TEMP/i02-expected"
+            git diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/i02-delta"
+            cmp "$RUNNER_TEMP/i02-expected" "$RUNNER_TEMP/i02-delta"
+            git diff --quiet "$baseline" HEAD -- frontend/src backend/src database/migrations database/operations
           fi
-          printf 'M\t.github/workflows/c05-01-preparation.yml\nM\t.github/workflows/c05-institutional-ui-audits.yml\nM\t.github/workflows/c07-01-requirements.yml\nM\t.github/workflows/c07-02-design.yml\nA\t.github/workflows/c07-06-sast.yml\nM\tdatabase/tests/c04_07_idempotency_smoke.sh\nM\tdatabase/tests/c06_11_owner_ceiling_storage_fixture.sh\nA\tdocs/c07/C07_06_I02_ANGULAR_PROVENANCE.json\nA\tdocs/c07/C07_06_I02_SAST.md\nA\tdocs/c07/C07_06_I02_TRIAGE.json\nM\tqa/c01_06_logo_candidate.py\nM\tqa/c01_verify_source.py\nM\tqa/c02_01_source.py\nM\tqa/c03_01_source.py\nM\tqa/c03_02_domain_audits.py\nM\tqa/c03_03_application_audits.py\nM\tqa/c03_04_infrastructure_audits.py\nM\tqa/c03_05_api_audits.py\nM\tqa/c03_06_module_audits.py\nM\tqa/c03_07_outbox_audits.py\nM\tqa/c03_08_local_config_audits.py\nM\tqa/c03_09_local_baseline.py\nM\tqa/c03_10_integral_audits.py\nM\tqa/c04_01_normative_inventory.py\nM\tqa/c04_01_preparation_audits.py\nM\tqa/c05_01_preparation_audits.py\nM\tqa/c05_local_persistent.mjs\nM\tqa/c05_operational_flow_e2e.mjs\nM\tqa/c05_sha1_exclusive_audits.py\nM\tqa/c06_01_permissions_catalog_audit.py\nM\tqa/c06_02_role_model_audit.py\nM\tqa/c06_03_context_audits.py\nM\tqa/c06_04_abac_audits.py\nM\tqa/c06_05_stepup_audits.py\nM\tqa/c06_06_exceptional_scope.py\nM\tqa/c06_07_privacy_audits.py\nM\tqa/c06_07_privacy_scope.py\nM\tqa/c06_08_query_scope.py\nM\tqa/c06_09_delivery_scope.py\nM\tqa/c06_10_offensive_scope.py\nM\tqa/c06_11_delegated_role_scope.py\nM\tqa/c07_01_requirements_audit.py\nM\tqa/c07_02_design_audit.py\nM\tqa/c07_03_i13_scope.py\nM\tqa/c07_03_i37_mysql_readiness.py\nA\tqa/c07_06_angular_guard.mjs\nA\tqa/c07_06_angular_guard.test.mjs\nA\tqa/c07_06_angular_provenance.mjs\nA\tqa/c07_06_angular_provenance.test.mjs\nA\tqa/c07_06_i02_regression_scope.py\nA\tqa/c07_06_mailbox_guard.mjs\nA\tqa/c07_06_mailbox_guard.test.mjs\nA\tqa/c07_06_preview_guard.mjs\nA\tqa/c07_06_preview_guard.test.mjs\nA\tqa/c07_06_process_review.mjs\nA\tqa/c07_06_safe_xml.py\nA\tqa/c07_06_sast.mjs\nA\tqa/c07_06_sast_engine.mjs\nA\tqa/c07_06_sast_html_route.mjs\nA\tqa/c07_06_sast_html_rules.py\nA\tqa/c07_06_sast_native.py\nA\tqa/c07_06_sast_process.mjs\nA\tqa/c07_06_sast_report.mjs\nA\tqa/c07_06_sast_triage.mjs\nM\tqa/commercial_master_audits.py\nM\tqa/master_source_guard.py\nM\tqa/test_c03_09_local_baseline.py\nA\tqa/test_c07_06_master_bytes.py\nA\tqa/test_c07_06_xml_successor.py\n' > "$RUNNER_TEMP/i02-expected"
-          git diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/i02-delta"
-          cmp "$RUNNER_TEMP/i02-expected" "$RUNNER_TEMP/i02-delta"
-          git diff --quiet "$baseline" HEAD -- frontend/src backend/src database/migrations database/operations
           test "$(git rev-parse HEAD:qa/c07_06_source_guard.py)" = d9aa98a073c7a5e8cba0affaeb0ca9e472a94d62
           python3 qa/c07_06_source_guard.py snapshot "$RUNNER_TEMP/i02-before.json"
           python3 qa/master_source_guard.py --self-test
@@ -174,7 +187,11 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B qa/c07_06_i02_regression_scope.py --self-test
-          python3 -B qa/c07_06_i02_regression_scope.py --current
+          if [ "$(git rev-parse HEAD^1)" = 960bed0d986b66a955950f7dd1f509a8c2f80658 ]; then
+            python3 -B qa/c07_06_image_successor_scope.py --replay-i02
+          else
+            python3 -B qa/c07_06_i02_regression_scope.py --current
+          fi
           python3 -B qa/c07_06_safe_xml.py --self-test
           python3 -B qa/test_c07_06_master_bytes.py
           python3 -B qa/test_c07_06_xml_successor.py --current
@@ -187,6 +204,10 @@ jobs:
           python3 -B qa/c07_03_i37_mysql_readiness.py
           node --check qa/c05_local_persistent.mjs
           node --check qa/c05_operational_flow_e2e.mjs
+          if [ "$(git rev-parse HEAD^1)" = 960bed0d986b66a955950f7dd1f509a8c2f80658 ]; then
+            node qa/c07_06_factor_replacement_capture.mjs
+            node qa/c07_06_factor_wire.test.mjs
+          fi
           node --test qa/c07_06_mailbox_guard.test.mjs qa/c07_06_preview_guard.test.mjs
           bash -n database/tests/c06_11_owner_ceiling_storage_fixture.sh
           bash -n database/tests/c04_07_idempotency_smoke.sh

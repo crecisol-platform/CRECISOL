@@ -4,6 +4,7 @@ on:
     branches: [dev]
     paths:
       - 'qa/c01_07_*'
+      - 'database/tests/c07_06_fixture_root.sh'
       - 'frontend/playwright.c01-07.config.ts'
       - 'frontend/tests/c01-05.public-brand.spec.ts'
       - 'frontend/tests/c01-06.official-integration.spec.ts'
@@ -16,6 +17,7 @@ on:
     branches: [dev]
     paths:
       - 'qa/c01_07_*'
+      - 'database/tests/c07_06_fixture_root.sh'
       - 'frontend/playwright.c01-07.config.ts'
       - 'frontend/tests/c01-05.public-brand.spec.ts'
       - 'frontend/tests/c01-06.official-integration.spec.ts'
@@ -29,7 +31,7 @@ permissions:
 jobs:
   real-stack:
     name: C01-07 MySQL 8.4 + ASP.NET 10 + Angular 22 + Chromium + A B C
-    if: startsWith(github.head_ref, 'feature/c01-07-') || startsWith(github.head_ref, 'feature/c03-10-') || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
+    if: startsWith(github.head_ref, 'feature/c01-07-') || startsWith(github.head_ref, 'feature/c03-10-') || (github.head_ref == 'feature/c07-06-i03-image-inventory' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:

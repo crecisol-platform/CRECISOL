@@ -2,15 +2,17 @@
 # CRECISOL C04-09 D/E/F: real disposable MySQL 8.4 scope and recovery tests.
 # No production connections, deployment, clients, ports or external network.
 set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_root.sh"
 IMAGE="mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902"
 CONTAINER="crecisol-c04-09-guard-$RANDOM-$$"
 TMP="$(mktemp -d)"
 PASSWORD="$(openssl rand -hex 24)"
 PASS=0
 DENIED=0
-cleanup() { docker rm -f "$CONTAINER" >/dev/null 2>&1 || true; rm -rf "$TMP"; }
+cleanup() { local status=$?; crecisol_qa_root_cleanup || status=1; rm -rf -- "$TMP" || status=1; exit "$status"; }
 trap cleanup EXIT
-root_sql() { docker exec "$CONTAINER" mysql -uroot -N -B -e "$1"; }
+crecisol_qa_root_create "$CONTAINER"
+root_sql() { docker exec --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -N -B -e "$1"; }
 runner_sql() {
   docker exec -e MYSQL_PWD="$PASSWORD" "$CONTAINER" \
     mysql -uc0409_ci_runner -N -B -e "$1"
@@ -35,7 +37,7 @@ restore_checked() {
     return 1
   fi
   root_sql "DROP DATABASE c04_09_ded_b; CREATE DATABASE c04_09_ded_b"
-  docker exec -i "$CONTAINER" mysql -uroot -D c04_09_ded_b < "$backup"
+  docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -D c04_09_ded_b < "$backup"
 }
 check() {
   local label="$1" expected="$2" actual="$3"
@@ -113,7 +115,11 @@ if [ -n "${GITHUB_ACTIONS:-}" ]; then
   printf '::add-mask::%s\n' "$PASSWORD"
 fi
 docker run --rm -d --network none --name "$CONTAINER" \
-  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes "$IMAGE" >/dev/null
+  --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password "$IMAGE" >/dev/null
+crecisol_qa_root_prove
+CONTAINER="$CRECISOL_QA_ROOT_ID"
 boot=0
 ready=0
 for _ in $(seq 1 120); do
@@ -146,7 +152,7 @@ CREATE TABLE c04_09_ded_b.resources LIKE c04_09_ded_a.resources;
 INSERT INTO c04_09_shared.resources VALUES('A',1,'ALPHA'),('A',2,'ALPHA-SECOND'),('B',1,'BETA');
 INSERT INTO c04_09_ded_a.resources VALUES(1,'DED-ALPHA');
 INSERT INTO c04_09_ded_b.resources VALUES(1,'DED-BETA');"
-docker exec -i "$CONTAINER" mysql -uroot \
+docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot \
   < database/tests/c04_09_guarded_fixture.sql
 root_sql "INSERT INTO c04_09_control.targets VALUES
  ('SHARED0','SHARED',NULL,NULL,'c04_09_shared',17,4),
@@ -289,7 +295,7 @@ check "all original Shared/Dedicated payloads retained" "5" "$(root_sql "
 # logical or physical changes are allowed until explicit verification.
 backup_hash="$(root_sql "SELECT SHA2(CONCAT(resource_id,':',payload),256)
  FROM c04_09_ded_b.resources WHERE resource_id=1")"
-docker exec "$CONTAINER" mysqldump -uroot --no-tablespaces --single-transaction \
+docker exec --user 0:0 "$CONTAINER" mysqldump --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot --no-tablespaces --single-transaction \
  c04_09_ded_b > "$TMP/ded_b_backup.sql"
 test -s "$TMP/ded_b_backup.sql" || { echo 'FAIL empty disposable backup'; exit 1; }
 check "pre-DDL dedicated backup contains fixture" "1" "$(grep -c "DED-BETA" "$TMP/ded_b_backup.sql")"

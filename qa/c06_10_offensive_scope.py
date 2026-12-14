@@ -21,6 +21,9 @@ PATHS=frozenset([
   "qa/c06_10_offensive_scope.py"
 ])
 def require_exact(changed):
+    if "docs/c07/C07_06_I03_PREPARACION.md" in changed:
+        from c07_06_image_successor_scope import require_current_paths
+        return require_current_paths(changed)
     if "docs/c07/C07_06_I02_SAST.md" in changed:
         from c07_06_i02_regression_scope import require_current_paths
         return require_current_paths(changed)

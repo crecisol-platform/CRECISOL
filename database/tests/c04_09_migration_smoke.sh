@@ -3,14 +3,16 @@
 # Entire test runs in ephemeral Docker --network none; no host port, tenant
 # credentials, production migrations or active services.
 set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_root.sh"
 IMAGE="mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902"
 CONTAINER="crecisol-c04-09-$RANDOM-$$"
 PASS=0
 DENIED=0
 TMP="$(mktemp -d)"
-cleanup() { docker rm -f "$CONTAINER" >/dev/null 2>&1 || true; rm -rf "$TMP"; }
+cleanup() { local status=$?; crecisol_qa_root_cleanup || status=1; rm -rf -- "$TMP" || status=1; exit "$status"; }
 trap cleanup EXIT
-sql() { docker exec "$CONTAINER" mysql -uroot -N -B -e "$1"; }
+crecisol_qa_root_create "$CONTAINER"
+sql() { docker exec --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -N -B -e "$1"; }
 ok() {
   local label="$1" expected="$2" actual="$3"
   if [ "$actual" != "$expected" ]; then echo "FAIL $label want=$expected got=$actual" >&2; exit 1; fi
@@ -24,7 +26,11 @@ denied() {
   DENIED=$((DENIED+1)); echo "PASS C04-09 denied $label"
 }
 docker run --rm --network none -d --name "$CONTAINER" \
-  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes "$IMAGE" >/dev/null
+  --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password "$IMAGE" >/dev/null
+crecisol_qa_root_prove
+CONTAINER="$CRECISOL_QA_ROOT_ID"
 boot=0
 ready=0
 for _ in $(seq 1 120); do

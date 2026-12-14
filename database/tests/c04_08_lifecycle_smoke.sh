@@ -2,17 +2,19 @@
 # CRECISOL C04-08 ONLY: synthetic MySQL 8.4 InnoDB test on an isolated
 # disposable container. No production host, secrets, ports or migrations.
 set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_root.sh"
 IMAGE="mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902"
 CONTAINER="crecisol-c04-08-$$-$RANDOM"
 DB="c04_08_disposable"
 TMP="$(mktemp -d)"
 PASS=0
 DENIED=0
-cleanup() { docker rm -f "$CONTAINER" >/dev/null 2>&1 || true; rm -rf "$TMP"; }
+cleanup() { local status=$?; crecisol_qa_root_cleanup || status=1; rm -rf -- "$TMP" || status=1; exit "$status"; }
 trap cleanup EXIT
+crecisol_qa_root_create "$CONTAINER"
 
 root_sql() {
-  docker exec "$CONTAINER" mysql -uroot --batch --skip-column-names -D "$DB" -e "$1"
+  docker exec --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot --batch --skip-column-names -D "$DB" -e "$1"
 }
 check() {
   local label="$1" expected="$2" actual="$3"
@@ -52,7 +54,11 @@ decision() {
 # Pulling the pinned public test image is permitted, but the instance itself
 # has NO network, published ports or real credentials.
 docker run --rm -d --network none --name "$CONTAINER" \
-  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE="$DB" "$IMAGE" >/dev/null
+  --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password -e MYSQL_DATABASE="$DB" "$IMAGE" >/dev/null
+crecisol_qa_root_prove
+CONTAINER="$CRECISOL_QA_ROOT_ID"
 ready=0
 boot=0
 for _ in $(seq 1 120); do
@@ -69,7 +75,7 @@ if [ "$ready" -ne 1 ]; then echo "FAIL C04-08 MySQL boot" >&2; exit 1; fi
 case "$(root_sql 'SELECT VERSION()')" in 8.4.*) ;; *)
   echo 'FAIL requires MySQL 8.4' >&2; exit 1 ;;
 esac
-docker exec -i "$CONTAINER" mysql -uroot -D "$DB" \
+docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -D "$DB" \
   < database/tests/c04_08_lifecycle_fixture.sql
 check "four disposable InnoDB tables" "4" "$(root_sql "
   SELECT COUNT(*) FROM information_schema.tables

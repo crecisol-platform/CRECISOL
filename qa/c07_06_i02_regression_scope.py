@@ -219,7 +219,22 @@ def verify_pinned(root, expected):
     return len(expected)
 
 
+def _i03_active():
+    return (ROOT / 'docs/c07/C07_06_I03_PREPARACION.md').is_file()
+
+
+def historical_i02_paths():
+    if _i03_active():
+        from c07_06_image_successor_scope import replay_i02
+        replay_i02()
+        return sorted(EXPECTED)
+    return current_paths()
+
+
 def current_paths():
+    if _i03_active():
+        from c07_06_image_successor_scope import current
+        return current()
     paths = verify_delta(ROOT, BASE, TREE, EXPECTED, os.environ)
     for path in ROUTES:
         original = git(ROOT, 'show', BASE+':'+path)
@@ -234,6 +249,9 @@ def current_paths():
 
 
 def require_current_paths(paths):
+    if _i03_active():
+        from c07_06_image_successor_scope import require_current_paths as require_i03
+        return require_i03(paths)
     need(len(paths) == len(EXPECTED) and set(paths) == set(EXPECTED), 'exact successor paths')
     need(set(current_paths()) == set(paths), 'caller/current scope mismatch')
     return paths
@@ -241,7 +259,7 @@ def require_current_paths(paths):
 
 def historical_route_text(path):
     need(path in ROUTES, 'unapproved historical route request')
-    current_paths()
+    historical_i02_paths()
     return git(ROOT, 'show', BASE+':'+path).decode('utf-8')
 
 
@@ -288,7 +306,7 @@ def replay_i19():
 
 
 def verify_historical_i19():
-    current_paths()
+    historical_i02_paths()
     for path in ('frontend/src', 'backend/src', 'database/migrations', 'database/operations',
                  'frontend/package.json', 'frontend/package-lock.json', 'docs/MASTER_REFERENCE.md',
                  'docs/CRECISOL_DOCUMENTO_MAESTRO_UNICO.docx', 'docs/CRECISOL_DOCUMENTO_MAESTRO_UNICO.pdf',
@@ -296,25 +314,25 @@ def verify_historical_i19():
         need(rev(ROOT, I19_MERGE+':'+path) == rev(ROOT, BASE+':'+path) == rev(ROOT, 'HEAD:'+path),
              'protected historical source drift: ' + path)
     replay_i19()
-    print('PASS C07-06 I02: exact current QA scope and original I19/I16 historical replay', flush=True)
+    print('PASS C07-06: verified live scope and original I19/I16 historical replay', flush=True)
 
 
 def verify_historical_c07_01():
-    current_paths()
+    historical_i02_paths()
     replay(ROOT, 'd7b88b6ddc299e1e3fad205684055790fd616fe6',
            '8e4997332507c3cb8baf0e6a33df28ae8c78b9c0',
            '2805db1e34f2aeef1dd7d265ca8d5ab8b7fdb3a3', BASE,
            'qa/c07_01_requirements_audit.py')
-    print('PASS C07-06 I02: current scope and original C07-01 documentary audit C replay', flush=True)
+    print('PASS C07-06: verified live scope and original C07-01 documentary audit C replay', flush=True)
 
 
 def verify_historical_c07_02():
-    current_paths()
+    historical_i02_paths()
     replay(ROOT, '55d5aa545651d1a64af0e71098b69a1283f0ea91',
            '076533f104c0d82b96de4c6db522dda07afe46ba',
            '3eda4dddc9c76095c8175e4926117dd42ab25f90', BASE,
            'qa/c07_02_design_audit.py')
-    print('PASS C07-06 I02: current scope and original C07-02 design audit C replay', flush=True)
+    print('PASS C07-06: verified live scope and original C07-02 design audit C replay', flush=True)
 
 
 def self_test():

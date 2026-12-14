@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # C05-02 REAL disposable MySQL8.4 InnoDB CAS fixture, NEVER production.
 set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_root.sh"
 IMAGE="mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902"
 NAME="crecisol-c05-02-$RANDOM-$$"
 DB="c05_02_disposable"
@@ -8,10 +9,11 @@ PASSWORD="$(openssl rand -hex 24)"
 TMP="$(mktemp -d)"
 POS=0
 NEG=0
-cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$TMP"; }
+cleanup() { local status=$?; crecisol_qa_root_cleanup || status=1; rm -rf -- "$TMP" || status=1; exit "$status"; }
 trap cleanup EXIT
+crecisol_qa_root_create "$NAME"
 if [ -n "$(printenv GITHUB_ACTIONS || true)" ]; then echo "::add-mask::$PASSWORD"; fi
-root_sql() { docker exec "$NAME" mysql -uroot -N -B -D "$DB" -e "$1"; }
+root_sql() { docker exec --user 0:0 "$NAME" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -N -B -D "$DB" -e "$1"; }
 runner_sql() {
   docker exec -e MYSQL_PWD="$PASSWORD" "$NAME" \
     mysql -uc05_02_invite_runner -N -B -D "$DB" -e "$1"
@@ -62,7 +64,11 @@ call_claim() {
     "$1" "$2" "$3" "$4" "$5" "$6" "$7"
 }
 docker run --rm -d --network none --name "$NAME" \
-  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE="$DB" "$IMAGE" >/dev/null
+  --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password -e MYSQL_DATABASE="$DB" "$IMAGE" >/dev/null
+crecisol_qa_root_prove
+NAME="$CRECISOL_QA_ROOT_ID"
 booted=0
 ready=0
 for _ in $(seq 1 120); do
@@ -80,7 +86,7 @@ done
 case "$(root_sql 'SELECT VERSION()')" in
   8.4.*) ;; *) echo 'FAIL C05-02 requires MySQL8.4' >&2; exit 1 ;;
 esac
-docker exec -i "$NAME" mysql -uroot -D "$DB" \
+docker exec -i --user 0:0 "$NAME" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -D "$DB" \
   < database/tests/fixtures/c05_02_invitation_atomic_fixture.sql
 same "five InnoDB tables" "5" "$(root_sql "SELECT COUNT(*) FROM information_schema.tables
   WHERE table_schema=DATABASE() AND table_name LIKE 'c05_02_%' AND engine='InnoDB'")"

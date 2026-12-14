@@ -2,6 +2,7 @@
 # CRECISOL C04-02 PREPARATION: disposable MySQL8.4 fixture, not a migration.
 # All SQL is synthetic: no network, VPS, DNS, production credentials or tenants.
 set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_root.sh"
 
 CONTAINER="crecisol-c04-02-fixture-$RANDOM-$$"
 DB="crecisol_c04_02_disposable"
@@ -18,13 +19,12 @@ ZERO="00000000000000000000000000000000"
 positive=0
 negative=0
 
-cleanup() {
-  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-}
+cleanup() { local status=$?; crecisol_qa_root_cleanup || status=1; exit "$status"; }
 trap cleanup EXIT
+crecisol_qa_root_create "$CONTAINER"
 
 sql() {
-  docker exec "$CONTAINER" mysql -uroot --batch --skip-column-names -D "$DB" -e "$1"
+  docker exec --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot --batch --skip-column-names -D "$DB" -e "$1"
 }
 pass_equal() {
   local label="$1" expected="$2" actual="$3"
@@ -65,7 +65,11 @@ reader_denied() {
 }
 
 docker run --rm -d --network none --name "$CONTAINER" \
-  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE="$DB" "$IMAGE" >/dev/null
+  --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password -e MYSQL_DATABASE="$DB" "$IMAGE" >/dev/null
+crecisol_qa_root_prove
+CONTAINER="$CRECISOL_QA_ROOT_ID"
 
 # MySQL 8.4 entrypoint first runs a temporary bootstrap server. Never
 # interpret that server's SELECT 1 as readiness for the final daemon.
@@ -96,7 +100,7 @@ esac
 pass_equal "foreign keys enforced" "1" "$(sql 'SELECT @@FOREIGN_KEY_CHECKS')"
 
 # Exact reviewed fixture: NO live backend schema nor migrations.
-docker exec -i "$CONTAINER" mysql -uroot -D "$DB" \
+docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -D "$DB" \
   < database/tests/fixtures/c04_02_shared_integrity_fixture.sql
 
 pass_equal "four InnoDB fixture tables" "4" \
@@ -188,7 +192,7 @@ expect_denied "invalid note kind" \
 
 # Synthetic reader can SELECT scoped rows but must not modify/DDL.
 READER_PASSWORD="$(openssl rand -hex 18)"
-docker exec -i "$CONTAINER" mysql -uroot -D "$DB" >/dev/null <<SQL
+docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -D "$DB" >/dev/null <<SQL
 CREATE USER 'c04_fixture_reader'@'localhost' IDENTIFIED BY '$READER_PASSWORD';
 GRANT SELECT ON \`$DB\`.\`c04_02_fixture_items\` TO 'c04_fixture_reader'@'localhost';
 SQL

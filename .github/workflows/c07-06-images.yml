@@ -1,0 +1,172 @@
+name: CRECISOL C07-06 I03 pinned image and configuration evidence
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'qa/c07_06_image_*.py'
+      - 'qa/c07_06_image_fixture_root_test.sh'
+      - '.github/workflows/c05-02-invitations.yml'
+      - '.github/workflows/c07-06-sast.yml'
+      - 'database/tests/c04_07_idempotency_smoke.sh'
+      - 'database/tests/c05_02_invitation_atomic_smoke.sh'
+      - 'database/tests/c06_06_exceptional_mysql.sh'
+      - 'database/tests/c06_07_privacy_mysql.sh'
+      - 'database/tests/c06_08_scoped_query_mysql.sh'
+      - 'database/tests/c06_09_delivery_mysql.sh'
+      - 'database/tests/c06_10_offensive_mysql.sh'
+      - 'qa/c04_07_idempotency_audits.py'
+      - 'qa/c05_02_invitations_audits.py'
+      - 'database/tests/c04_02_application_schema_smoke.sh'
+      - 'database/tests/c04_02_shared_integrity_smoke.sh'
+      - 'database/tests/c04_08_lifecycle_smoke.sh'
+      - 'database/tests/c04_09_guarded_smoke.sh'
+      - 'database/tests/c04_09_migration_smoke.sh'
+      - 'database/tests/c04_10_isolation_smoke.sh'
+      - 'database/tests/c04_11_offensive_sql.sh'
+      - 'qa/c04_01_mysql_startup_audits.py'
+      - 'qa/c04_02_preparation_audits.py'
+      - 'qa/c04_08_lifecycle_audits.py'
+      - 'qa/c04_10_artifact_audits.py'
+      - 'qa/c04_11_offensive_audits.py'
+      - 'qa/c04_12_integral_audits.py'
+      - 'database/tests/c07_06_fixture_root.sh'
+      - 'database/tests/c01_03_mysql_smoke.sh'
+      - 'database/tests/c01_04_api_mysql_smoke.sh'
+      - 'database/tests/c03_04_revision_reader_smoke.sh'
+      - 'database/tests/c03_07_outbox_mysql_smoke.sh'
+      - 'qa/c01_07_real_stack.sh'
+      - 'qa/c01_03_three_audits.py'
+      - '.github/workflows/c01-07-regression.yml'
+      - '.github/workflows/c03-07-outbox.yml'
+      - 'docs/c07/C07_06_I03_PREPARACION.md'
+      - 'docs/c07/C07_06_I03_TRIAGE.json'
+      - '.github/workflows/c07-06-images.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'qa/c07_06_image_*.py'
+      - 'qa/c07_06_image_fixture_root_test.sh'
+      - '.github/workflows/c05-02-invitations.yml'
+      - '.github/workflows/c07-06-sast.yml'
+      - 'database/tests/c04_07_idempotency_smoke.sh'
+      - 'database/tests/c05_02_invitation_atomic_smoke.sh'
+      - 'database/tests/c06_06_exceptional_mysql.sh'
+      - 'database/tests/c06_07_privacy_mysql.sh'
+      - 'database/tests/c06_08_scoped_query_mysql.sh'
+      - 'database/tests/c06_09_delivery_mysql.sh'
+      - 'database/tests/c06_10_offensive_mysql.sh'
+      - 'qa/c04_07_idempotency_audits.py'
+      - 'qa/c05_02_invitations_audits.py'
+      - 'database/tests/c04_02_application_schema_smoke.sh'
+      - 'database/tests/c04_02_shared_integrity_smoke.sh'
+      - 'database/tests/c04_08_lifecycle_smoke.sh'
+      - 'database/tests/c04_09_guarded_smoke.sh'
+      - 'database/tests/c04_09_migration_smoke.sh'
+      - 'database/tests/c04_10_isolation_smoke.sh'
+      - 'database/tests/c04_11_offensive_sql.sh'
+      - 'qa/c04_01_mysql_startup_audits.py'
+      - 'qa/c04_02_preparation_audits.py'
+      - 'qa/c04_08_lifecycle_audits.py'
+      - 'qa/c04_10_artifact_audits.py'
+      - 'qa/c04_11_offensive_audits.py'
+      - 'qa/c04_12_integral_audits.py'
+      - 'database/tests/c07_06_fixture_root.sh'
+      - 'database/tests/c01_03_mysql_smoke.sh'
+      - 'database/tests/c01_04_api_mysql_smoke.sh'
+      - 'database/tests/c03_04_revision_reader_smoke.sh'
+      - 'database/tests/c03_07_outbox_mysql_smoke.sh'
+      - 'qa/c01_07_real_stack.sh'
+      - 'qa/c01_03_three_audits.py'
+      - '.github/workflows/c01-07-regression.yml'
+      - '.github/workflows/c03-07-outbox.yml'
+      - 'docs/c07/C07_06_I03_PREPARACION.md'
+      - 'docs/c07/C07_06_I03_TRIAGE.json'
+      - '.github/workflows/c07-06-images.yml'
+permissions:
+  contents: read
+jobs:
+  images:
+    name: B | Actual pinned archive vulnerability scan and configuration inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scope and immutable source
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline=960bed0d986b66a955950f7dd1f509a8c2f80658
+          test "$(git rev-parse "$baseline^{tree}")" = b00f534a6b71ac99280b7c79b13ec3abde7f7ddc
+          test "$(git rev-parse HEAD^1)" = "$baseline"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$GITHUB_BASE_REF" = dev
+            test "$(git rev-parse HEAD^1)" = "$(git rev-parse origin/dev)"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            test "$GITHUB_REF" = refs/heads/dev
+            test "$(git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 3
+            test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
+          else
+            exit 1
+          fi
+          printf 'M\t.github/workflows/c01-07-regression.yml\nM\t.github/workflows/c03-07-outbox.yml\nM\t.github/workflows/c05-02-invitations.yml\nM\t.github/workflows/c05-02-mysql-ledger.yml\nA\t.github/workflows/c07-06-images.yml\nM\t.github/workflows/c07-06-sast.yml\nM\tdatabase/tests/c01_03_mysql_smoke.sh\nM\tdatabase/tests/c01_04_api_mysql_smoke.sh\nM\tdatabase/tests/c03_04_revision_reader_smoke.sh\nM\tdatabase/tests/c03_07_outbox_mysql_smoke.sh\nM\tdatabase/tests/c04_02_application_schema_smoke.sh\nM\tdatabase/tests/c04_02_shared_integrity_smoke.sh\nM\tdatabase/tests/c04_07_idempotency_smoke.sh\nM\tdatabase/tests/c04_08_lifecycle_smoke.sh\nM\tdatabase/tests/c04_09_guarded_smoke.sh\nM\tdatabase/tests/c04_09_migration_smoke.sh\nM\tdatabase/tests/c04_10_isolation_smoke.sh\nM\tdatabase/tests/c04_11_offensive_sql.sh\nM\tdatabase/tests/c05_02_invitation_atomic_smoke.sh\nM\tdatabase/tests/c06_06_exceptional_mysql.sh\nM\tdatabase/tests/c06_07_privacy_mysql.sh\nM\tdatabase/tests/c06_08_scoped_query_mysql.sh\nM\tdatabase/tests/c06_09_delivery_mysql.sh\nM\tdatabase/tests/c06_10_offensive_mysql.sh\nA\tdatabase/tests/c07_06_fixture_root.sh\nA\tdocs/c07/C07_06_I03_PREPARACION.md\nA\tdocs/c07/C07_06_I03_SAST_TRIAGE.json\nA\tdocs/c07/C07_06_I03_TRIAGE.json\nM\tqa/c01_03_three_audits.py\nM\tqa/c01_07_real_stack.sh\nM\tqa/c04_01_mysql_startup_audits.py\nM\tqa/c04_02_preparation_audits.py\nM\tqa/c04_07_idempotency_audits.py\nM\tqa/c04_08_lifecycle_audits.py\nM\tqa/c04_10_artifact_audits.py\nM\tqa/c04_11_offensive_audits.py\nM\tqa/c04_12_integral_audits.py\nM\tqa/c05_01_preparation_audits.py\nM\tqa/c05_02_invitations_audits.py\nM\tqa/c05_02_mysql_adapter_audits.py\nM\tqa/c05_operational_flow_e2e.mjs\nM\tqa/c05_sha1_exclusive_audits.py\nM\tqa/c06_02_role_model_audit.py\nM\tqa/c06_03_context_audits.py\nM\tqa/c06_04_abac_audits.py\nM\tqa/c06_05_stepup_audits.py\nM\tqa/c06_06_exceptional_scope.py\nM\tqa/c06_07_privacy_audits.py\nM\tqa/c06_07_privacy_scope.py\nM\tqa/c06_08_query_scope.py\nM\tqa/c06_09_delivery_scope.py\nM\tqa/c06_10_offensive_scope.py\nM\tqa/c06_11_delegated_role_scope.py\nM\tqa/c07_03_i13_scope.py\nA\tqa/c07_06_factor_replacement_capture.mjs\nA\tqa/c07_06_factor_wire.test.mjs\nM\tqa/c07_06_i02_regression_scope.py\nA\tqa/c07_06_image_config.py\nA\tqa/c07_06_image_fixture_contract.py\nA\tqa/c07_06_image_fixture_root_test.sh\nA\tqa/c07_06_image_inventory.py\nA\tqa/c07_06_image_layer.py\nA\tqa/c07_06_image_mysql_credentials.py\nA\tqa/c07_06_image_package_evidence.py\nA\tqa/c07_06_image_report.py\nA\tqa/c07_06_image_review.py\nA\tqa/c07_06_image_run.py\nA\tqa/c07_06_image_schema.py\nA\tqa/c07_06_image_successor_scope.py\nA\tqa/c07_06_image_transport.py\nM\tqa/c07_06_process_review.mjs\nM\tqa/c07_06_sast.mjs\n' > "$RUNNER_TEMP/i03-expected"
+          git diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/i03-delta"
+          cmp "$RUNNER_TEMP/i03-expected" "$RUNNER_TEMP/i03-delta"
+          python3 -B qa/c07_06_image_successor_scope.py --self-test
+          python3 -B qa/c07_06_image_successor_scope.py --current
+          test "$(git rev-parse HEAD:qa/c07_06_source_guard.py)" = d9aa98a073c7a5e8cba0affaeb0ca9e472a94d62
+          python3 -B qa/c07_06_source_guard.py snapshot "$RUNNER_TEMP/i03-before.json"
+          python3 -B qa/master_source_guard.py --self-test
+      - name: Local deterministic controls and actual scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B qa/c07_06_image_inventory.py --self-test
+          python3 -B qa/c07_06_image_config.py --self-test
+          python3 -B qa/c07_06_image_layer.py --self-test
+          python3 -B qa/c07_06_image_schema.py --self-test
+          python3 -B qa/c07_06_image_package_evidence.py --self-test
+          python3 -B qa/c07_06_image_transport.py --self-test
+          python3 -B qa/c07_06_image_mysql_credentials.py --self-test
+          python3 -B qa/c07_06_image_report.py --self-test
+          python3 -B qa/c07_06_image_review.py --self-test
+          python3 -B qa/c07_06_image_run.py --self-test
+          python3 -B qa/c07_06_image_run.py --run | tee "$RUNNER_TEMP/i03-images.log"
+          grep -Fx 'PASS C07-06 I03 image and configuration gate' "$RUNNER_TEMP/i03-images.log"
+      - name: Verify tracked sources and index unchanged
+        if: always() && steps.scope.outcome == 'success'
+        shell: bash
+        run: python3 -B qa/c07_06_source_guard.py verify "$RUNNER_TEMP/i03-before.json"
+  fixture-regression:
+    name: A/C | Migrated root-file fixtures and real MySQL regressions
+    if: github.repository == 'crecisol-platform/CRECISOL' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Deterministic root lifecycle, syntax, and C01-03 security audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          for path in database/tests/c07_06_fixture_root.sh database/tests/c01_03_mysql_smoke.sh database/tests/c01_04_api_mysql_smoke.sh database/tests/c03_04_revision_reader_smoke.sh database/tests/c03_07_outbox_mysql_smoke.sh qa/c01_07_real_stack.sh qa/c07_06_image_fixture_root_test.sh database/tests/c04_02_application_schema_smoke.sh database/tests/c04_02_shared_integrity_smoke.sh database/tests/c04_08_lifecycle_smoke.sh database/tests/c04_09_guarded_smoke.sh database/tests/c04_09_migration_smoke.sh database/tests/c04_10_isolation_smoke.sh database/tests/c04_11_offensive_sql.sh database/tests/c04_07_idempotency_smoke.sh database/tests/c05_02_invitation_atomic_smoke.sh; do
+            bash -n "$path"
+          done
+          bash qa/c07_06_image_fixture_root_test.sh
+          python3 -B qa/c07_06_image_fixture_contract.py --self-test
+          python3 -m py_compile qa/c04_01_mysql_startup_audits.py qa/c04_02_preparation_audits.py qa/c04_08_lifecycle_audits.py qa/c04_10_artifact_audits.py qa/c04_11_offensive_audits.py qa/c04_12_integral_audits.py qa/c07_06_image_fixture_contract.py qa/c04_07_idempotency_audits.py qa/c05_02_invitations_audits.py qa/c07_06_image_successor_scope.py
+          python3 -B qa/c01_03_three_audits.py B
+      - name: Real C01-03 isolated SQL integrity suite
+        run: bash database/tests/c01_03_mysql_smoke.sh
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build actual C03-04 integration tests
+        run: dotnet build backend/tests/Crecisol.Infrastructure.ContractsTests/Crecisol.Infrastructure.ContractsTests.csproj -c Release --nologo
+      - name: Real C03-04 isolated revision reader and negative SQL grants
+        run: bash database/tests/c03_04_revision_reader_smoke.sh

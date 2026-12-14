@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # CRECISOL C04-02: proposed APPLICATION DDL tested on an isolated disposable database.
 set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/c07_06_fixture_root.sh"
 IMAGE="mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902"
 CONTAINER="crecisol-c04-02-app-$RANDOM-$$"
 DB="c04_02_app_disposable"
@@ -13,9 +14,10 @@ EV="66666666666666666666666666666666"
 ZERO="00000000000000000000000000000000"
 positive=0
 negative=0
-cleanup() { docker rm -f "$CONTAINER" >/dev/null 2>&1 || true; }
+cleanup() { local status=$?; crecisol_qa_root_cleanup || status=1; exit "$status"; }
 trap cleanup EXIT
-sql() { docker exec "$CONTAINER" mysql -uroot --batch --skip-column-names -D "$DB" -e "$1"; }
+crecisol_qa_root_create "$CONTAINER"
+sql() { docker exec --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot --batch --skip-column-names -D "$DB" -e "$1"; }
 eq() { local name="$1" want="$2" got="$3"; if [ "$want" != "$got" ]; then echo "FAIL $name: expected $want got $got" >&2; exit 1; fi; positive=$((positive+1)); echo "PASS $name"; }
 reject() { local name="$1" statement="$2" result; if result=$(sql "$statement" 2>&1); then echo "FAIL accepted: $name" >&2; exit 1; fi; case "$result" in *"ERROR 1452"*|*"ERROR 1451"*|*"ERROR 1062"*|*"ERROR 3819"*|*"ERROR 1048"*) ;; *) echo "FAIL unexpected error $name: $result" >&2; exit 1 ;; esac; negative=$((negative+1)); echo "PASS rejected $name"; }
 expect_immutable() {
@@ -30,7 +32,11 @@ expect_immutable() {
   negative=$((negative+1))
   echo "PASS immutable ownership rejected: $label"
 }
-docker run --rm -d --network none --name "$CONTAINER" -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE="$DB" "$IMAGE" >/dev/null
+docker run --rm -d --network none --name "$CONTAINER" --cidfile "$CRECISOL_QA_ROOT_DIR/cid" --label "$CRECISOL_QA_ROOT_LABEL=${CRECISOL_QA_ROOT_DIR##*.}" \
+  --mount "type=bind,source=${CRECISOL_QA_ROOT_DIR},target=/run/crecisol-qa-credentials,readonly" \
+  -e MYSQL_ROOT_HOST=localhost -e MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password -e MYSQL_DATABASE="$DB" "$IMAGE" >/dev/null
+crecisol_qa_root_prove
+CONTAINER="$CRECISOL_QA_ROOT_ID"
 ready=0
 boot=0
 for _ in $(seq 1 120); do
@@ -41,7 +47,7 @@ done
 if [ "$ready" -ne 1 ]; then echo 'FAIL MySQL daemon not ready' >&2; exit 1; fi
 case "$(sql 'SELECT VERSION()')" in 8.4.*) ;; *) echo 'FAIL MySQL version' >&2; exit 1 ;; esac
 eq "enforced FK" "1" "$(sql 'SELECT @@FOREIGN_KEY_CHECKS')"
-docker exec -i "$CONTAINER" mysql -uroot -D "$DB" < database/c04_02_shared_schema.sql
+docker exec -i --user 0:0 "$CONTAINER" mysql --defaults-file=/run/crecisol-qa-credentials/client.cnf --no-login-paths --protocol=socket -uroot -D "$DB" < database/c04_02_shared_schema.sql
 eq "four app tables" "4" "$(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('c04_tenants','c04_branches','c04_resources','c04_resource_events') AND engine='InnoDB'")"
 eq "3 restricted composite FKs" "3" "$(sql "SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema=DATABASE() AND constraint_name IN ('fk_c04_branch_tenant','fk_c04_resource_branch','fk_c04_event_resource') AND delete_rule='RESTRICT' AND update_rule='RESTRICT'")"
 eq "four primary indexes tenant-prefixed" "4" "$(sql "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name IN ('c04_tenants','c04_branches','c04_resources','c04_resource_events') AND index_name='PRIMARY' AND seq_in_index=1 AND column_name='tenant_id'")"
