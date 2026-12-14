@@ -8,7 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = 'database/tests/c07_06_fixture_root.sh'
-HELPER_BLOB = 'd81f26f129c08ae41d6550e90ea4c7c23df4eb13'
+HELPER_BLOB = 'd5ebdea1b2062747abe9902586aa2d1390948096'
 IMAGE = 'mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902'
 # (container variable, socket bind, database env, root client call count)
 FIXTURES = {

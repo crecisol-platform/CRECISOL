@@ -65,7 +65,7 @@ crecisol_qa_root_assert_ready() {
 }
 
 crecisol_qa_root_mode_safe() {
-  [ "$#" -eq 1 ] && [[ "$1" =~ ^[0-7]?[0-7][0145][0145]$ ]]
+  [ "$#" -eq 1 ] && [[ "$1" =~ ^0?[0-7][0145][0145]$ ]]
 }
 
 # Every migrated fixture uses the same explicit local daemon and private config.
@@ -102,15 +102,51 @@ crecisol_qa_root_owned() {
   printf '%s\n' "$id"
 }
 
+crecisol_qa_root_runtime_policy() {
+  [ "$#" -eq 1 ] && [[ "$1" =~ ^[a-f0-9]{64}$ ]] || return 1
+  local id=$1 identity namespaces options mounts kind dest writable source extra
+  local credential_count=0 data_count=0 socket_count=0 expected_socket='' wanted_socket=0
+  if [ -n "${SOCKET_DIR:-}" ]; then
+    [ -d "$SOCKET_DIR" ] && [ ! -L "$SOCKET_DIR" ] || return 1
+    expected_socket=$(/usr/bin/realpath -e -- "$SOCKET_DIR") || return 1
+    wanted_socket=1
+  fi
+  identity=$(docker container inspect --format '{{.Config.Image}} {{.Image}}' "$id") || return 1
+  [ "$identity" = 'mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902 sha256:0f1a0ccadda3a1734d1db557e203ec58621d56fa248525016e85fe4f631311ec' ] || return 1
+  namespaces=$(docker container inspect --format '{{.HostConfig.PidMode}}|{{.HostConfig.IpcMode}}|{{.HostConfig.UTSMode}}|{{.HostConfig.CgroupnsMode}}|{{.HostConfig.UsernsMode}}' "$id") || return 1
+  case "$namespaces" in
+    '|private||private|'|'|none||private|') ;;
+    *) return 1;;
+  esac
+  options=$(docker container inspect --format '{{len .HostConfig.CapAdd}} {{len .HostConfig.Devices}} {{len .HostConfig.DeviceRequests}} {{len .HostConfig.DeviceCgroupRules}} {{len .HostConfig.SecurityOpt}}' "$id") || return 1
+  [ "$options" = '0 0 0 0 0' ] || return 1
+  mounts=$(docker container inspect --format '{{range .Mounts}}{{printf "%s|%s|%t|%s\n" .Type .Destination .RW .Source}}{{end}}' "$id") || return 1
+  while IFS='|' read -r kind dest writable source extra; do
+    [ -n "$source" ] && [ -z "$extra" ] || return 1
+    case "$dest" in
+      /run/crecisol-qa-credentials)
+        [ "$kind" = bind ] && [ "$writable" = false ] && [ "$source" = "$CRECISOL_QA_ROOT_DIR" ] || return 1
+        credential_count=$((credential_count+1));;
+      /var/lib/mysql)
+        [ "$kind" = volume ] && [ "$writable" = true ] || return 1
+        data_count=$((data_count+1));;
+      /var/run/mysqld)
+        [ "$wanted_socket" -eq 1 ] && [ "$kind" = bind ] && [ "$writable" = true ] && [ "$source" = "$expected_socket" ] || return 1
+        socket_count=$((socket_count+1));;
+      *) return 1;;
+    esac
+  done <<< "$mounts"
+  [ "$credential_count" -eq 1 ] && [ "$data_count" -eq 1 ] && [ "$socket_count" -eq "$wanted_socket" ]
+}
+
 crecisol_qa_root_prove() {
   crecisol_qa_root_assert_ready || return 1
-  local id mode mount env pid answer ready=0 denied attempt
+  local id mode env pid answer ready=0 denied attempt
   id=$(crecisol_qa_root_owned) || return 1
   [ -n "$id" ] && [ -f "$CRECISOL_QA_ROOT_DIR/cid" ] || return 1
   mode=$(docker container inspect --format '{{.HostConfig.NetworkMode}} {{.HostConfig.Privileged}} {{.HostConfig.PublishAllPorts}} {{len .HostConfig.PortBindings}}' "$id") || return 1
   [ "$mode" = 'none false false 0' ] || return 1
-  mount=$(docker container inspect --format '{{range .Mounts}}{{if eq .Destination "/run/crecisol-qa-credentials"}}{{.Type}} {{.Source}} {{.RW}}{{end}}{{end}}' "$id") || return 1
-  [ "$mount" = "bind $CRECISOL_QA_ROOT_DIR false" ] || return 1
+  crecisol_qa_root_runtime_policy "$id" || return 1
   env=$(docker container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$id") || return 1
   /usr/bin/grep -Fxq 'MYSQL_ROOT_HOST=localhost' <<< "$env" &&
     /usr/bin/grep -Fxq 'MYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password' <<< "$env" || return 1
@@ -132,6 +168,7 @@ crecisol_qa_root_prove() {
   answer=$(docker exec --user 0:0 "$id" "${client[@]}" -e 'SELECT 1') || return 1
   [ "$answer" = 1 ] || return 1
   CRECISOL_QA_ROOT_ID=$id
+  printf '%s\n' 'PASS private fixture image, namespaces, device policy and mount inventory'
   printf '%s\n' 'PASS private root file, final MySQL, localhost-only root and empty-password denial'
 }
 
@@ -146,7 +183,11 @@ crecisol_qa_root_cleanup() {
   id=$(crecisol_qa_root_owned) || return 1
   if [ -n "$id" ]; then
     if [ "${1:-}" = restore-socket-owner ]; then
-      docker exec --user root "$id" chown -R "$(/usr/bin/id -u):$(/usr/bin/id -g)" /var/run/mysqld >/dev/null 2>&1 || status=1
+      if [ -n "${SOCKET_DIR:-}" ] && crecisol_qa_root_runtime_policy "$id"; then
+        docker exec --user root "$id" chown -R "$(/usr/bin/id -u):$(/usr/bin/id -g)" /var/run/mysqld >/dev/null 2>&1 || status=1
+      else
+        status=1
+      fi
     elif [ "$#" -ne 0 ]; then return 1; fi
     docker rm -f -v "$id" >/dev/null 2>&1 || return 1
   fi

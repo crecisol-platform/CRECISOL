@@ -499,7 +499,7 @@
       "category": "launch",
       "line": 82,
       "rule": "launch",
-      "blob": "0a11d3440cebe9aaa58de6b57756dee36cb8342b",
+      "blob": "a6696aff3d2dc7bcca936d1fa7c06a67f3f07a7a",
       "disposition": "inert-source-text",
       "reason": "Expresión regular aplicada al texto de un fixture para contar exactamente un lanzamiento; no ejecuta el comando."
     },
@@ -508,7 +508,7 @@
       "category": "launch",
       "line": 121,
       "rule": "launch",
-      "blob": "0a11d3440cebe9aaa58de6b57756dee36cb8342b",
+      "blob": "a6696aff3d2dc7bcca936d1fa7c06a67f3f07a7a",
       "disposition": "inert-source-text",
       "reason": "Expresión regular que identifica el prefijo literal de lanzamiento para generar mutaciones negativas de texto, sin invocar Docker."
     },
@@ -517,7 +517,7 @@
       "category": "config",
       "line": 132,
       "rule": "privileged",
-      "blob": "0a11d3440cebe9aaa58de6b57756dee36cb8342b",
+      "blob": "a6696aff3d2dc7bcca936d1fa7c06a67f3f07a7a",
       "disposition": "inert-source-text",
       "reason": "Mutación de una cadena en memoria que inserta una opción prohibida; validate_fixture exige que el texto mutado falle."
     },
@@ -526,7 +526,7 @@
       "category": "config",
       "line": 134,
       "rule": "empty-root-password",
-      "blob": "0a11d3440cebe9aaa58de6b57756dee36cb8342b",
+      "blob": "a6696aff3d2dc7bcca936d1fa7c06a67f3f07a7a",
       "disposition": "inert-source-text",
       "reason": "Mutación negativa de una cadena de opciones de credenciales en memoria; no se ejecuta el comando mutado."
     },
@@ -844,5 +844,13 @@
       }
     ],
     "reason": "Se amplía únicamente FIXTURES por cinco scripts. Las cuatro expresiones inertes revisadas conservan texto idéntico; se reubican cinco líneas. No se aceptan lanzamientos reales ni se eximen CVE."
+  },
+  "i03FixtureRuntimePolicyRebind": {
+    "sourceRun": 49285789873,
+    "previousLedgerBlob": "8965107a114a58cb8562e514343c22d7a2bc092c",
+    "path": "qa/c07_06_image_fixture_contract.py",
+    "before": "0a11d3440cebe9aaa58de6b57756dee36cb8342b",
+    "after": "a6696aff3d2dc7bcca936d1fa7c06a67f3f07a7a",
+    "reason": "Únicamente cambia la huella fijada del helper de ciclo de vida; las cuatro expresiones inertes revisadas conservan texto y localización. No se aprueba ningún lanzamiento ni excepción de CVE."
   }
 }

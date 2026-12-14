@@ -8,7 +8,9 @@ reject() { local msg=$1; shift; if "$@"; then printf 'FAIL %s accepted\n' "$msg"
 # Real private-file operations; the Docker calls below are simulated, never sent to a daemon.
 assert mode-755 crecisol_qa_root_mode_safe 755
 assert mode-555 crecisol_qa_root_mode_safe 555
-assert mode-4755 crecisol_qa_root_mode_safe 4755
+reject mode-setuid crecisol_qa_root_mode_safe 4755
+reject mode-setgid crecisol_qa_root_mode_safe 2755
+reject mode-sticky crecisol_qa_root_mode_safe 1755
 reject mode-group-write crecisol_qa_root_mode_safe 775
 reject mode-other-write crecisol_qa_root_mode_safe 757
 reject mode-invalid crecisol_qa_root_mode_safe 7a5
@@ -36,7 +38,9 @@ assert fresh-password test "$(cat "$CRECISOL_QA_ROOT_DIR/password")" != "$first"
 unset first
 fake_id=$(printf 'a%.0s' {1..64})
 state=$(mktemp /tmp/crecisol-root-test.XXXXXXXXXXXX)
-trap 'rm -f -- "$state"; if [ -n "$CRECISOL_QA_ROOT_DIR" ]; then crecisol_qa_root_destroy || :; fi' EXIT
+socket_fixture=$(mktemp -d /tmp/crecisol-root-socket.XXXXXXXXXXXX)
+SOCKET_DIR=''
+trap 'rm -f -- "$state"; rmdir -- "$socket_fixture"; if [ -n "$CRECISOL_QA_ROOT_DIR" ]; then crecisol_qa_root_destroy || :; fi' EXIT
 printf '%s\n' "$fake_id" > "$CRECISOL_QA_ROOT_DIR/cid"
 CRECISOL_QA_ROOT_LAUNCH_ATTEMPTED=1
 scenario=normal
@@ -51,7 +55,33 @@ docker() {
       case "$3" in
         *'.Config.Labels'*) if [ "$scenario" = owner ]; then printf '%s /foreign %s\n' "$fake_id" "${CRECISOL_QA_ROOT_DIR##*.}"; else printf '%s /%s %s\n' "$fake_id" "$CRECISOL_QA_ROOT_NAME" "${CRECISOL_QA_ROOT_DIR##*.}"; fi;;
         *'.NetworkMode'*) if [ "$scenario" = network ]; then printf 'bridge false false 0\n'; else printf 'none false false 0\n'; fi;;
-        *'.Mounts'*) if [ "$scenario" = mount ]; then printf 'bind %s true\n' "$CRECISOL_QA_ROOT_DIR"; else printf 'bind %s false\n' "$CRECISOL_QA_ROOT_DIR"; fi;;
+        *'.Config.Image'*)
+          if [ "$scenario" = wrong-image ]; then printf 'foreign sha256:bad\n'; else printf '%s\n' 'mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902 sha256:0f1a0ccadda3a1734d1db557e203ec58621d56fa248525016e85fe4f631311ec'; fi;;
+        *'.PidMode'*)
+          case "$scenario" in
+            host-pid) printf 'host|private||private|\n';;
+            host-ipc) printf '|host||private|\n';;
+            host-uts) printf '|private|host|private|\n';;
+            host-cgroup) printf '|private||host|\n';;
+            host-userns) printf '|private||private|host\n';;
+            *) printf '|private||private|\n';;
+          esac;;
+        *'.CapAdd'*)
+          case "$scenario" in
+            cap-added) printf '1 0 0 0 0\n';;
+            device-added) printf '0 1 0 0 0\n';;
+            device-request) printf '0 0 1 0 0\n';;
+            device-rule) printf '0 0 0 1 0\n';;
+            security-override) printf '0 0 0 0 1\n';;
+            inspect-failed) return 88;;
+            *) printf '0 0 0 0 0\n';;
+          esac;;
+        *'.Mounts'*)
+          if [ "$scenario" = mount ]; then printf 'bind|/run/crecisol-qa-credentials|true|%s\n' "$CRECISOL_QA_ROOT_DIR"; else printf 'bind|/run/crecisol-qa-credentials|false|%s\n' "$CRECISOL_QA_ROOT_DIR"; fi
+          if [ "$scenario" != missing-volume ]; then printf 'volume|/var/lib/mysql|true|/var/lib/docker/volumes/synthetic/_data\n'; fi
+          if [ "$scenario" = extra-mount ]; then printf 'bind|/foreign|true|/foreign\n'; fi
+          if [ "$scenario" = duplicate-mount ]; then printf 'bind|/run/crecisol-qa-credentials|false|%s\n' "$CRECISOL_QA_ROOT_DIR"; fi
+          if [ "$scenario" = wrong-socket ]; then printf 'bind|/var/run/mysqld|true|/foreign\n'; elif [ -n "$SOCKET_DIR" ] && [ "$scenario" != missing-socket ]; then printf 'bind|/var/run/mysqld|true|%s\n' "$SOCKET_DIR"; fi;;
         *'.Config.Env'*) printf 'MYSQL_ROOT_HOST=localhost\nMYSQL_ROOT_PASSWORD_FILE=/run/crecisol-qa-credentials/password\n'; if [ "$scenario" = unsafe-env ]; then printf 'MYSQL_ALLOW_EMPTY_PASSWORD=yes\n'; fi;;
         *) return 88;;
       esac;;
@@ -59,7 +89,8 @@ docker() {
       shift 3
       case "$1" in
         cat) [ "$2" = /proc/1/comm ] || return 88; printf 'mysqld\n';;
-        chown) [ "$2" = -R ] && [ "$4" = /var/run/mysqld ] || return 88;;
+        chown) [ "$2" = -R ] && [ "$4" = /var/run/mysqld ] || return 88
+          [ "$scenario" != wrong-socket ] || { printf 'unsafe-chown\n' > "$state"; return 88; };;
         mysql) if [[ " $* " == *' --skip-password '* ]]; then
             if [ "$scenario" = empty ]; then printf '1\n'; else printf 'ERROR 1045 (28000): Access denied\n' >&2; return 1; fi
           elif [[ " $* " == *' --defaults-file=/run/crecisol-qa-credentials/client.cnf '* ]]; then
@@ -69,18 +100,22 @@ docker() {
           else return 88; fi;;
         *) return 88;;
       esac;;
-    rm) [ "$*" = "-f -v $fake_id" ] || return 88; printf 'removed\n' > "$state";;
+    rm) [ "$*" = "-f -v $fake_id" ] && [ ! -s "$state" ] || return 88; printf 'removed\n' > "$state";;
     *) return 88;;
   esac
 }
 assert ownership test "$(crecisol_qa_root_owned)" = "$fake_id"
-for scenario in duplicate owner network mount unsafe-env host empty; do reject "reject-$scenario" crecisol_qa_root_prove; done
+for scenario in duplicate owner network mount unsafe-env host empty wrong-image host-pid host-ipc host-uts host-cgroup host-userns cap-added device-added device-request device-rule security-override inspect-failed missing-volume extra-mount duplicate-mount; do reject "reject-$scenario" crecisol_qa_root_prove; done
 scenario=normal
 printf '%064d\n' 0 > "$CRECISOL_QA_ROOT_DIR/cid"
 reject mismatched-cid crecisol_qa_root_prove
 printf '%s\n' "$fake_id" > "$CRECISOL_QA_ROOT_DIR/cid"
 assert proof crecisol_qa_root_prove
 assert verified-id test "$CRECISOL_QA_ROOT_ID" = "$fake_id"
+SOCKET_DIR=$socket_fixture
+for scenario in wrong-socket missing-socket; do reject "reject-$scenario" crecisol_qa_root_prove; done
+scenario=normal
+assert socket-proof crecisol_qa_root_prove
 scenario=owner
 reject cleanup-foreign crecisol_qa_root_cleanup
 assert no-foreign-removal test ! -s "$state"
@@ -89,4 +124,13 @@ old=$CRECISOL_QA_ROOT_DIR
 assert cleanup-owned crecisol_qa_root_cleanup restore-socket-owner
 assert removed-owned test "$(cat "$state")" = removed
 assert no-residual-private-files test ! -e "$old"
+: > "$state"
+assert recreate-for-unsafe-cleanup crecisol_qa_root_create crecisol-c01-03-test
+printf '%s\n' "$fake_id" > "$CRECISOL_QA_ROOT_DIR/cid"
+CRECISOL_QA_ROOT_LAUNCH_ATTEMPTED=1
+scenario=wrong-socket
+old=$CRECISOL_QA_ROOT_DIR
+reject cleanup-unsafe-socket crecisol_qa_root_cleanup restore-socket-owner
+assert removed-unsafe-owned test "$(cat "$state")" = removed
+assert no-residual-unsafe-private-files test ! -e "$old"
 printf 'TOTAL %s controls\n' "$count"

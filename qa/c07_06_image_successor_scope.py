@@ -112,8 +112,8 @@ PINS = {
     'database/tests/c04_10_isolation_smoke.sh': '348bfe8cbe307d44554b5ddf830ae7bf5f826a45',
     'database/tests/c04_11_offensive_sql.sh': '9d1a97e7de5b507ce107d14f3a3ec642c78b5eff',
     'database/tests/c05_02_invitation_atomic_smoke.sh': '3dfa1055a5ed7e2e5b44c33188ffa215fc6e8a3d',
-    'database/tests/c07_06_fixture_root.sh': 'd81f26f129c08ae41d6550e90ea4c7c23df4eb13',
-    'qa/c07_06_image_fixture_contract.py': '0a11d3440cebe9aaa58de6b57756dee36cb8342b',
+    'database/tests/c07_06_fixture_root.sh': 'd5ebdea1b2062747abe9902586aa2d1390948096',
+    'qa/c07_06_image_fixture_contract.py': 'a6696aff3d2dc7bcca936d1fa7c06a67f3f07a7a',
 }
 
 
