@@ -92,6 +92,7 @@ ADDED = (
     'qa/c07_06_image_schema.py',
     'qa/c07_06_image_successor_scope.py',
     'qa/c07_06_image_transport.py',
+    'qa/c07_06_image_trivy_candidate.py',
 )
 EXPECTED = {**dict.fromkeys(MODIFIED, 'M'), **dict.fromkeys(ADDED, 'A')}
 PINS = {
@@ -122,6 +123,7 @@ PINS = {
 
 # Exact reviewed routing successors; historical I02 is replayed at its immutable tree.
 REGRESSION_PINS = {
+    'qa/c07_06_image_trivy_candidate.py': '65bd0958a4845f290279f9e49eebe659690a1945',
     'qa/c07_06_sast_process.mjs': '7ede74188ce3b9f07b0fe50c5a465b2376fdab59',
     'qa/c05_operational_flow_e2e.mjs': '2ee162fa4088a378b07dc9fc816ed3f819fa0584',
     'qa/c07_06_factor_replacement_capture.mjs': 'a5440a7423435af853139bdedb359691c88fe759',
@@ -218,7 +220,7 @@ def verify(root, base, tree, expected, pins, env):
 
 
 def current():
-    need(len(EXPECTED) == 74 and len(PINS) == 22 and len(REGRESSION_PINS) == 19 and
+    need(len(EXPECTED) == 75 and len(PINS) == 22 and len(REGRESSION_PINS) == 20 and
          not set(PINS).intersection(REGRESSION_PINS), 'invalid exact scope manifest')
     paths = verify(ROOT, BASE, TREE, EXPECTED, {**PINS, **REGRESSION_PINS}, os.environ)
     from c07_06_source_guard import snapshot
@@ -227,7 +229,7 @@ def current():
     need(len(FIXTURES) == 20 and set(FIXTURES).issubset(PINS), 'fixture binding drift')
     for path in FIXTURES:
         require_private_fixture(ROOT, path, (ROOT / path).read_text(encoding='utf-8'))
-    print('PASS I03 exact successor scope: 74 paths, 20 private-root fixtures, pinned regression routes; historical replay separate', flush=True)
+    print('PASS I03 exact successor scope: 75 paths, 20 private-root fixtures, pinned regression routes; historical replay separate', flush=True)
     return paths
 
 

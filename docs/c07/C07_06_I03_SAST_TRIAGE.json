@@ -1571,9 +1571,9 @@
       "rule": "dangerous-subprocess-use-audit",
       "severity": "ERROR",
       "path": "qa/c07_06_image_successor_scope.py",
-      "line": 261,
-      "end": 262,
-      "blob": "322c37671f81612d5772b05f16a7e122754d476b",
+      "line": 263,
+      "end": 264,
+      "blob": "a435583d0c77efcbbe1bbd4b75ba87121ff3f0c1",
       "reason": "Replay de dos scripts literales del árbol histórico fijo, checkout temporal validado, intérprete fijo, sin shell, modo literal y timeout 360 segundos; el SAST actual sigue siendo obligatorio. Ruta de proceso original preservada literalmente; el alcance I03 se valida separadamente y exige nueva reproducción real.",
       "reviewKind": "bounded-process",
       "evidence": [
@@ -1618,7 +1618,7 @@
         },
         {
           "path": ".github/workflows/c07-06-images.yml",
-          "blob": "94147f67c741a30739a3dbc7374f9db01ecc2c97",
+          "blob": "812d2ade9048d5f2d27f6c898daef146a19a2abd",
           "group": "configuration"
         }
       ]
@@ -1924,5 +1924,26 @@
       "after": "94147f67c741a30739a3dbc7374f9db01ecc2c97"
     },
     "reason": "Ampliación exacta por fixture C06-04. Expresión histórica intacta por bytes, referencia de workflow actualizada; no exonera hallazgos nuevos ni sustituye SAST real."
+  },
+  "i03TrivyCandidatePreflightRebind": {
+    "previousLedgerBlob": "eb568b7efff02d8756efebc17bad3bc20451b2ba",
+    "sourceRun": 49305270105,
+    "scope": {
+      "before": {
+        "blob": "322c37671f81612d5772b05f16a7e122754d476b",
+        "line": 261,
+        "end": 262
+      },
+      "after": {
+        "blob": "a435583d0c77efcbbe1bbd4b75ba87121ff3f0c1",
+        "line": 263,
+        "end": 264
+      }
+    },
+    "workflow": {
+      "before": "94147f67c741a30739a3dbc7374f9db01ecc2c97",
+      "after": "812d2ade9048d5f2d27f6c898daef146a19a2abd"
+    },
+    "reason": "Se incorpora solo preflight del preparador experimental. Replay histórico intacto por bytes. Nueva ejecución SAST necesaria; ningún hallazgo nuevo se aprueba por anticipado."
   }
 }
