@@ -1571,9 +1571,9 @@
       "rule": "dangerous-subprocess-use-audit",
       "severity": "ERROR",
       "path": "qa/c07_06_image_successor_scope.py",
-      "line": 247,
-      "end": 248,
-      "blob": "f853fb3b24cc74acacccd5e064579191b0bd1956",
+      "line": 257,
+      "end": 258,
+      "blob": "dbc8eb41fe98a78cdf7f8c25851dc59bf40d0e73",
       "reason": "Replay de dos scripts literales del árbol histórico fijo, checkout temporal validado, intérprete fijo, sin shell, modo literal y timeout 360 segundos; el SAST actual sigue siendo obligatorio. Ruta de proceso original preservada literalmente; el alcance I03 se valida separadamente y exige nueva reproducción real.",
       "reviewKind": "bounded-process",
       "evidence": [
@@ -1618,7 +1618,7 @@
         },
         {
           "path": ".github/workflows/c07-06-images.yml",
-          "blob": "5608ad70ad490fbff8b7c6b5e6d2e52787661137",
+          "blob": "2775aa49b00153248af106250ec685a203366026",
           "group": "configuration"
         }
       ]
@@ -1842,5 +1842,29 @@
     "before": "42e244c93e343b98913ee20a8296938a62672f48",
     "after": "d3a59caa5f671b3b3540b767fd5bcf5d31de9d27",
     "reason": "Única modificación de condición final: también bloquea dictámenes históricos no reproducidos; no modifica ejecución ni permite exenciones. Nueva CI obligatoria."
+  },
+  "i03C06FixtureRebind": {
+    "sourceRun": 49231592389,
+    "previousLedgerBlob": "11d621a196ebb30490150cf35a554baabcb96917",
+    "bindings": [
+      {
+        "path": "qa/c07_06_image_successor_scope.py",
+        "before": {
+          "line": 247,
+          "end": 248,
+          "blob": "f853fb3b24cc74acacccd5e064579191b0bd1956"
+        },
+        "after": {
+          "line": 257,
+          "end": 258,
+          "blob": "dbc8eb41fe98a78cdf7f8c25851dc59bf40d0e73"
+        }
+      }
+    ],
+    "workflow": {
+      "before": "5608ad70ad490fbff8b7c6b5e6d2e52787661137",
+      "after": "2775aa49b00153248af106250ec685a203366026"
+    },
+    "reason": "Guard de alcance ampliado por cinco fixtures; llamada histórica idéntica por bytes y lista de alcance del workflow sincronizada. Requiere SAST real nuevo; no aprueba candidatos nuevos."
   }
 }

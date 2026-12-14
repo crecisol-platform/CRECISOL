@@ -16,6 +16,11 @@ REPO = 'crecisol-platform/CRECISOL'
 REPO_ID = '1450414592'
 BRANCH = 'feature/c07-06-i03-image-inventory'
 MODIFIED = (
+    'database/tests/c06_06_exceptional_mysql.sh',
+    'database/tests/c06_07_privacy_mysql.sh',
+    'database/tests/c06_08_scoped_query_mysql.sh',
+    'database/tests/c06_09_delivery_mysql.sh',
+    'database/tests/c06_10_offensive_mysql.sh',
     'qa/c05_operational_flow_e2e.mjs',
     'qa/c05_01_preparation_audits.py',
     'qa/c06_02_role_model_audit.py',
@@ -88,6 +93,11 @@ ADDED = (
 )
 EXPECTED = {**dict.fromkeys(MODIFIED, 'M'), **dict.fromkeys(ADDED, 'A')}
 PINS = {
+    'database/tests/c06_06_exceptional_mysql.sh': 'e5ae0727ced15d0d40407c9062be9219e65f449f',
+    'database/tests/c06_07_privacy_mysql.sh': 'c528a62d3138a517e9f485a0c0b77ef534f84e15',
+    'database/tests/c06_08_scoped_query_mysql.sh': 'd332d17fc4f47ab0442d29248f6b72561d8bd58d',
+    'database/tests/c06_09_delivery_mysql.sh': 'f9ebe052f064ff235dc60e7adeadd12e9ded0125',
+    'database/tests/c06_10_offensive_mysql.sh': 'ddac42e297a80ec85f0ca8c47d7050a665a1b91e',
     'database/tests/c01_03_mysql_smoke.sh': 'da1380bab3e6f099a1fdd6d2c4d0398363f9ceb1',
     'database/tests/c01_04_api_mysql_smoke.sh': '869c64aabf390fec27ed282eb20f645806e79d12',
     'database/tests/c03_04_revision_reader_smoke.sh': '8d92cd065fdf0250c9f1a94e038fb074ab26b474',
@@ -103,7 +113,7 @@ PINS = {
     'database/tests/c04_11_offensive_sql.sh': '9d1a97e7de5b507ce107d14f3a3ec642c78b5eff',
     'database/tests/c05_02_invitation_atomic_smoke.sh': '3dfa1055a5ed7e2e5b44c33188ffa215fc6e8a3d',
     'database/tests/c07_06_fixture_root.sh': 'd81f26f129c08ae41d6550e90ea4c7c23df4eb13',
-    'qa/c07_06_image_fixture_contract.py': 'b08f2ad631f0e2e4eda0e18170239e0ddf845ce9',
+    'qa/c07_06_image_fixture_contract.py': '0a11d3440cebe9aaa58de6b57756dee36cb8342b',
 }
 
 
@@ -204,16 +214,16 @@ def verify(root, base, tree, expected, pins, env):
 
 
 def current():
-    need(len(EXPECTED) == 67 and len(PINS) == 16 and len(REGRESSION_PINS) == 18 and
+    need(len(EXPECTED) == 72 and len(PINS) == 21 and len(REGRESSION_PINS) == 18 and
          not set(PINS).intersection(REGRESSION_PINS), 'invalid exact scope manifest')
     paths = verify(ROOT, BASE, TREE, EXPECTED, {**PINS, **REGRESSION_PINS}, os.environ)
     from c07_06_source_guard import snapshot
     snapshot(ROOT)
     from c07_06_image_fixture_contract import FIXTURES, require_private_fixture
-    need(len(FIXTURES) == 14 and set(FIXTURES).issubset(PINS), 'fixture binding drift')
+    need(len(FIXTURES) == 19 and set(FIXTURES).issubset(PINS), 'fixture binding drift')
     for path in FIXTURES:
         require_private_fixture(ROOT, path, (ROOT / path).read_text(encoding='utf-8'))
-    print('PASS I03 exact successor scope: 67 paths, 14 private-root fixtures, pinned regression routes; historical replay separate', flush=True)
+    print('PASS I03 exact successor scope: 72 paths, 19 private-root fixtures, pinned regression routes; historical replay separate', flush=True)
     return paths
 
 

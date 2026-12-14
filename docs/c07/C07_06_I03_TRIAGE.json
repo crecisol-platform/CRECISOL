@@ -497,36 +497,36 @@
     {
       "path": "qa/c07_06_image_fixture_contract.py",
       "category": "launch",
-      "line": 77,
+      "line": 82,
       "rule": "launch",
-      "blob": "b08f2ad631f0e2e4eda0e18170239e0ddf845ce9",
+      "blob": "0a11d3440cebe9aaa58de6b57756dee36cb8342b",
       "disposition": "inert-source-text",
       "reason": "Expresión regular aplicada al texto de un fixture para contar exactamente un lanzamiento; no ejecuta el comando."
     },
     {
       "path": "qa/c07_06_image_fixture_contract.py",
       "category": "launch",
-      "line": 116,
+      "line": 121,
       "rule": "launch",
-      "blob": "b08f2ad631f0e2e4eda0e18170239e0ddf845ce9",
+      "blob": "0a11d3440cebe9aaa58de6b57756dee36cb8342b",
       "disposition": "inert-source-text",
       "reason": "Expresión regular que identifica el prefijo literal de lanzamiento para generar mutaciones negativas de texto, sin invocar Docker."
     },
     {
       "path": "qa/c07_06_image_fixture_contract.py",
       "category": "config",
-      "line": 127,
+      "line": 132,
       "rule": "privileged",
-      "blob": "b08f2ad631f0e2e4eda0e18170239e0ddf845ce9",
+      "blob": "0a11d3440cebe9aaa58de6b57756dee36cb8342b",
       "disposition": "inert-source-text",
       "reason": "Mutación de una cadena en memoria que inserta una opción prohibida; validate_fixture exige que el texto mutado falle."
     },
     {
       "path": "qa/c07_06_image_fixture_contract.py",
       "category": "config",
-      "line": 129,
+      "line": 134,
       "rule": "empty-root-password",
-      "blob": "b08f2ad631f0e2e4eda0e18170239e0ddf845ce9",
+      "blob": "0a11d3440cebe9aaa58de6b57756dee36cb8342b",
       "disposition": "inert-source-text",
       "reason": "Mutación negativa de una cadena de opciones de credenciales en memoria; no se ejecuta el comando mutado."
     },
@@ -814,5 +814,35 @@
       }
     ],
     "previousEntriesCount": 56
+  },
+  "i03C06FixtureContractRebind": {
+    "sourceRun": 49231592063,
+    "previousLedgerBlob": "029a18c6e8cf847918c64aaa123556f065da33d4",
+    "path": "qa/c07_06_image_fixture_contract.py",
+    "before": "b08f2ad631f0e2e4eda0e18170239e0ddf845ce9",
+    "after": "0a11d3440cebe9aaa58de6b57756dee36cb8342b",
+    "bindings": [
+      {
+        "before": 77,
+        "after": 82,
+        "rule": "launch"
+      },
+      {
+        "before": 116,
+        "after": 121,
+        "rule": "launch"
+      },
+      {
+        "before": 127,
+        "after": 132,
+        "rule": "privileged"
+      },
+      {
+        "before": 129,
+        "after": 134,
+        "rule": "empty-root-password"
+      }
+    ],
+    "reason": "Se amplía únicamente FIXTURES por cinco scripts. Las cuatro expresiones inertes revisadas conservan texto idéntico; se reubican cinco líneas. No se aceptan lanzamientos reales ni se eximen CVE."
   }
 }
