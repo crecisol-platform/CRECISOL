@@ -209,7 +209,8 @@ async function runInWork(root,work){
  const result=scanPartition(docker,src,rules,localPolicy,genericPolicy,rows,work,'actual',true,{proof:angularProof,commit:actual,rules:angularRules});
  for(const row of result.findings)console.log('C07-06 SAST candidate '+JSON.stringify(row));
  console.log('C07-06 SAST coverage scanned='+result.scanned+' expected='+rows.length+' candidates='+result.findings.length);
- const triage=reconcileReviewed(result.findings,rows,JSON.parse(readFileSync(join(root,'docs/c07/C07_06_I02_TRIAGE.json'),'utf8')),VERSION,RULE_COMMIT);
+ const ledgerPath=rows.some(row=>row.path==='qa/c07_06_image_successor_scope.py')?'docs/c07/C07_06_I03_SAST_TRIAGE.json':'docs/c07/C07_06_I02_TRIAGE.json';
+ const triage=reconcileReviewed(result.findings,rows,JSON.parse(readFileSync(join(root,ledgerPath),'utf8')),VERSION,RULE_COMMIT);
  console.log('C07-06 review reconciliation exact='+triage.reviewed.length+' untriaged='+triage.remaining.length+' not-reproduced='+triage.notReproduced);
  const native=spawnSync('python3',['-B',join(root,'qa/c07_06_sast_native.py'),'--run',src,join(work,'targets.json'),work],{cwd:root,encoding:'utf8',timeout:600000,maxBuffer:16*1024*1024});
  if(native.stdout)process.stdout.write(native.stdout);

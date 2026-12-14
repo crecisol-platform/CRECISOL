@@ -84,18 +84,31 @@ jobs:
           for project in backend/tests/*/*.csproj; do
             dotnet build "$project" -c Release --nologo -warnaserror
           done
-      - name: Run C05-02 invitation attack tests and all historic .NET10 suites
+      - name: Run C05-02 invitation attacks and classified standalone .NET10 contracts
         run: |
           set -euo pipefail
-          dotnet run --no-build -c Release --project backend/tests/Crecisol.InvitationSecurity.ContractsTests/Crecisol.InvitationSecurity.ContractsTests.csproj
+          standalone=0
+          dedicated=0
           for project in backend/tests/*/*.csproj; do
-            case "$project" in
-              *Crecisol.InvitationSecurity.ContractsTests/*) continue ;;
-              *Crecisol.Infrastructure.ContractsTests/*|*Crecisol.Outbox.ContractsTests/*)
-                dotnet run --no-build -c Release --project "$project" -- contracts ;;
-              *) dotnet run --no-build -c Release --project "$project" ;;
+            name=${project##*/}
+            name=${name%.csproj}
+            [[ "$project" == "backend/tests/$name/$name.csproj" && -f "$project" && ! -L "$project" ]] || exit 1
+            case "$name" in
+              Crecisol.Infrastructure.ContractsTests|Crecisol.Outbox.ContractsTests)
+                dotnet run --no-build -c Release --project "$project" -- contracts
+                standalone=$((standalone+1)) ;;
+              Crecisol.AccountIdentity.ContractsTests|Crecisol.Api.ContractsTests|Crecisol.Api.ModuleTests|Crecisol.Application.ContractsTests|Crecisol.BranchResource.ContractsTests|Crecisol.Branding.ApplicationTests|Crecisol.Branding.ContractsTests|Crecisol.C06Abac.ContractsTests|Crecisol.C06Delegation.ContractsTests|Crecisol.C06Delivery.ContractsTests|Crecisol.C06ExceptionalAccess.ContractsTests|Crecisol.C06Membership.ContractsTests|Crecisol.C06Privacy.ContractsTests|Crecisol.C06Query.ContractsTests|Crecisol.C06StepUp.ContractsTests|Crecisol.C07HttpBoundary.ContractsTests|Crecisol.C07Incident.ContractsTests|Crecisol.C07Inventory.ContractsTests|Crecisol.C07Transport.ContractsTests|Crecisol.ContextualLogin.ContractsTests|Crecisol.Domain.ContractsTests|Crecisol.InvitationSecurity.ContractsTests|Crecisol.LocalConfig.ContractsTests|Crecisol.MfaRisk.ContractsTests|Crecisol.PasswordHash.ContractsTests|Crecisol.PreparedRoles.ContractsTests|Crecisol.SharedTenancy.ContractsTests|Crecisol.TenantArtifacts.ContractsTests|Crecisol.TenantCatalog.ContractsTests|Crecisol.TenantIdentity.ContractsTests|Crecisol.TenantLifecycle.ContractsTests|Crecisol.TenantMigrations.ContractsTests|Crecisol.TenantOffensive.ContractsTests|Crecisol.TenantProvisioning.ContractsTests|Crecisol.TenantStorage.ContractsTests|Crecisol.VerifiedHosts.ContractsTests)
+                dotnet run --no-build -c Release --project "$project"
+                standalone=$((standalone+1)) ;;
+              Crecisol.BoundClaim.MySqlTests|Crecisol.C06Delegation.FlowTests|Crecisol.C06Delegation.MySqlTests|Crecisol.C07DependentSecurity.MySqlTests|Crecisol.C07Incident.MySqlTests|Crecisol.C07Quota.MySqlTests|Crecisol.C07Recovery.MySqlTests|Crecisol.C07Runbook.MySqlTests|Crecisol.EmailPossession.MySqlTests|Crecisol.IndependentMailbox.MySqlTests|Crecisol.InvitationSecurity.MySqlIntegrationTests|Crecisol.IssuerScope.MySqlTests|Crecisol.LoopbackSmtpReceiver|Crecisol.MailboxApproval.MySqlTests|Crecisol.MailboxBound.MySqlTests|Crecisol.MfaRisk.MySqlTests|Crecisol.NeutralRegistration.IntegrationTests|Crecisol.PasswordRecovery.MySqlTests|Crecisol.PreparedRoles.MySqlTests|Crecisol.PrivateProfiles.MySqlTests|Crecisol.ProofOutbox.MySqlTests|Crecisol.RateLimitAccess.MySqlTests|Crecisol.SessionRevocation.MySqlTests|Crecisol.SignedRecipient.MySqlTests)
+                printf 'DEDICATED FIXTURE REQUIRED (not executed by this contract step): %s\n' "$name"
+                dedicated=$((dedicated+1)) ;;
+              *) printf 'Unreviewed executable project: %s\n' "$name" >&2; exit 1 ;;
             esac
           done
+          [ "$standalone" -eq 38 ]
+          [ "$dedicated" -eq 24 ]
+          printf 'Contract dispatch: %s executed; %s require dedicated runtime (not PASS here)\n' "$standalone" "$dedicated"
           printf 'PASS dotnet sha=%s run=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > .c05-02-invitations-proof/dotnet
       - name: Angular22 TypeScript build, asset tests and dependency audit
         run: |

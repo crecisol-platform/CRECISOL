@@ -27,6 +27,9 @@ const sites = [
     localOperation('database/migrations/013_c05_abuse_signals.sql'),
     localOperation('database/operations/c07_quota_maintenance_local.sql')]],
   ['qa/c07_06_i02_regression_scope.py', 278, 279, [qa(i19), qa('qa/c07_01_requirements_audit.py'), qa('qa/c07_02_design_audit.py')]],
+  ['qa/c07_06_image_successor_scope.py', 191, 192, [qa('qa/c07_06_i02_regression_scope.py'), qa('qa/test_c07_06_xml_successor.py'), config('.github/workflows/c07-06-sast.yml')]],
+  ['qa/c07_06_image_transport.py', 93, 94, [qa('qa/c07_06_image_run.py'), qa('qa/c07_06_image_mysql_credentials.py'), config('.github/workflows/c07-06-images.yml')]],
+  ['qa/c07_06_image_transport.py', 120, 120, []],
 ];
 const key = (path, line, end) => [path, line, end].join('\0');
 const registry = new Map(sites.map(([path, line, end, refs]) => [key(path, line, end), refs]));

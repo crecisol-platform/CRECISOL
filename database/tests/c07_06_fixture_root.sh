@@ -64,6 +64,10 @@ crecisol_qa_root_assert_ready() {
     /usr/bin/cmp -s <(printf '[client]\nuser=root\npassword='; /usr/bin/cat -- "$dir/password") "$dir/client.cnf"
 }
 
+crecisol_qa_root_mode_safe() {
+  [ "$#" -eq 1 ] && [[ "$1" =~ ^[0-7]?[0-7][0145][0145]$ ]]
+}
+
 # Every migrated fixture uses the same explicit local daemon and private config.
 # Never inherit Docker contexts, service credentials, proxies or executable paths.
 docker() {
@@ -76,7 +80,7 @@ docker() {
     [ "$(/usr/bin/stat -c %u /usr/bin/docker)" = 0 ] || return 1
   local mode
   mode=$(/usr/bin/stat -c %a /usr/bin/docker) || return 1
-  (( (8#$mode & 022) == 0 )) || return 1
+  crecisol_qa_root_mode_safe "$mode" || return 1
   if [ "$1" = run ]; then CRECISOL_QA_ROOT_LAUNCH_ATTEMPTED=1; fi
   /usr/bin/env -i PATH=/usr/bin:/bin HOME="$dir" TMPDIR="$dir" LC_ALL=C \
     /usr/bin/docker --host unix:///var/run/docker.sock --config "$dir/docker-config" "$@"

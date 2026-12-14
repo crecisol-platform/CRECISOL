@@ -116,6 +116,11 @@ def is_c05_security_path(path):
 
 def check_current_scope(paths):
  ensure(bool(paths), "empty current change scope")
+ if "docs/c07/C07_06_I03_PREPARACION.md" in paths:
+  from c07_06_image_successor_scope import current
+  verified=current()
+  ensure(len(paths)==len(verified) and set(paths)==set(verified), "exact I03 caller/current scope mismatch")
+  return len(verified)
  if "docs/c07/C07_06_I02_SAST.md" in paths:
   from c07_06_i02_regression_scope import require_current_paths
   return len(require_current_paths(paths))

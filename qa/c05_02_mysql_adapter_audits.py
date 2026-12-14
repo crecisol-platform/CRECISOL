@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from c05_02_invitations_audits import ROOT, audit_a as previous_a, audit_b as previous_b
+from c07_06_image_successor_scope import BASE as I03_BASE, current as verify_i03_scope
 
 DOMAIN = ROOT / "backend/src/Crecisol.Domain/Identity/InvitationSecurityContracts.cs"
 ADAPTER = ROOT / "backend/src/Crecisol.Infrastructure/Identity/MySqlDisposableInvitationLedger.cs"
@@ -140,7 +141,7 @@ GUARDS = {
     "workflow": (
         "contents: read",
         "persist-credentials: false",
-        "fetch-depth: 2",
+        "fetch-depth: 0",
         "dotnet-version: '10.0.x'",
         "qa/c05_02_mysql_adapter_audits.py A",
         "qa/c05_02_mysql_adapter_audits.py B",
@@ -243,30 +244,34 @@ def audit_c() -> None:
         need(p.is_file() and p.read_text(encoding="utf-8").strip() ==
              f"PASS {stage} sha={sha} run={run}",
              "Missing exact same SHA/run stage: " + stage)
-    event = os.environ.get("GITHUB_EVENT_NAME")
-    if event == "pull_request":
-        path = Path(os.environ.get("GITHUB_EVENT_PATH", ""))
-        need(path.is_file(), "PR JSON unavailable")
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        pr = payload["pull_request"]
-        b, h = pr["base"], pr["head"]
-        need(b["ref"] == "dev" and h["ref"] == FEATURE and
-             b["repo"]["full_name"] == REPO and h["repo"]["full_name"] == REPO,
-             "Wrong base, branch or fork")
-        need(git("rev-list", "--parents", "-n", "1", "HEAD").split() ==
-             [sha, b["sha"], h["sha"]],
-             "Synthetic tested merge does not have exact base/HEAD parents")
-        changed = git("diff", "--name-only", b["sha"], h["sha"]).splitlines()
-        print(f"C05-02 adapter exact PR provenance head={h['sha']} base={b['sha']} tested={sha}")
+    if git("rev-parse", "HEAD^1") == I03_BASE:
+        verify_i03_scope()
+        print(f"C05-02 adapter provenance: exact I03 regression tested={sha}; original adapter unchanged")
     else:
-        need(event == "push" and os.environ.get("GITHUB_REF") == "refs/heads/dev",
-             "Only real dev push may certify technical integration")
-        changed = git("show", "--format=", "--name-only", sha).splitlines()
-        print(f"C05-02 adapter exact dev provenance SHA={sha}")
-    need(set(changed).issubset(ALLOWED) and bool(changed),
-         "Out-of-scope code in adapter PR: " + repr(changed))
-    need("backend/src/Crecisol.Infrastructure/Identity/MySqlDisposableInvitationLedger.cs" in changed,
-         "Adapter must be present in exact run diff")
+        event = os.environ.get("GITHUB_EVENT_NAME")
+        if event == "pull_request":
+            path = Path(os.environ.get("GITHUB_EVENT_PATH", ""))
+            need(path.is_file(), "PR JSON unavailable")
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            pr = payload["pull_request"]
+            b, h = pr["base"], pr["head"]
+            need(b["ref"] == "dev" and h["ref"] == FEATURE and
+                 b["repo"]["full_name"] == REPO and h["repo"]["full_name"] == REPO,
+                 "Wrong base, branch or fork")
+            need(git("rev-list", "--parents", "-n", "1", "HEAD").split() ==
+                 [sha, b["sha"], h["sha"]],
+                 "Synthetic tested merge does not have exact base/HEAD parents")
+            changed = git("diff", "--name-only", b["sha"], h["sha"]).splitlines()
+            print(f"C05-02 adapter exact PR provenance head={h['sha']} base={b['sha']} tested={sha}")
+        else:
+            need(event == "push" and os.environ.get("GITHUB_REF") == "refs/heads/dev",
+                 "Only real dev push may certify technical integration")
+            changed = git("show", "--format=", "--name-only", sha).splitlines()
+            print(f"C05-02 adapter exact dev provenance SHA={sha}")
+        need(set(changed).issubset(ALLOWED) and bool(changed),
+             "Out-of-scope code in adapter PR: " + repr(changed))
+        need("backend/src/Crecisol.Infrastructure/Identity/MySqlDisposableInvitationLedger.cs" in changed,
+             "Adapter must be present in exact run diff")
     guard(sources())
     print(f"PASS C05-02 adapter C: exact A/B/.NET10/REAL MySQL8.4 SHA={sha} run={run}")
     print("NOT CERTIFIED: public registration, email ownership, real sessions or tenant grants")

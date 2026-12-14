@@ -18,6 +18,7 @@ MODIFIED = (
     '.github/workflows/c01-07-regression.yml',
     '.github/workflows/c03-07-outbox.yml',
     '.github/workflows/c05-02-invitations.yml',
+    '.github/workflows/c05-02-mysql-ledger.yml',
     '.github/workflows/c07-06-sast.yml',
     'database/tests/c01_03_mysql_smoke.sh',
     'database/tests/c01_04_api_mysql_smoke.sh',
@@ -42,11 +43,16 @@ MODIFIED = (
     'qa/c04_11_offensive_audits.py',
     'qa/c04_12_integral_audits.py',
     'qa/c05_02_invitations_audits.py',
+    'qa/c05_02_mysql_adapter_audits.py',
+    'qa/c05_sha1_exclusive_audits.py',
+    'qa/c07_06_process_review.mjs',
+    'qa/c07_06_sast.mjs',
 )
 ADDED = (
     '.github/workflows/c07-06-images.yml',
     'database/tests/c07_06_fixture_root.sh',
     'docs/c07/C07_06_I03_PREPARACION.md',
+    'docs/c07/C07_06_I03_SAST_TRIAGE.json',
     'docs/c07/C07_06_I03_TRIAGE.json',
     'qa/c07_06_image_config.py',
     'qa/c07_06_image_fixture_contract.py',
@@ -78,8 +84,8 @@ PINS = {
     'database/tests/c04_10_isolation_smoke.sh': '348bfe8cbe307d44554b5ddf830ae7bf5f826a45',
     'database/tests/c04_11_offensive_sql.sh': '9d1a97e7de5b507ce107d14f3a3ec642c78b5eff',
     'database/tests/c05_02_invitation_atomic_smoke.sh': '3dfa1055a5ed7e2e5b44c33188ffa215fc6e8a3d',
-    'database/tests/c07_06_fixture_root.sh': 'b3b78eb0cefc347d425961ab0885ce7bdd6acb19',
-    'qa/c07_06_image_fixture_contract.py': '8eef0f86182ab02cbb738f83f1f41dc7f62765ed',
+    'database/tests/c07_06_fixture_root.sh': 'd81f26f129c08ae41d6550e90ea4c7c23df4eb13',
+    'qa/c07_06_image_fixture_contract.py': 'b08f2ad631f0e2e4eda0e18170239e0ddf845ce9',
 }
 
 
@@ -157,13 +163,13 @@ def verify(root, base, tree, expected, pins, env):
 
 
 def current():
-    need(len(EXPECTED) == 44 and len(PINS) == 16, 'invalid exact scope manifest')
+    need(len(EXPECTED) == 50 and len(PINS) == 16, 'invalid exact scope manifest')
     paths = verify(ROOT, BASE, TREE, EXPECTED, PINS, os.environ)
     from c07_06_image_fixture_contract import FIXTURES, require_private_fixture
     need(len(FIXTURES) == 14 and set(FIXTURES).issubset(PINS), 'fixture binding drift')
     for path in FIXTURES:
         require_private_fixture(ROOT, path, (ROOT / path).read_text(encoding='utf-8'))
-    print('PASS I03 exact successor scope: 44 paths, 14 private-root fixtures, historical I02 source preserved', flush=True)
+    print('PASS I03 exact successor scope: 50 paths, 14 private-root fixtures, historical I02 source preserved', flush=True)
     return paths
 
 

@@ -6,6 +6,14 @@ pass() { count=$((count+1)); printf 'PASS %s\n' "$1"; }
 assert() { local msg=$1; shift; if "$@"; then pass "$msg"; else printf 'FAIL %s\n' "$msg" >&2; exit 1; fi; }
 reject() { local msg=$1; shift; if "$@"; then printf 'FAIL %s accepted\n' "$msg" >&2; exit 1; else pass "$msg"; fi; }
 # Real private-file operations; the Docker calls below are simulated, never sent to a daemon.
+assert mode-755 crecisol_qa_root_mode_safe 755
+assert mode-555 crecisol_qa_root_mode_safe 555
+assert mode-4755 crecisol_qa_root_mode_safe 4755
+reject mode-group-write crecisol_qa_root_mode_safe 775
+reject mode-other-write crecisol_qa_root_mode_safe 757
+reject mode-invalid crecisol_qa_root_mode_safe 7a5
+reject mode-empty crecisol_qa_root_mode_safe ''
+reject mode-arity crecisol_qa_root_mode_safe
 reject invalid-name crecisol_qa_root_create foreign-container
 assert create-private-dir crecisol_qa_root_create crecisol-c01-03-test
 first=$(cat "$CRECISOL_QA_ROOT_DIR/password")
