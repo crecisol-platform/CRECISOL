@@ -1573,7 +1573,7 @@
       "path": "qa/c07_06_image_successor_scope.py",
       "line": 247,
       "end": 248,
-      "blob": "664d8b6474d2dfcfbc957f0c2117c1907b657acc",
+      "blob": "f853fb3b24cc74acacccd5e064579191b0bd1956",
       "reason": "Replay de dos scripts literales del árbol histórico fijo, checkout temporal validado, intérprete fijo, sin shell, modo literal y timeout 360 segundos; el SAST actual sigue siendo obligatorio. Ruta de proceso original preservada literalmente; el alcance I03 se valida separadamente y exige nueva reproducción real.",
       "reviewKind": "bounded-process",
       "evidence": [
@@ -1826,5 +1826,13 @@
         }
       }
     ]
+  },
+  "i03PrivacyWireContractRebind": {
+    "previousLedgerBlob": "18c70e06c570140255338efcb30b1dd65baddbca",
+    "sourceRun": 49223116831,
+    "reason": "Se actualiza únicamente el blob del guard por el pin exacto del auditor C06-07. La expresión de replay conserva bytes y localización. Nueva validación SAST obligatoria.",
+    "path": "qa/c07_06_image_successor_scope.py",
+    "before": "664d8b6474d2dfcfbc957f0c2117c1907b657acc",
+    "after": "f853fb3b24cc74acacccd5e064579191b0bd1956"
   }
 }

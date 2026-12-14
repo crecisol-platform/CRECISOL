@@ -118,7 +118,7 @@ REGRESSION_PINS = {
     'qa/c06_04_abac_audits.py': '32fed037ad9735a95d91706db54d459deb69e4c1',
     'qa/c06_05_stepup_audits.py': 'd5337c9d398821c532573dcbe9ac57b622b28082',
     'qa/c06_06_exceptional_scope.py': 'a7f574c3dee30e7c55fcb77fda70e6e4ca7b9a50',
-    'qa/c06_07_privacy_audits.py': '4fad808d53534bc5aba7638867ba1a70c7b9135a',
+    'qa/c06_07_privacy_audits.py': '25f5f7fe33fc1db59885a804bba05d05a3671457',
     'qa/c06_07_privacy_scope.py': '0e674ae3e47fd05e1486c32328e440f5385b0531',
     'qa/c06_08_query_scope.py': '8d1c96d887aa61834a4e4ff349750dd223385cdb',
     'qa/c06_09_delivery_scope.py': 'b3e263eaa03e725d91aefef351959ced32b10096',
