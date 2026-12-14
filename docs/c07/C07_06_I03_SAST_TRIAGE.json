@@ -1618,7 +1618,7 @@
         },
         {
           "path": ".github/workflows/c07-06-images.yml",
-          "blob": "be8efff3d1662a17f4df82dcd58adbfe336e58ae",
+          "blob": "f8110409f9f85a1081a2f4c908e4dc731a756f22",
           "group": "configuration"
         }
       ]
@@ -1785,6 +1785,13 @@
           "blob": "b5c8fb6e6c0426f966cc8fd549d205d2ab946e6e"
         }
       }
-    ]
+    ],
+    "workflowManifest": {
+      "path": ".github/workflows/c07-06-images.yml",
+      "before": "be8efff3d1662a17f4df82dcd58adbfe336e58ae",
+      "after": "f8110409f9f85a1081a2f4c908e4dc731a756f22",
+      "expectedPaths": 64,
+      "reason": "Segunda lista exacta sincronizada con el diff real y guard independiente; no cambios de ejecución ni permisos."
+    }
   }
 }
