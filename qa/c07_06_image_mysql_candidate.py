@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 MYSQL = 'docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1'
+GO_BUILDER = 'ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
 GOSU_COMMIT = '29b939aa5bd4dc588af765b8248f6e39150d2565'
 GOSU_TREE = '5c69cec164871648ddb14c59192c831b3884ae65'
 GO_SHA256 = '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91'
@@ -60,7 +61,10 @@ def recipe():
     pins=' '.join(f'{name}-{version}.x86_64' for name,version in RPM_TARGETS.items())
     checks=' \\\n    && '.join(f'test "$(rpm -q --qf \'%{{VERSION}}-%{{RELEASE}}.%{{ARCH}}\\n\' {name})" = \'{version}.x86_64\''
                               for name,version in RPM_TARGETS.items())
-    return f'''FROM {MYSQL} AS gosu-builder
+    return f'''FROM {GO_BUILDER} AS gosu-builder
+RUN apk --no-cache add libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \\
+    && installed="$(apk info --exists 'libcrypto3=3.5.10-r0' 'libssl3=3.5.10-r0')" \\
+    && test "$installed" = "$(printf '%s\\n' libcrypto3 libssl3)"
 WORKDIR /build
 COPY go.tar.gz gosu.tar /build/
 RUN --network=none echo '{GO_SHA256}  go.tar.gz' | sha256sum -c - \\
@@ -70,6 +74,9 @@ RUN --network=none echo '{GO_SHA256}  go.tar.gz' | sha256sum -c - \\
 ENV PATH=/opt/toolchain/go/bin:/usr/bin:/bin GOENV=off GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOPRIVATE= GONOPROXY= GONOSUMDB= GOINSECURE= GOMODCACHE=/build/modcache GOCACHE=/build/gocache
 WORKDIR /build/source
 RUN --network=none test "$(go env GOVERSION)" = go1.27.5 \\
+    && printf '%s\\n\\n%s\\n' 'package main' 'const Version = "1.20"' > /build/expected-version.go \\
+    && cmp version.go /build/expected-version.go \\
+    && printf '%s\\n\\n%s\\n' 'package main' 'var Version = "1.20"' > version.go \\
     && go mod edit -go=1.26.0 -require=golang.org/x/sys@v0.50.0 \\
     && cp go.mod /build/expected.mod
 RUN go mod download golang.org/x/sys@v0.50.0 github.com/moby/sys/user@v0.4.1 \\
@@ -78,8 +85,9 @@ RUN go mod download golang.org/x/sys@v0.50.0 github.com/moby/sys/user@v0.4.1 \\
     && grep -Eq '^golang\\.org/x/sys v0\\.50\\.0 h1:' go.sum \\
     && grep -Eq '^github\\.com/moby/sys/user v0\\.4\\.1 h1:' go.sum \\
     && cp go.sum /build/expected.sum
-RUN --network=none go build -mod=readonly -trimpath -buildvcs=false -ldflags '-d -w' -o /build/gosu . \\
+RUN --network=none go build -mod=readonly -trimpath -buildvcs=false -ldflags '-d -w -X main.Version=1.20' -o /build/gosu . \\
     && cmp go.mod /build/expected.mod && cmp go.sum /build/expected.sum \\
+    && go tool nm /build/gosu | grep -E 'main\\.Version\\.str$' \\
     && go version -m /build/gosu > /build/gosu-buildinfo \\
     && grep -Eq '^/build/gosu:[[:space:]]+go1\\.27\\.5$' /build/gosu-buildinfo \\
     && grep -Eq '^[[:space:]]+dep[[:space:]]+github\\.com/moby/sys/user[[:space:]]+v0\\.4\\.1[[:space:]]+h1:' /build/gosu-buildinfo \\
@@ -104,7 +112,7 @@ RUN --network=none set -eu; \\
 COPY --from=gosu-builder /build/gosu /usr/local/bin/gosu
 COPY --from=gosu-builder /build/gosu-buildinfo /usr/local/share/crecisol-gosu-buildinfo.txt
 ENV GOSU_VERSION=1.20
-LABEL io.crecisol.qa.status="unapproved" io.crecisol.qa.gosu-source="{GOSU_COMMIT}"
+LABEL io.crecisol.qa.status="unapproved" io.crecisol.qa.gosu-source="{GOSU_COMMIT}" io.crecisol.qa.gosu-version-stamp="local-variable-preserves-1.20"
 RUN --network=none set -eu; \\
     test "$(stat -c '%a:%u:%g' /usr/local/bin/gosu)" = 755:0:0; \\
     gosu --version | grep -F '1.20 (go1.27.5 on linux/amd64; gc)'; \\
@@ -152,7 +160,9 @@ def self_test():
         except (ValueError,OSError,subprocess.SubprocessError): n+=1; return
         raise AssertionError('unsafe input accepted')
     d=recipe()
-    check(d.count('FROM '+MYSQL)==2)
+    check(d.count('FROM '+MYSQL)==1 and d.count('FROM '+GO_BUILDER)==1)
+    check('const Version = "1.20"' in d and 'var Version = "1.20"' in d and 'cmp version.go /build/expected-version.go' in d)
+    check('-X main.Version=1.20' in d and 'go tool nm /build/gosu' in d)
     for k,v in RPM_TARGETS.items():
         check(k+'-'+v+'.x86_64' in d and f" {k})\" = '{v}.x86_64'" in d)
     check('--setopt=gpgcheck=1' in d and '--nogpgcheck' not in d and '--nodeps' not in d)

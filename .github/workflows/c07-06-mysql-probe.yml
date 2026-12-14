@@ -1,0 +1,44 @@
+name: CRECISOL I03 MySQL isolated reconstruction diagnostic
+on:
+  push:
+    branches: [feature/c07-06-i03-mysql-probe]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    name: MySQL 8.4 build, independent scan and isolated credentials (not certification)
+    if: github.repository == 'crecisol-platform/CRECISOL' && github.repository_id == '1450414592' && github.event_name == 'push' && github.ref == 'refs/heads/feature/c07-06-i03-mysql-probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 6
+          persist-credentials: false
+      - name: Verify exact diagnostic delta and tracked source bytes
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY_ID" = 1450414592
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = 329a75c77e19537f219b410f4c72bbc40b04b50e
+          test "$(git rev-parse HEAD~5)" = 7da1e84e8d2e88b3784075faf91b0b90e349b9c1
+          test "$(git rev-parse HEAD:qa/c07_06_image_mysql_candidate.py)" = b282e21c56169ac475ef5e752429eae7ff87760b
+          test "$(git rev-parse HEAD:qa/c07_06_image_mysql_probe.py)" = 3982f0c5b291f7a32d5122a13eee3233e1c9e76f
+          test "$(git rev-parse HEAD:qa/c07_06_image_trivy_probe.py)" = bdca034a4d22c8906d6014e45129071fbecabdc7
+          printf 'A\t.github/workflows/c07-06-mysql-probe.yml\nM\tqa/c07_06_image_mysql_candidate.py\nA\tqa/c07_06_image_mysql_probe.py\n' > "$RUNNER_TEMP/i03-mysql-expected"
+          git diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/i03-mysql-actual"
+          cmp "$RUNNER_TEMP/i03-mysql-expected" "$RUNNER_TEMP/i03-mysql-actual"
+          python3 -B qa/c07_06_source_guard.py snapshot "$RUNNER_TEMP/i03-mysql-source.json"
+      - name: Preflight and actual isolated build and scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B qa/c07_06_image_mysql_candidate.py --self-test
+          python3 -B qa/c07_06_image_mysql_credentials.py --self-test
+          python3 -B qa/c07_06_image_mysql_probe.py --self-test
+          python3 -B qa/c07_06_image_mysql_probe.py --run
+      - name: Verify tracked sources and index unchanged
+        if: always() && steps.scope.outcome == 'success'
+        run: python3 -B qa/c07_06_source_guard.py verify "$RUNNER_TEMP/i03-mysql-source.json"
