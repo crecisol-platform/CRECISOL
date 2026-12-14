@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Exact diagnostic delta and tracked source snapshot
         id: scope
@@ -22,10 +22,11 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY_ID" = 1450414592
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = 3133fbd1c4040af08c10ab3435fcd49c274d5fdf
-          test "$(git rev-parse HEAD:qa/c07_06_image_semgrep_probe.py)" = 988b60b411ed2d747161c2c2cd5d7e7d92342760
+          test "$(git rev-parse HEAD^1)" = 75cdc83fe54fab2ce2b376ca26f45a1642172051
+          test "$(git rev-parse HEAD~2)" = 3133fbd1c4040af08c10ab3435fcd49c274d5fdf
+          test "$(git rev-parse HEAD:qa/c07_06_image_semgrep_probe.py)" = 3362b34a51ed810b2fddb967402b84aec20cf08d
           printf 'A\t.github/workflows/c07-06-semgrep-probe.yml\nA\tqa/c07_06_image_semgrep_probe.py\n' > "$RUNNER_TEMP/i03-semgrep-expected"
-          git diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/i03-semgrep-actual"
+          git diff --name-status --no-renames HEAD~2 HEAD > "$RUNNER_TEMP/i03-semgrep-actual"
           cmp "$RUNNER_TEMP/i03-semgrep-expected" "$RUNNER_TEMP/i03-semgrep-actual"
           python3 -B qa/c07_06_source_guard.py snapshot "$RUNNER_TEMP/i03-semgrep-source.json"
       - name: Preflight, actual build, image scan and baseline comparison

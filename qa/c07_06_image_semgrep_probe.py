@@ -29,7 +29,14 @@ PINS = {
 }
 REQUIRED = {'semgrep': '1.189.0', **{k:v[0] for k,v in PINS.items() if k!='wheel'}}
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}\Z')
+CORE_LOOKUP = ("from semgrep.console_scripts.entrypoint import find_semgrep_core_path; from pathlib import Path; import os; "
+               "p=Path(find_semgrep_core_path()).resolve(strict=True); "
+               "assert p.is_absolute() and p.is_file() and p.name=='semgrep-core' and os.access(p,os.X_OK); "
+               "assert p.open('rb').read(4)==bytes.fromhex('7f454c46'); ")
+CORE_COPY = CORE_LOOKUP + "import shutil; shutil.copyfile(p,'/tmp/crecisol-core'); os.chmod('/tmp/crecisol-core',0o755)"
+CORE_HASH = CORE_LOOKUP + "import hashlib; print(hashlib.file_digest(p.open('rb'),'sha256').hexdigest())"
 DOCKERFILE = f'''FROM {BASE} AS upstream
+RUN --network=none python3 -c "{CORE_COPY}"
 FROM {ALPINE} AS runtime
 RUN apk upgrade --no-cache && apk add --no-cache python3 git bash ca-certificates libstdc++ libcrypto3=3.5.10-r0 libssl3=3.5.10-r0
 FROM runtime AS builder
@@ -43,7 +50,7 @@ RUN --network=none python3 -m pip --isolated --python /build/tools/bin/python wh
 RUN printf '%s\\n' 'jaraco.context==6.1.0' > constraints.txt && python3 -m pip --isolated wheel --index-url https://pypi.org/simple --only-binary=:all: --constraint constraints.txt --wheel-dir /build/wheels /build/wheels/semgrep-*.whl /build/pins/mcp-*.whl /build/pins/wcmatch-*.whl /build/pins/setuptools-*.whl
 RUN --network=none python3 probe.py --lock /build/wheels /build/runtime.lock && python3 -m venv --without-pip /opt/semgrep && python3 -m pip --isolated --python /opt/semgrep/bin/python install --no-index --find-links /build/wheels --require-hashes -r /build/runtime.lock && python3 -m pip --isolated --python /opt/semgrep/bin/python check
 FROM runtime
-COPY --from=upstream /usr/local/bin/semgrep-core /usr/local/bin/semgrep-core
+COPY --from=upstream /tmp/crecisol-core /usr/local/bin/semgrep-core
 COPY --from=builder /opt/semgrep /opt/semgrep
 COPY --from=builder /build/runtime.lock /usr/local/share/crecisol-semgrep.lock
 COPY --from=builder /build/source/LICENSE /usr/local/share/crecisol-semgrep-LICENSE
@@ -172,6 +179,18 @@ def run_probe():
             need(result.returncode==0,'failed stage: '+stage); return result.stdout
         def docker(stage,args,timeout=300,output=None):
             verify_executable(); return call(stage,command(cfg,args),timeout,output)
+        docker('baseline-pull',['pull','--platform','linux/amd64',BASE]); image_identity(load(docker('baseline-inspect',['image','inspect',BASE]))[0],BASE)
+        common=['run','--rm','--pull=never','--platform','linux/amd64','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--user',f'{os.getuid()}:{os.getgid()}','--tmpfs','/tmp:rw,nosuid,nodev,size=768m','-e','HOME=/tmp','-e','SEMGREP_SETTINGS_FILE=/tmp/settings.yml']
+        def core(ref):
+            raw=docker('core-hash',[*common,'--entrypoint','python3',ref,'-c',CORE_HASH]).decode('ascii').strip()
+            need(re.fullmatch('[0-9a-f]{64}',raw),'invalid official core hash'); return raw
+        baseline_core=core(BASE)
+        src=work/'fixture'; src.mkdir(); paths,policy,expected=fixtures(src); policy_path=work/'policy.json'; policy_path.write_text(json.dumps(policy))
+        def scan(ref, legacy):
+            args=[*common,'--pids-limit','256','--memory','4g','--cpus','2','--mount',f'type=bind,source={src},target=/src,readonly','--mount',f'type=bind,source={policy_path},target=/policy.json,readonly','--workdir','/src','--entrypoint','semgrep',ref,*(['--legacy'] if legacy else []),'scan','--metrics=off','--disable-version-check','--disable-nosem','--no-git-ignore','--no-rewrite-rule-ids','--max-target-bytes','0','--jobs','2','--timeout','30','--timeout-threshold','1','--strict','--json','--config','/policy.json',*paths]
+            return scan_result(load(docker('legacy-canaries' if legacy else 'default-canaries',args,300)),paths,expected)
+        baseline={legacy:scan(BASE,legacy) for legacy in (False,True)}
+        print('I03 Semgrep baseline passed both canary sets; core sha256='+baseline_core,flush=True)
         g=git_env(work); call('git-init',['/usr/bin/git','-C',str(source),'init','-q'],custom_env=g)
         call('git-fetch',['/usr/bin/git','-C',str(source),'fetch','--depth=1','--no-tags','https://github.com/semgrep/semgrep.git',SOURCE],600,custom_env=g)
         verify_source(source,work,SOURCE,TREE)
@@ -194,20 +213,13 @@ def run_probe():
         print('I03 Semgrep scan '+json.dumps({'image_id':iid,'report_sha256':sha(raw),'database':db,'packages':n,'counts':counts},sort_keys=True),flush=True)
         for finding in findings: print('I03 Semgrep finding '+json.dumps(finding,ensure_ascii=True),flush=True)
         need(not findings,'candidate vulnerabilities')
-        docker('baseline-pull',['pull','--platform','linux/amd64',BASE]); image_identity(load(docker('baseline-inspect',['image','inspect',BASE]))[0],BASE)
-        common=['run','--rm','--pull=never','--platform','linux/amd64','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--user',f'{os.getuid()}:{os.getgid()}','--tmpfs','/tmp:rw,nosuid,nodev,size=768m','-e','HOME=/tmp','-e','SEMGREP_SETTINGS_FILE=/tmp/settings.yml']
-        core=lambda ref:docker('core-hash',[*common,'--entrypoint','sha256sum',ref,'/usr/local/bin/semgrep-core'])
-        need(core(BASE)==core(iid),'Semgrep core differs from official image')
+        need(core(iid)==baseline_core,'Semgrep core differs from official image')
         lock=docker('runtime-lock',[*common,'--entrypoint','cat',iid,'/usr/local/share/crecisol-semgrep.lock']); lines=lock.decode('ascii').splitlines()
         need(lines and all(re.fullmatch(r'[a-z0-9-]+==[A-Za-z0-9.+!_-]+ --hash=sha256:[0-9a-f]{64}',line) for line in lines),'invalid runtime lock receipt')
         print('I03 Semgrep runtime lock sha256='+sha(lock),flush=True)
         for line in lines: print('I03 Semgrep locked '+line,flush=True)
-        src=work/'fixture'; src.mkdir(); paths,policy,expected=fixtures(src); policy_path=work/'policy.json'; policy_path.write_text(json.dumps(policy))
         for legacy in (False,True):
-            def scan(ref):
-                args=[*common,'--pids-limit','256','--memory','4g','--cpus','2','--mount',f'type=bind,source={src},target=/src,readonly','--mount',f'type=bind,source={policy_path},target=/policy.json,readonly','--workdir','/src','--entrypoint','semgrep',ref,*(['--legacy'] if legacy else []),'scan','--metrics=off','--disable-version-check','--disable-nosem','--no-git-ignore','--no-rewrite-rule-ids','--max-target-bytes','0','--jobs','2','--timeout','30','--timeout-threshold','1','--strict','--json','--config','/policy.json',*paths]
-                return scan_result(load(docker('legacy-canaries' if legacy else 'default-canaries',args,300)),paths,expected)
-            need(scan(BASE)==scan(iid),'baseline/candidate SAST result mismatch')
+            need(baseline[legacy]==scan(iid,legacy),'baseline/candidate SAST result mismatch')
         print('PASS I03 Semgrep diagnostic: exact official core, zero image findings, equivalent default/legacy canaries; NOT certification',flush=True)
 
 
@@ -232,6 +244,14 @@ def self_test():
         report={'version':'1.189.0','errors':[],'paths':{'scanned':paths},'results':[{'path':p,'check_id':r,'start':{'line':l,'col':1},'end':{'line':l,'col':2},'extra':{'severity':'WARNING'}} for p,r,l in expected]}; check(len(scan_result(report,paths,expected))==11)
         for patch in ({'version':'other'},{'errors':[{}]},{'paths':{'scanned':paths[:-1]}},{'results':report['results'][:-1]},{'results':report['results']+[report['results'][0]]}): reject(lambda patch=patch:scan_result({**report,**patch},paths,expected))
         rows=[{'Class':'lang-pkgs','Type':'python-pkg','Target':'Python','Packages':[{'Name':k,'Version':v} for k,v in REQUIRED.items()]}]; summary={'unverified_targets':1,'unverified_package_records':len(REQUIRED),'unverified_advisory_records':0,'unverified_reported_counts':dict.fromkeys(('UNKNOWN','LOW','MEDIUM','HIGH','CRITICAL'),0)}; parts=[{'missing':[],'unresolved':[],'packages':len(REQUIRED),'versioned_packages':len(REQUIRED),'matched':[]}]; check(scan_inventory({'Results':rows},parts,summary)[0]==len(REQUIRED)); bad=deepcopy(rows); bad[0]['Packages'][0]['Version']='0'; reject(lambda:scan_inventory({'Results':bad},parts,summary)); reject(lambda:scan_inventory({'Results':rows},[{**parts[0],'missing':[{}]}],summary)); reject(lambda:scan_inventory({'Results':rows},parts,{**summary,'unverified_package_records':0}))
+        # Real subprocesses use the same official lookup expression with a synthetic package.
+        pkg=root/'semgrep'/'console_scripts'; pkg.mkdir(parents=True); (pkg/'__init__.py').write_text(''); (pkg.parent/'__init__.py').write_text('')
+        engine=root/'semgrep-core'; engine.write_bytes(bytes.fromhex('7f454c46')+b'fixture'); engine.chmod(0o755)
+        (pkg/'entrypoint.py').write_text('def find_semgrep_core_path(): return '+repr(str(engine))+'\n')
+        env={**os.environ,'PYTHONPATH':str(root)}
+        r=subprocess.run([sys.executable,'-c',CORE_HASH],env=env,capture_output=True,check=True,text=True); check(r.stdout.strip()==sha(engine.read_bytes()))
+        engine.write_bytes(b'not elf'); r=subprocess.run([sys.executable,'-c',CORE_HASH],env=env,capture_output=True); check(r.returncode!=0)
+        engine.write_bytes(bytes.fromhex('7f454c46')); engine.chmod(0o600); r=subprocess.run([sys.executable,'-c',CORE_HASH],env=env,capture_output=True); check(r.returncode!=0)
         for line in DOCKERFILE.splitlines():
             if line.startswith('RUN '): subprocess.run(['/bin/sh','-n'],input=line.removeprefix('RUN ').removeprefix('--network=none ').encode(),check=True); n+=1
     print(f'PASS Semgrep candidate: {n} local controls; no image build or real scan')
