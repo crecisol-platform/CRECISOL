@@ -20,7 +20,13 @@ SOURCE = 'aa20ece06c260b325a7c0657bd6da380d87b1711'
 TREE = '9c595c3c4bd63b06db8a7d5a72baf9b1a51e63a0'
 MANIFEST = 'a39069301725e9110d8d621e46eb90da5ac830c0'
 BASE = 'docker.io/semgrep/semgrep@sha256:5884bd496a9a72a5f30c6660970c19ee1925b2ef9df24b677ca579e8e2de6b8f'
-ALPINE = 'docker.io/library/alpine@sha256:644c1ad8fc45cc581ab1b5ea7ec1bebc9b037fd4801ad697ca124deb3f9c9332'
+# Alpine 3.23 has tree-sitter 0.25; the official core needs SONAME 0.26.
+# Use one signed stable series throughout, never mix APKs from branches.
+ALPINE = 'docker.io/library/alpine@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b'
+ALPINE_SERIES = '3.24'
+NATIVE_PINS = {'python3':'3.14.11-r0', 'libcrypto3':'3.5.10-r0', 'libssl3':'3.5.10-r0',
+               'libdw':'0.195-r0', 'libelf':'0.195-r0', 'tree-sitter':'0.26.7-r0'}
+APK_PINS = ' '.join(f'{name}={version}' for name,version in NATIVE_PINS.items())
 PINS = {
     'mcp': ('1.30.0', '666edb5009503e1047c9d60346a756f94b261f05cc2625f23d41c728ffc484d0'),
     'wcmatch': ('11.2', '952bab83c75c233836007a69550a3a8753cf06964c1eb3b84ff11ad5bff1c272'),
@@ -37,14 +43,18 @@ CORE_COPY = CORE_LOOKUP + "import shutil; shutil.copyfile(p,'/tmp/crecisol-core'
 CORE_HASH = CORE_LOOKUP + "import hashlib; print(hashlib.file_digest(p.open('rb'),'sha256').hexdigest())"
 DOCKERFILE = f'''FROM {BASE} AS upstream
 RUN --network=none python3 -c "{CORE_COPY}"
-FROM {ALPINE} AS native-inventory
+FROM {ALPINE} AS alpine-base
+RUN --network=none test "$(cut -d. -f1,2 /etc/alpine-release)" = '{ALPINE_SERIES}' && test "$(apk --print-arch)" = x86_64 && printf '%s\\n' 'https://dl-cdn.alpinelinux.org/alpine/v{ALPINE_SERIES}/main' 'https://dl-cdn.alpinelinux.org/alpine/v{ALPINE_SERIES}/community' > /etc/apk/repositories
+FROM alpine-base AS native-inventory
 RUN apk add --no-cache binutils python3
 COPY --from=upstream /tmp/crecisol-core /tmp/core
 COPY probe.py /tmp/probe.py
 RUN --network=none LC_ALL=C readelf -dW /tmp/core > /tmp/core-dynamic.txt && python3 -I /tmp/probe.py --native-deps /tmp/core-dynamic.txt /tmp/core-sonames
-FROM {ALPINE} AS runtime
+FROM alpine-base AS runtime
 COPY --from=native-inventory /tmp/core-sonames /tmp/core-sonames
-RUN set -eu; set --; while IFS= read -r soname; do set -- "$@" "so:$soname"; done < /tmp/core-sonames; test "$#" -gt 0; apk upgrade --no-cache; apk add --no-cache python3 git bash ca-certificates libstdc++ libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 libdw=0.194-r0 libelf=0.194-r0 "$@"; rm /tmp/core-sonames
+RUN set -eu; set --; while IFS= read -r soname; do set -- "$@" "so:$soname"; done < /tmp/core-sonames; test "$#" -gt 0; apk upgrade --no-cache; apk add --no-cache git bash ca-certificates libstdc++ {APK_PINS} "$@"; rm /tmp/core-sonames
+COPY --from=upstream /tmp/crecisol-core /usr/local/bin/semgrep-core
+RUN --network=none python3 -c "import sys; assert sys.version_info[:2] == (3, 14)" && /usr/local/bin/semgrep-core -version
 FROM runtime AS builder
 RUN apk add --no-cache py3-pip
 WORKDIR /build
@@ -56,7 +66,6 @@ RUN --network=none python3 -m pip --isolated --python /build/tools/bin/python wh
 RUN printf '%s\\n' 'jaraco.context==6.1.0' > constraints.txt && python3 -m pip --isolated wheel --index-url https://pypi.org/simple --only-binary=:all: --constraint constraints.txt --wheel-dir /build/wheels /build/wheels/semgrep-*.whl /build/pins/mcp-*.whl /build/pins/wcmatch-*.whl /build/pins/setuptools-*.whl
 RUN --network=none python3 probe.py --lock /build/wheels /build/runtime.lock && python3 -m venv --without-pip /opt/semgrep && python3 -m pip --isolated --python /opt/semgrep/bin/python install --no-index --find-links /build/wheels --require-hashes -r /build/runtime.lock && python3 -m pip --isolated --python /opt/semgrep/bin/python check
 FROM runtime
-COPY --from=upstream /tmp/crecisol-core /usr/local/bin/semgrep-core
 COPY --from=builder /opt/semgrep /opt/semgrep
 COPY --from=builder /build/runtime.lock /usr/local/share/crecisol-semgrep.lock
 COPY --from=builder /build/source/LICENSE /usr/local/share/crecisol-semgrep-LICENSE
@@ -136,22 +145,26 @@ def lock_wheels(directory, output, pins=PINS, required=REQUIRED):
 
 
 def scan_inventory(report, parts, summary):
-    rows=report['Results']; seen=set(); versions={}; findings=[]; n=0
+    rows=report['Results']; seen=set(); versions={}; native_versions={}; findings=[]; n=0; os_targets=0
     need(len(rows)==len(parts)==summary['unverified_targets'],'target count')
     for row,part in zip(rows,parts):
         key=(row['Target'],row['Class'],row['Type'])
         need(key not in seen and row['Class'] in ('os-pkgs','lang-pkgs') and not row.get('ExperimentalModifiedFindings'),'unexpected target'); seen.add(key)
-        if row['Class']=='os-pkgs': need(row['Type']=='alpine','unexpected operating system')
+        if row['Class']=='os-pkgs':
+            need(row['Type']=='alpine','unexpected operating system'); os_targets+=1
         need(not part['missing'] and not part['unresolved'] and part['packages']==part['versioned_packages']==len(row['Packages']) and len(part['matched'])==len(row.get('Vulnerabilities',[])),'incomplete package evidence')
         n+=part['packages']; findings.extend(part['matched'])
         for pkg in row['Packages']:
             name=pkg['Name']; version=pkg['Version']
             need(name!='git-lfs' and row['Target']!='usr/bin/git-lfs','Git LFS remains in runtime')
+            if name in NATIVE_PINS and row['Class']=='os-pkgs':
+                need(name not in native_versions,'duplicate required native dependency'); native_versions[name]=version
             if name in REQUIRED and row['Class']=='lang-pkgs':
                 need(name not in versions,'duplicate required dependency'); versions[name]=version
     counts={s:sum(x['severity']==s for x in findings) for s in ('UNKNOWN','LOW','MEDIUM','HIGH','CRITICAL')}
     need(n==summary['unverified_package_records'] and len(findings)==summary['unverified_advisory_records'] and counts==summary['unverified_reported_counts'],'report count mismatch')
     need(versions==REQUIRED,'Python package coverage mismatch')
+    need(os_targets==1 and native_versions==NATIVE_PINS,'native package coverage or version mismatch')
     return n,counts,findings
 
 
@@ -230,6 +243,7 @@ def run_probe():
         end=datetime.now(timezone.utc).isoformat(); need(file_sha(archive)==archive_sha and db_identity(cache)==db,'scan inputs changed')
         raw=raw_path.read_bytes(); report=load(raw); receipt={'scanner':SCANNER,'scanner_id':scanner['Id'],'version':'0.77.0','exit_status':0,'reference':iid,'platform':'linux/amd64','artifact_name':'/scan/image.tar','started_at':start,'finished_at':end,'inspect':ident,'database':db,'report_sha256':sha(raw)}
         summary=summarize_schema(report,receipt); print('I03 Semgrep schema '+json.dumps(summary,sort_keys=True),flush=True); metadata(report,receipt,summary)
+        need(re.fullmatch(r'3\.24(?:\.[0-9]+)?',report['Metadata']['OS']['Name']),'unexpected Alpine release')
         n,counts,findings=scan_inventory(report,[reconcile_packages(row,k) for k,row in enumerate(report['Results'])],summary)
         print('I03 Semgrep scan '+json.dumps({'image_id':iid,'report_sha256':sha(raw),'database':db,'packages':n,'counts':counts},sort_keys=True),flush=True)
         for finding in findings: print('I03 Semgrep finding '+json.dumps(finding,ensure_ascii=True),flush=True)
@@ -264,7 +278,16 @@ def self_test():
         folder=root/'fixture'; folder.mkdir(); paths,policy,expected=fixtures(folder); check(len(paths)==7 and len(policy['rules'])==5)
         report={'version':'1.189.0','errors':[],'paths':{'scanned':paths},'results':[{'path':p,'check_id':r,'start':{'line':l,'col':1},'end':{'line':l,'col':2},'extra':{'severity':'WARNING'}} for p,r,l in expected]}; check(len(scan_result(report,paths,expected))==11)
         for patch in ({'version':'other'},{'errors':[{}]},{'paths':{'scanned':paths[:-1]}},{'results':report['results'][:-1]},{'results':report['results']+[report['results'][0]]}): reject(lambda patch=patch:scan_result({**report,**patch},paths,expected))
-        rows=[{'Class':'lang-pkgs','Type':'python-pkg','Target':'Python','Packages':[{'Name':k,'Version':v} for k,v in REQUIRED.items()]}]; summary={'unverified_targets':1,'unverified_package_records':len(REQUIRED),'unverified_advisory_records':0,'unverified_reported_counts':dict.fromkeys(('UNKNOWN','LOW','MEDIUM','HIGH','CRITICAL'),0)}; parts=[{'missing':[],'unresolved':[],'packages':len(REQUIRED),'versioned_packages':len(REQUIRED),'matched':[]}]; check(scan_inventory({'Results':rows},parts,summary)[0]==len(REQUIRED)); bad=deepcopy(rows); bad[0]['Packages'][0]['Version']='0'; reject(lambda:scan_inventory({'Results':bad},parts,summary)); reject(lambda:scan_inventory({'Results':rows},[{**parts[0],'missing':[{}]}],summary)); reject(lambda:scan_inventory({'Results':rows},parts,{**summary,'unverified_package_records':0}))
+        rows=[{'Class':'lang-pkgs','Type':'python-pkg','Target':'Python','Packages':[{'Name':k,'Version':v} for k,v in REQUIRED.items()]},
+              {'Class':'os-pkgs','Type':'alpine','Target':'Alpine','Packages':[{'Name':k,'Version':v} for k,v in NATIVE_PINS.items()]}]
+        def clean_receipt(items):
+            return [{'missing':[],'unresolved':[],'packages':len(row['Packages']),'versioned_packages':len(row['Packages']),'matched':[]} for row in items], {'unverified_targets':len(items),'unverified_package_records':sum(len(row['Packages']) for row in items),'unverified_advisory_records':0,'unverified_reported_counts':dict.fromkeys(('UNKNOWN','LOW','MEDIUM','HIGH','CRITICAL'),0)}
+        def inventory(items):
+            parts,summary=clean_receipt(items); return scan_inventory({'Results':items},parts,summary)
+        parts,summary=clean_receipt(rows); check(inventory(rows)[0]==len(REQUIRED)+len(NATIVE_PINS)); bad=deepcopy(rows); bad[0]['Packages'][0]['Version']='0'; reject(lambda:inventory(bad)); reject(lambda:scan_inventory({'Results':rows},[{**parts[0],'missing':[{}]},parts[1]],summary)); reject(lambda:scan_inventory({'Results':rows},parts,{**summary,'unverified_package_records':0}))
+        reject(lambda:inventory(rows[:1])); reject(lambda:inventory(rows[1:])); bad=deepcopy(rows); bad[1]['Packages'][-1]['Version']='0.25.10-r0'; reject(lambda:inventory(bad))
+        bad=deepcopy(rows); bad[1]['Packages'].pop(); reject(lambda:inventory(bad)); bad=deepcopy(rows); bad[1]['Packages'].append(bad[1]['Packages'][0].copy()); reject(lambda:inventory(bad))
+        bad=deepcopy(rows); bad.append({**deepcopy(rows[1]),'Target':'Other OS'}); reject(lambda:inventory(bad))
         # Real subprocesses use the same official lookup expression with a synthetic package.
         pkg=root/'semgrep'/'console_scripts'; pkg.mkdir(parents=True); (pkg/'__init__.py').write_text(''); (pkg.parent/'__init__.py').write_text('')
         engine=root/'semgrep-core'; engine.write_bytes(bytes.fromhex('7f454c46')+b'fixture'); engine.chmod(0o755)
@@ -280,7 +303,11 @@ def self_test():
         check(native_dependencies(sample)==['libdw.so.1','libelf.so.1'])
         for bad in ('',sample+sample,sample.replace('libdw.so.1','../libdw.so.1'),sample.replace('libdw.so.1','-bad.so'),sample.replace('libdw.so.1','libdw.so.1;id'),sample.replace('libdw.so.1','libdw.so..1')):
             reject(lambda bad=bad:native_dependencies(bad))
-        check('so:$soname' in DOCKERFILE and 'libdw=0.194-r0 libelf=0.194-r0' in DOCKERFILE)
+        check('so:$soname' in DOCKERFILE and APK_PINS in DOCKERFILE and 'tree-sitter=0.26.7-r0' in APK_PINS)
+        check(DOCKERFILE.count(f'FROM {ALPINE} AS alpine-base')==1 and DOCKERFILE.count('FROM alpine-base AS ')==2)
+        check('v3.24/main' in DOCKERFILE and 'v3.24/community' in DOCKERFILE and 'v3.23/' not in DOCKERFILE and '--allow-untrusted' not in DOCKERFILE)
+        check(DOCKERFILE.index('/usr/local/bin/semgrep-core -version')<DOCKERFILE.index('FROM runtime AS builder'))
+        check(DOCKERFILE.count('COPY --from=upstream /tmp/crecisol-core /usr/local/bin/semgrep-core')==1)
         for line in DOCKERFILE.splitlines():
             if line.startswith('RUN '): subprocess.run(['/bin/sh','-n'],input=line.removeprefix('RUN ').removeprefix('--network=none ').encode(),check=True); n+=1
     print(f'PASS Semgrep candidate: {n} local controls; no image build or real scan')
