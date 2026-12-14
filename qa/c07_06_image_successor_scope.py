@@ -16,6 +16,7 @@ REPO = 'crecisol-platform/CRECISOL'
 REPO_ID = '1450414592'
 BRANCH = 'feature/c07-06-i03-image-inventory'
 MODIFIED = (
+    'qa/c07_06_sast_process.mjs',
     'database/tests/c06_06_exceptional_mysql.sh',
     'database/tests/c06_07_privacy_mysql.sh',
     'database/tests/c06_08_scoped_query_mysql.sh',
@@ -119,6 +120,7 @@ PINS = {
 
 # Exact reviewed routing successors; historical I02 is replayed at its immutable tree.
 REGRESSION_PINS = {
+    'qa/c07_06_sast_process.mjs': '7ede74188ce3b9f07b0fe50c5a465b2376fdab59',
     'qa/c05_operational_flow_e2e.mjs': '2ee162fa4088a378b07dc9fc816ed3f819fa0584',
     'qa/c07_06_factor_replacement_capture.mjs': 'a5440a7423435af853139bdedb359691c88fe759',
     'qa/c07_06_factor_wire.test.mjs': 'd596d97c585a9acc4186abc52d5e2898479c6765',
@@ -214,7 +216,7 @@ def verify(root, base, tree, expected, pins, env):
 
 
 def current():
-    need(len(EXPECTED) == 72 and len(PINS) == 21 and len(REGRESSION_PINS) == 18 and
+    need(len(EXPECTED) == 73 and len(PINS) == 21 and len(REGRESSION_PINS) == 19 and
          not set(PINS).intersection(REGRESSION_PINS), 'invalid exact scope manifest')
     paths = verify(ROOT, BASE, TREE, EXPECTED, {**PINS, **REGRESSION_PINS}, os.environ)
     from c07_06_source_guard import snapshot
@@ -223,7 +225,7 @@ def current():
     need(len(FIXTURES) == 19 and set(FIXTURES).issubset(PINS), 'fixture binding drift')
     for path in FIXTURES:
         require_private_fixture(ROOT, path, (ROOT / path).read_text(encoding='utf-8'))
-    print('PASS I03 exact successor scope: 72 paths, 19 private-root fixtures, pinned regression routes; historical replay separate', flush=True)
+    print('PASS I03 exact successor scope: 73 paths, 19 private-root fixtures, pinned regression routes; historical replay separate', flush=True)
     return paths
 
 

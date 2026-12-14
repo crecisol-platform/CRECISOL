@@ -1571,9 +1571,9 @@
       "rule": "dangerous-subprocess-use-audit",
       "severity": "ERROR",
       "path": "qa/c07_06_image_successor_scope.py",
-      "line": 257,
-      "end": 258,
-      "blob": "56cdc150ceef408f75df574c18830939e96d9f96",
+      "line": 259,
+      "end": 260,
+      "blob": "097e2a52c23f05a3e556846f3fca5fc943c351d4",
       "reason": "Replay de dos scripts literales del árbol histórico fijo, checkout temporal validado, intérprete fijo, sin shell, modo literal y timeout 360 segundos; el SAST actual sigue siendo obligatorio. Ruta de proceso original preservada literalmente; el alcance I03 se valida separadamente y exige nueva reproducción real.",
       "reviewKind": "bounded-process",
       "evidence": [
@@ -1618,7 +1618,7 @@
         },
         {
           "path": ".github/workflows/c07-06-images.yml",
-          "blob": "2775aa49b00153248af106250ec685a203366026",
+          "blob": "14135d31cad97a6e7207a869dba0f3ef3e8fc3a9",
           "group": "configuration"
         }
       ]
@@ -1882,5 +1882,26 @@
     "before": "b3a4aeb02d43e0e724adfed65f6a83851e6cdb97",
     "after": "56cdc150ceef408f75df574c18830939e96d9f96",
     "reason": "Se actualizan exclusivamente seis pines de fuente; expresión histórica de proceso preservada literalmente y en su línea. No se exonera ningún nuevo hallazgo. Nueva CI obligatoria."
+  },
+  "i03SastExecutableBoundaryRebind": {
+    "sourceRun": 49305270105,
+    "previousLedgerBlob": "308dadb03830a8baef5e86fa113f9eb40a9752b4",
+    "scope": {
+      "before": {
+        "line": 257,
+        "end": 258,
+        "blob": "56cdc150ceef408f75df574c18830939e96d9f96"
+      },
+      "after": {
+        "line": 259,
+        "end": 260,
+        "blob": "097e2a52c23f05a3e556846f3fca5fc943c351d4"
+      }
+    },
+    "workflow": {
+      "before": "2775aa49b00153248af106250ec685a203366026",
+      "after": "14135d31cad97a6e7207a869dba0f3ef3e8fc3a9"
+    },
+    "reason": "Ampliación exacta por un módulo de transporte SAST endurecido. Conserva llamada histórica literalmente; actualiza una referencia del manifiesto. No aprueba hallazgos nuevos ni sustituye CI."
   }
 }

@@ -1,7 +1,7 @@
 // Offline SAST Docker boundary: explicit daemon, private config, fixed image.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -27,16 +27,32 @@ export function newWork(root,temp){
  chmodSync(work,0o700);
  return work;
 }
+const DOCKER='/usr/bin/docker';
+function verifyDockerExecutable(path,owner){
+ need(typeof path==='string'&&isAbsolute(path)&&!/[\0\r\n]/.test(path),'unsafe Docker executable path');
+ const st=lstatSync(path);
+ need(st.isFile()&&!st.isSymbolicLink()&&realpathSync(path)===path&&st.uid===owner&&(st.mode&0o7022)===0,'untrusted Docker executable');
+ accessSync(path,constants.X_OK);
+}
 export function scannerDocker(work){
+ need(arguments.length===1,'Docker executable override forbidden');
+ return scannerDockerAt(work,DOCKER,0);
+}
+// Private seam for the subprocess self-test; runtime always uses the fixed system path.
+function scannerDockerAt(work,executable,owner){
  const st=lstatSync(work);
- need(st.isDirectory()&&!st.isSymbolicLink()&&realpathSync(work)===work&&(st.mode&0o777)===0o700&&st.uid===process.getuid(),'private scanner workspace required');
+ need(st.isDirectory()&&!st.isSymbolicLink()&&realpathSync(work)===work&&(st.mode&0o7777)===0o700&&st.uid===process.getuid(),'private scanner workspace required');
+ verifyDockerExecutable(executable,owner);
  const cfg=join(work,'docker-config');mkdirSync(cfg,{mode:0o700});
- const env={PATH:process.env.PATH??'/usr/bin:/bin',HOME:cfg,LANG:'C',LC_ALL:'C'};
+ const env={PATH:'/usr/bin:/bin',HOME:cfg,LANG:'C',LC_ALL:'C'};
  const base=['--host','unix:///var/run/docker.sock','--config',cfg];
  const exec=(args,timeout)=>{
   const current=lstatSync(cfg);
-  need(current.isDirectory()&&!current.isSymbolicLink()&&realpathSync(cfg)===cfg&&current.uid===process.getuid()&&(current.mode&0o777)===0o700,'Docker config identity drift');
-  return spawnSync('docker',[...base,...args],{cwd:work,env,encoding:'utf8',timeout,maxBuffer:128*1024*1024});
+  need(current.isDirectory()&&!current.isSymbolicLink()&&realpathSync(cfg)===cfg&&current.uid===process.getuid()&&(current.mode&0o7777)===0o700,'Docker config identity drift');
+  const workspace=lstatSync(work);
+  need(workspace.isDirectory()&&!workspace.isSymbolicLink()&&realpathSync(work)===work&&workspace.uid===process.getuid()&&(workspace.mode&0o7777)===0o700,'scanner workspace identity drift');
+  verifyDockerExecutable(executable,owner);
+  return spawnSync(executable,[...base,...args],{cwd:work,env,stdio:['ignore','pipe','pipe'],encoding:'utf8',timeout,maxBuffer:128*1024*1024});
  };
  const common=['run','--rm','--pull=never','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--user',String(process.getuid())+':'+String(process.getgid())];
  const settings=['-e','HOME=/tmp','-e','SEMGREP_SETTINGS_FILE=/tmp/settings.yml'];
@@ -67,16 +83,33 @@ export function selfTest(){
   test(()=>assert.equal(lstatSync(work).mode&0o777,0o700));
   test(()=>assert.throws(()=>scannerDocker(outside+'/missing')));
   // Exercise actual child process and environment transport with a fake executable.
-  writeFileSync(join(bin,'docker'),'#!/usr/bin/env node\nconsole.log(JSON.stringify({args:process.argv.slice(2),env:process.env,cwd:process.cwd()}));\n',{mode:0o700});
+  const executable=join(outside,'trusted-docker-fixture');
+  writeFileSync(executable,'#!'+process.execPath+'\nconsole.log(JSON.stringify({args:process.argv.slice(2),env:process.env,cwd:process.cwd()}));\n',{mode:0o700});
+  writeFileSync(join(bin,'docker'),'#!/bin/sh\nexit 99\n',{mode:0o700});
+  const uid=process.getuid();
+  test(()=>assert.throws(()=>scannerDocker(work,executable)));
+  test(()=>assert.throws(()=>verifyDockerExecutable('relative',uid)));
+  test(()=>assert.throws(()=>verifyDockerExecutable(outside+'/missing',uid)));
+  test(()=>assert.throws(()=>verifyDockerExecutable(outside,uid)));
+  test(()=>assert.throws(()=>verifyDockerExecutable(executable,uid===0?1:0)));
+  const linked=join(outside,'linked');symlinkSync(executable,linked);
+  test(()=>assert.throws(()=>verifyDockerExecutable(linked,uid)));
+  for(const mode of [0o720,0o702,0o4700,0o2700,0o1700,0o600]){
+   chmodSync(executable,mode);test(()=>assert.throws(()=>verifyDockerExecutable(executable,uid)));
+  }
+  chmodSync(executable,0o700);
+  test(()=>assert.doesNotThrow(()=>verifyDockerExecutable(executable,uid)));
+  chmodSync(work,0o2700);test(()=>assert.throws(()=>scannerDockerAt(work,executable,uid)));chmodSync(work,0o700);
   Object.assign(process.env,{PATH:bin+':'+original.PATH,DOCKER_HOST:'tcp://fixture.test:2376',DOCKER_CONTEXT:'foreign',DOCKER_CONFIG:'/foreign',DOCKER_TLS_VERIFY:'1',DOCKER_CERT_PATH:'/foreign',DOCKER_API_VERSION:'1.0',GITHUB_TOKEN:'synthetic',HTTP_PROXY:'http://fixture.test'});
-  const docker=scannerDocker(work);const parse=x=>{assert.equal(x.status,0);assert.equal(x.error,undefined);return JSON.parse(x.stdout)};
+  const docker=scannerDockerAt(work,executable,uid);const parse=x=>{assert.equal(x.status,0);assert.equal(x.error,undefined);return JSON.parse(x.stdout)};
   const pull=parse(docker.pull()),version=parse(docker.version());
   test(()=>assert.deepEqual(pull.args,['--host','unix:///var/run/docker.sock','--config',join(work,'docker-config'),'pull','--platform','linux/amd64',IMAGE]));
   test(()=>assert.deepEqual(Object.keys(pull.env).sort(),['HOME','LANG','LC_ALL','PATH']));
+  test(()=>assert.equal(pull.env.PATH,'/usr/bin:/bin'));
   test(()=>assert.equal(pull.cwd,work));
   test(()=>assert.equal(pull.env.HOME,join(work,'docker-config')));
   test(()=>assert.ok(version.args.includes('--pull=never')&&version.args[version.args.indexOf('--network')+1]==='none'&&version.args.at(-1)==='--version'));
-  test(()=>assert.throws(()=>scannerDocker(work)));
+  test(()=>assert.throws(()=>scannerDockerAt(work,executable,uid)));
   const src=join(work,'source'),ruleDir=join(work,'rules'),localPolicy=join(work,'policy.json');mkdirSync(src);mkdirSync(ruleDir);writeFileSync(localPolicy,'{}');
   const opts={src,ruleDir,localPolicy,paths:['qa/a.py','frontend/a.html'],useUpstream:true,forceGeneric:false};
   const scan=parse(docker.scan(opts));
@@ -87,6 +120,9 @@ export function selfTest(){
   test(()=>assert.ok(scan.args.filter(a=>a.startsWith('type=bind,')).every(a=>a.endsWith(',readonly')&&!a.includes('docker.sock'))));
   test(()=>assert.ok(parse(docker.scan({...opts,useUpstream:false,forceGeneric:true})).args.includes('--scan-unknown-extensions')));
   for(const patch of [{paths:[]},{paths:['a','a']},{paths:['../a']},{paths:['--config']},{paths:['/absolute']},{paths:['a\n']},{src:root},{localPolicy:ruleDir},{useUpstream:'true'},{forceGeneric:true}])test(()=>assert.throws(()=>docker.scan({...opts,...patch})));
+  chmodSync(executable,0o720);test(()=>assert.throws(()=>docker.version()));chmodSync(executable,0o700);
+  chmodSync(work,0o755);test(()=>assert.throws(()=>docker.version()));chmodSync(work,0o700);
+  chmodSync(join(work,'docker-config'),0o2700);test(()=>assert.throws(()=>docker.version()));
   chmodSync(join(work,'docker-config'),0o755);
   test(()=>assert.throws(()=>docker.version()));
   return n;
